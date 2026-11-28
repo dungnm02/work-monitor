@@ -49,3 +49,18 @@ Output `docs-diff.md`. This is always a scope change → end with the line "Auth
 ## Stop and report to a human when
 - A document cannot be read (no permission, broken link) → record it under "Could not read". **Never guess its content.**
 - Documents contradict each other → turn it into a question for BA.
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"requirement-analyzer","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+```
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode | status | step | next |
+|---|---|---|---|
+| `analyze` | `needs-human` | P2 | Review analysis.md, send questions to BA |
+| `check-answers` | `needs-human` | P2 | Confirm BA answers vs assumptions |
+| `diff-docs` | `needs-human` | X3 | Confirm scope change |

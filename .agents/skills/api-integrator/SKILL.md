@@ -25,3 +25,19 @@ Read `AGENTS.md` first. You **do not edit BE code** and **do not send bug report
 ## Stop and report to a human when
 - An issue cannot be classified as FE or BE.
 - Swagger and the API's real behavior disagree (BE must confirm which is correct).
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"api-integrator","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+```
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode | status | step | next |
+|---|---|---|---|
+| `check-ready (all ready)` | `needs-human` | P9 | Run main flow against real BE |
+| `check-ready (not ready)` | `blocked` | X6 | BE API not ready |
+| `contract-diff / analyze-network` | `needs-human` | P9 | Review gaps / issues |
+| `bug-report` | `needs-human` | P9 | Send bug report to BE |

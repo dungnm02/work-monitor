@@ -42,3 +42,18 @@ Output `design-revision.md`: `| # | Comment | Change made / Reason not changed |
 ## Stop and report to a human when
 - Every option requires changing the API contract with BE → BE must be consulted first.
 - A reviewer comment contradicts the ACs → ask; do not pick a side.
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"solution-designer","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+```
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode | status | step | next |
+|---|---|---|---|
+| `options` | `needs-human` | P3 | Choose a solution option |
+| `write` | `needs-human` | P4 | Review design.md |
+| `revise` | `needs-human` | P6 | Review design revision |

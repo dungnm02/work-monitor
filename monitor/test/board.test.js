@@ -54,6 +54,23 @@ test('permission notification is urgent; skill status sets step and blocked', ()
   assert.equal(c['ABC-105'].column, 'others');
 });
 
+test('idle notification after Stop keeps the skill step; permission notification still wins', () => {
+  const stop = { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', status: { status: 'needs-human', step: 'P10', next: 'Run checklist' } };
+  const idle = { ts: '2026-11-29T10:01:00Z', task: 'ABC-101', event: 'Notification', message: 'Claude is waiting for your input' };
+  const perm = { ts: '2026-11-29T10:02:00Z', task: 'ABC-101', event: 'Notification', message: 'Claude needs your permission to use Bash' };
+  let c = board([stop, idle]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.step, 'P10');
+  c = board([stop, idle, perm]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.urgent, true);
+});
+
+test('invalid step text from an agent is dropped', () => {
+  const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', status: { status: 'needs-human', step: 'P5 / P7', next: 'Read plan' } }]);
+  const c = b.cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.step, null);
+  assert.equal(c.reason, 'Read plan');
+});
+
 test('stale skill status from an earlier run is ignored', () => {
   const b = board([
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },

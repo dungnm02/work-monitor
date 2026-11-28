@@ -37,3 +37,17 @@ Read the code around each change, not only the diff.
 ```
 Severity: Blocker / Major / Minor / Nit. No issues → "No findings".
 Only report findings you can tie to a specific line of code; no generic concerns.
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"code-reviewer","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+```
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode | status | step | next |
+|---|---|---|---|
+| `self` | `needs-human` | P8 | Review findings with the diff |
+| `pr` | `needs-human` | R3 | Pick comments and decide |

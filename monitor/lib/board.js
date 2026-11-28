@@ -40,7 +40,9 @@ function columnFromEvent(ev) {
 function fromStatus(ev) {
   const s = ev.status;
   if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng' };
-  const base = { step: s.step || null, next: s.next || null, skill: s.skill || null };
+  // Agents write free text; only accept step codes from the rebuild doc (P5, R3, X6...).
+  const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
+  const base = { step, next: s.next || null, skill: s.skill || null };
   switch (s.status) {
     case 'waiting-others':
       return { ...base, column: 'others', reason: s.next || 'Chờ người khác' };
@@ -65,6 +67,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const implied = columnFromEvent(ev);
     if (!implied) continue;
     const prev = lastByTask.get(ev.task);
+    // Claude's idle "waiting for your input" notice follows every Stop; keep the richer Stop details.
+    if (ev.event === 'Notification' && !implied.urgent && prev && prev.column === 'you') continue;
     if (!prev || ev.ts >= prev.ts) lastByTask.set(ev.task, { ...implied, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
   }
 

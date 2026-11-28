@@ -38,3 +38,19 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/PLAN.md` first. No `PLAN.md` → st
 - A file outside the plan must change or a dependency must be added → write the proposal, **do not do it**.
 - `npm run verify` still fails after 2 attempts.
 - The API docs lack something the code needs.
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"code-implementer","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+```
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode | status | step | next |
+|---|---|---|---|
+| `implement` | `needs-human` | P8 | Review diff + findings |
+| `fix (self-review round)` | `needs-human` | P8 | Review diff |
+| `fix (PR review round)` | `needs-human` | P12 | Review fix diff + replies |
+| `switch-api / fix-integration` | `needs-human` | P9 | Run main flow against real BE |

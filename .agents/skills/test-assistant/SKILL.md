@@ -32,3 +32,17 @@ Leave the last two columns **empty** for the human.
 ## Mode `retest-scope`
 Extra input: the fix-round diff. **Select** the cases in `test-checklist.md` affected by the changed files, with reasons.
 Output `retest-scope.md`.
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"test-assistant","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+```
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode | status | step | next |
+|---|---|---|---|
+| `checklist` | `needs-human` | P10 | Run the self-test checklist |
+| `retest-scope` | `needs-human` | P13 | Retest affected cases |

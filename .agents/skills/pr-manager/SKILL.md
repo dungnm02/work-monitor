@@ -25,3 +25,20 @@ Read `AGENTS.md` first. You **never post replies or edit `AGENTS.md` on your own
 ## Stop and report to a human when
 - Asked to commit while `npm run verify` has not passed.
 - A comment is too vague to classify.
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"pr-manager","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+```
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode | status | step | next |
+|---|---|---|---|
+| `commit` | `done` | — | — |
+| `open-pr` | `waiting-others` | — | Wait for PR review |
+| `triage` | `needs-human` | P11 | Approve triage table |
+| `reply` | `needs-human` | P12 | Post replies and push |
+| `lessons` | `needs-human` | — | Review proposed AGENTS.md rules |
