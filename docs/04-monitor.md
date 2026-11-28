@@ -45,6 +45,8 @@ Chia theo **ai đang giữ việc**, không chia theo phase.
 
 Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1–R5 nếu có) · thời gian ở cột hiện tại · badge (⛔, 🔥 xin quyền).
 
+Link tài liệu dưới tiêu đề thẻ: `📘 BA` / `BA 1`, `BA 2`… là trang Confluence lấy từ description Jira (mở tab mới); `📄 <file>.md` là file trong `.agent-work/<KEY>/` của repo nơi task chạy gần nhất, bấm để xem chỉ đọc ngay trên board.
+
 ## 4. Trạng thái thẻ được quyết định thế nào
 
 **Jira quyết định nhóm lớn, sự kiện local quyết định cột chi tiết:**

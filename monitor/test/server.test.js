@@ -1,0 +1,55 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const SERVER = path.join(__dirname, '..', 'server.js');
+
+test('agent docs: listed in workflow order, served read-only, no path traversal', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  const docs = path.join(repo, '.agent-work', 'ABC-101');
+  fs.mkdirSync(path.join(docs, 'runs'), { recursive: true });
+  for (const f of ['zz-notes.md', 'PLAN.md', 'analysis.md', 'status.jsonl', 'runs/x.md']) fs.writeFileSync(path.join(docs, f), `content of ${f}`);
+  fs.writeFileSync(path.join(repo, 'secret.md'), 'secret');
+  fs.mkdirSync(path.join(repo, '.agent-work', 'ABC-102'));
+  fs.writeFileSync(path.join(repo, '.agent-work', 'ABC-102', 'other.md'), 'other');
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
+
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
+  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const base = `http://127.0.0.1:${port}`;
+  let state;
+  for (let i = 0; i < 50 && !state; i++) {
+    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  assert.ok(state, 'server started');
+
+  const card = state.cards.find((c) => c.key === 'ABC-101');
+  assert.deepEqual(card.docs.map((d) => d.label), ['BA 1', 'BA 2', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
+  assert.deepEqual(state.cards.find((c) => c.key === 'ABC-102').docs.map((d) => d.label), ['BA'], 'no event cwd → no agent docs');
+
+  const doc = async (key, file) => {
+    const res = await fetch(`${base}/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}`);
+    return [res.status, await res.text()];
+  };
+  assert.deepEqual(await doc('ABC-101', 'analysis.md'), [200, 'content of analysis.md']);
+  for (const [key, file] of [['ABC-101', '../../secret.md'], ['ABC-101', path.join(repo, 'secret.md')], ['ABC-101', 'status.jsonl'], ['ABC-101', 'runs/x.md'], ['ABC-102', 'other.md'], ['../ABC-102', 'other.md']]) {
+    assert.equal((await doc(key, file))[0], 404, `${key} ${file}`);
+  }
+
+  // DNS rebinding: a foreign Host header is refused on GET and POST.
+  const status = (method, host) => new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port, method, path: '/api/doc?key=ABC-101&file=analysis.md', headers: { Host: host } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject).end();
+  });
+  assert.equal(await status('GET', 'evil.example:' + port), 403);
+  assert.equal(await status('POST', 'evil.example:' + port), 403);
+  assert.equal(await status('GET', `localhost:${port}`), 200);
+});

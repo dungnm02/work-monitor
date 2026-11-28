@@ -47,6 +47,9 @@
   .chip.review { background: #7b5cd6; color: #fff; }
   .chip.step { background: var(--ai-line); color: #fff; }
   .title { margin: 4px 0; }
+  .docs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
+  .card .docs .doc { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; background: var(--chip); border: 1px solid var(--line); color: inherit; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-decoration: none; }
+  .card .docs .doc:hover { text-decoration: underline; }
   .sub { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 6px; }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
   .actions button, .actions select { font-size: 12px; padding: 3px 8px; }
@@ -145,10 +148,22 @@ function cardHtml(c) {
       ${c.urgent ? '<span class="chip">🔥 Xin quyền</span>' : ''}
     </div>
     <div class="title">${esc(c.title)}</div>
+    ${docsHtml(c)}
     ${c.reason ? `<div class="sub"><span>${esc(c.reason)}</span></div>` : ''}
     <div class="sub"><span>${esc(c.repo || c.skill || '')}</span><span data-since="${esc(c.since || '')}">${ago(c.since)}</span></div>
     ${actionsHtml(c)}
   </article>`;
+}
+
+function docsHtml(c) {
+  if (!(c.docs && c.docs.length)) return '';
+  const links = c.docs.map((d) => {
+    if (d.file) return `<button type="button" class="doc" data-act="doc" data-key="${esc(c.key)}" data-file="${esc(d.file)}" title="${esc(d.file)}">📄 ${esc(d.label || d.file)}</button>`;
+    // href comes from the Jira description (untrusted): only http(s), never javascript:
+    if (/^https?:\/\//i.test(d.href || '')) return `<a class="doc" href="${esc(d.href)}" target="_blank" rel="noopener noreferrer" draggable="false" title="${esc(d.href)}">📘 ${esc(d.label)} ↗</a>`;
+    return '';
+  }).join('');
+  return links ? `<div class="docs">${links}</div>` : '';
 }
 
 function actionsHtml(c) {
@@ -171,19 +186,37 @@ Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể b�
 }
 
 let logTimer = null;
+let dlgReq = 0; // bumped on every open: a late log / doc response for an older open is dropped
 async function showLog(key) {
+  const req = ++dlgReq;
+  clearInterval(logTimer);
   $('logTitle').textContent = `Log · ${key}`;
   const load = async () => {
-    const res = await fetch('/api/log?key=' + encodeURIComponent(key));
+    let text;
+    try { text = await (await fetch('/api/log?key=' + encodeURIComponent(key))).text(); } catch { text = 'Không tải được file'; }
+    if (req !== dlgReq) return;
     const pre = $('logPre');
     const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
-    pre.textContent = await res.text();
+    pre.textContent = text;
     if (atBottom) pre.scrollTop = pre.scrollHeight;
   };
   await load();
+  if (req !== dlgReq) return;
   $('logDlg').showModal();
-  clearInterval(logTimer);
   logTimer = setInterval(load, 2000);
+}
+async function showDoc(key, file) {
+  const req = ++dlgReq;
+  clearInterval(logTimer); // a log poll must not overwrite the doc
+  $('logTitle').textContent = `📄 ${file} · ${key} (chỉ đọc)`;
+  const pre = $('logPre');
+  pre.textContent = 'Đang tải…';
+  if (!$('logDlg').open) $('logDlg').showModal();
+  let text;
+  try { text = await (await fetch(`/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}`)).text(); } catch { text = 'Không tải được file'; }
+  if (req !== dlgReq) return;
+  pre.textContent = text;
+  pre.scrollTop = 0;
 }
 $('logClose').addEventListener('click', () => $('logDlg').close());
 $('logDlg').addEventListener('close', () => clearInterval(logTimer));
@@ -193,6 +226,7 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   if (b.dataset.act === 'run') runAction(b.dataset.key, b.dataset.action);
   if (b.dataset.act === 'log') showLog(b.dataset.key);
+  if (b.dataset.act === 'doc') showDoc(b.dataset.key, b.dataset.file);
   if (b.dataset.act === 'cancel') {
     const res = await post('/api/cancel', { key: b.dataset.key });
     if (!res.ok) toast((await res.json()).reason || 'Không huỷ được');

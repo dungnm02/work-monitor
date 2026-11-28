@@ -30,6 +30,7 @@ test('hook logs task events from a sub-folder of a task branch', () => {
   assert.equal(out[0].task, 'ABC-101');
   assert.equal(out[0].event, 'UserPromptSubmit');
   assert.equal(out[0].repo, path.basename(root));
+  assert.equal(out[0].root, root, 'git root, so the board finds .agent-work from a sub-folder');
 });
 
 test('hook attaches the skill status on Stop', () => {

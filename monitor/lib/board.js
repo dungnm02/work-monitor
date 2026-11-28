@@ -64,8 +64,10 @@ function fromStatus(ev) {
 function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
   const lastByTask = new Map();
   const lastPrompt = new Map();
+  const lastCwd = new Map();
   for (let ev of events) {
     if (!ev || !ev.task || !ev.ts) continue;
+    if (ev.root || ev.cwd) lastCwd.set(ev.task, ev.root || ev.cwd); // repo root holds .agent-work; old hook events only have cwd
     if (ev.event === 'UserPromptSubmit' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
     // A status line written before the current prompt belongs to an earlier run — ignore it.
     if ((ev.event === 'Stop' || ev.event === 'run-end') && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
@@ -103,6 +105,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       since: extra.ts || null,
       repo: extra.repo || null,
       url: issue.url || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${issue.key}` : null),
+      docs: baLinks(issue.description),
+      cwd: lastCwd.get(issue.key) || null,
     });
   }
 
@@ -146,10 +150,20 @@ function sortCards(cards) {
   });
 }
 
+// Confluence page URLs in a Jira description (wiki string or ADF JSON) -> [{label: 'BA' | 'BA n', href}].
+// `\` is excluded so an escaped newline (`\n`) in the ADF JSON ends the URL.
+function baLinks(description) {
+  if (!description) return [];
+  const text = typeof description === 'string' ? description : JSON.stringify(description);
+  const found = (text.match(/https?:\/\/[^\s/"'<>|\]\[()\\]+\/wiki\/[^\s"'<>|\]\[()\\]+/gi) || []).map((u) => u.replace(/[.,;:!?]+$/, ''));
+  const urls = [...new Set(found)];
+  return urls.map((href, i) => ({ label: urls.length > 1 ? `BA ${i + 1}` : 'BA', href }));
+}
+
 // Task key from a git branch name, e.g. feature/ABC-123-login -> ABC-123.
 function taskKeyFromBranch(branch) {
   const m = /([A-Za-z][A-Za-z0-9]+-\d+)/.exec(branch || '');
   return m ? m[1].toUpperCase() : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, classify, columnFromEvent, buildBoard, canMove, priority, taskKeyFromBranch };
+module.exports = { COLUMNS, WIP_COLUMNS, classify, columnFromEvent, buildBoard, canMove, priority, taskKeyFromBranch, baLinks };

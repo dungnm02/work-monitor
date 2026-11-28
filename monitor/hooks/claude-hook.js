@@ -48,7 +48,7 @@ function handle(input) {
   const git = gitInfo(input.cwd || process.cwd());
   const task = git && taskKeyFromBranch(git.branch);
   if (!task) return; // not on a task branch: nothing to show on the board
-  const ev = { source: 'claude-hook', event, task, repo: path.basename(git.root), cwd: input.cwd, session: input.session_id };
+  const ev = { source: 'claude-hook', event, task, repo: path.basename(git.root), root: git.root, cwd: input.cwd, session: input.session_id };
   if (event === 'Notification') ev.message = input.message;
   if (event === 'Stop') Object.assign(ev, skillStatus(git.root, task));
   appendEvent(ev);

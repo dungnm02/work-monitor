@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
-const { classify, buildBoard, canMove, taskKeyFromBranch } = require('../lib/board');
+const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks } = require('../lib/board');
 
 const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));
 const board = (events = [], issues = mock.issues) => buildBoard({ sprint: mock.sprint, issues, events });
@@ -134,4 +134,32 @@ test('task key from branch name', () => {
   assert.equal(taskKeyFromBranch('feature/ABC-123-login'), 'ABC-123');
   assert.equal(taskKeyFromBranch('fix/abc-9'), 'ABC-9');
   assert.equal(taskKeyFromBranch('main'), null);
+});
+
+test('baLinks: Confluence URLs from a wiki string or ADF, deduped, BA / BA n labels', () => {
+  assert.deepEqual(baLinks(null), []);
+  assert.deepEqual(baLinks('no links, only https://figma.com/file/1'), []);
+  assert.deepEqual(baLinks('See [spec|https://x.atlassian.net/wiki/spaces/S/pages/1/Spec].'), [{ label: 'BA', href: 'https://x.atlassian.net/wiki/spaces/S/pages/1/Spec' }]);
+  const adf = { type: 'doc', content: [{ type: 'paragraph', content: [
+    { type: 'inlineCard', attrs: { url: 'https://x.atlassian.net/wiki/x/AbC' } },
+    { type: 'text', text: 'again https://x.atlassian.net/wiki/x/AbC, and https://x.atlassian.net/wiki/spaces/S/pages/2' },
+  ] }] };
+  assert.deepEqual(baLinks(adf).map((d) => [d.label, d.href]), [
+    ['BA 1', 'https://x.atlassian.net/wiki/x/AbC'],
+    ['BA 2', 'https://x.atlassian.net/wiki/spaces/S/pages/2'],
+  ]);
+  const nl = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Spec https://x.atlassian.net/wiki/x/AbC\nnext line' }] }] };
+  assert.deepEqual(baLinks(nl).map((d) => d.href), ['https://x.atlassian.net/wiki/x/AbC'], 'newline in an ADF text node ends the URL');
+});
+
+test('cards carry BA links and the repo dir of the latest event (root over cwd)', () => {
+  const b = board([
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'run-start', cwd: '/wt/ABC-101' },
+    { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'Stop', root: '/repo', cwd: '/repo/src' },
+  ]);
+  const c = b.cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.cwd, '/repo');
+  assert.deepEqual(c.docs.map((d) => d.label), ['BA 1', 'BA 2']);
+  assert.deepEqual(b.cards.find((x) => x.key === 'ABC-103').docs, []);
+  assert.equal(b.cards.find((x) => x.key === 'ABC-103').cwd, null);
 });
