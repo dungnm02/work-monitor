@@ -47,7 +47,7 @@ function slugify(title) {
 }
 
 const QUERY = 'Follow the instructions given on stdin exactly.';
-const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources'];
+const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments'];
 
 // Command line per harness. Arguments are constants only — the prompt always goes through stdin.
 function harnessCommand(harness, action, platform = process.platform) {
