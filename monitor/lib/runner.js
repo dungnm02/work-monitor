@@ -31,11 +31,14 @@ const BY_SKILL = {
   P7: PLAN,
   P8: { 'code-reviewer self': 'fix', default: 'self-review' },
 };
+// Nits do not count; missing / malformed counts -> not clean (falls back to `fix`).
+const cleanReview = (f) => !!f && ['blocker', 'major', 'minor'].every((k) => f[k] === 0);
 function suggestAction(card) {
   if (card.column === 'todo') return 'analyze';
   const bySkill = BY_SKILL[card.step];
   if (!bySkill) return SUGGEST[card.step] || null;
   const mode = String(card.mode || '').trim().split(/\s+/)[0];
+  if (card.step === 'P8' && card.skill === 'code-reviewer' && mode === 'self' && cleanReview(card.findings)) return 'test-checklist';
   return bySkill[`${card.skill} ${mode}`] || bySkill.default;
 }
 

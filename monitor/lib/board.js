@@ -65,7 +65,7 @@ function fromStatus(ev) {
 // Display fields of a status line. Agents write free text; only accept step codes from the rebuild doc (P5, R3, X6...).
 function statusFields(s) {
   const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
-  return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null };
+  return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null, findings: s.findings || null };
 }
 
 function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
@@ -122,6 +122,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       next: extra.next || null,
       skill: extra.skill || null,
       mode: extra.mode || null,
+      findings: extra.findings || null,
       urgent: !!extra.urgent,
       blocked: !!extra.blocked,
       since: extra.ts || null,
