@@ -4,3 +4,6 @@
 
 # File trao đổi giữa các agent khi chạy thử
 .agent-work/
+
+# Local monitor config (Jira token)
+monitor/.env
