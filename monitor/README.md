@@ -72,6 +72,7 @@ Trước khi ghi, script sao lưu `~/.claude/settings.json.bak-work-monitor`.
    JIRA_TOKEN=<token>
    JIRA_BOARD_ID=<số trong URL board: .../boards/<id>>
    ```
+   Runner cũng dùng `JIRA_BASE_URL` để báo cho agent `analyze` biết site Jira (đọc issue headless).
 3. `npm start`. Lỗi Jira hiện thành banner đỏ trên board; board giữ dữ liệu lần tải được gần nhất.
 
 Board lấy: sprint **active** của board đó · issue **giao cho bạn** · task cha = thẻ task, trừ task cha có tiêu đề **bắt đầu bằng** "Review" (trừ "fix") = task chứa, bị ẩn · sub-task có chữ "review" (trừ "fix") **đã In Progress** = thẻ review. Đổi quy tắc bằng `JIRA_PARENT_REVIEW_REGEX` (task cha) / `JIRA_REVIEW_REGEX` (sub-task) / `JIRA_EXCLUDE_REGEX`.

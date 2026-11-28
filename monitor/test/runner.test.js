@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, ACTIONS } = require('../lib/runner');
+const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, ACTIONS } = require('../lib/runner');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -41,7 +41,7 @@ function setup() {
   let resolveEnd;
   const ended = new Promise((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS },
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net' },
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: fakeCommand,
   });
@@ -63,13 +63,23 @@ test('suggested action follows the card step', () => {
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
   const c = harnessCommand('claude', ACTIONS.implement);
   assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze).args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence']);
+  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze).args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources']);
   const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
   assert.equal(g.verbatim, true);
   assert.equal(g.env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
   assert.equal(g.args[3], '"gemini --approval-mode auto_edit -p "Follow the instructions given on stdin exactly.""');
   assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, 'linux').args, ['--approval-mode', 'auto_edit', '-p', 'Follow the instructions given on stdin exactly.']);
   assert.throws(() => harnessCommand('cursor', ACTIONS.analyze), /không hỗ trợ/);
+});
+
+test('prompt carries the Jira site + issue URL only for doc-reading actions with a valid base', () => {
+  const p = (action, jiraBase) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', jiraBase });
+  const analyze = p(ACTIONS.analyze, 'https://site.atlassian.net/');
+  assert.match(analyze, /^Jira site \(use as cloudId\): site\.atlassian\.net$/m);
+  assert.match(analyze, /^Jira issue: https:\/\/site\.atlassian\.net\/browse\/ABC-1$/m);
+  assert.doesNotMatch(p(ACTIONS.analyze, null), /Jira site/);
+  assert.doesNotMatch(p(ACTIONS['plan-full'], 'https://site.atlassian.net'), /Jira site/);
+  assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira/);
 });
 
 test('run creates a task worktree + branch, passes the skill via stdin, emits start/end with status', async () => {
@@ -83,6 +93,7 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-101', 'prompt.txt'), 'utf8');
   assert.match(prompt, /Skill input: ABC-101 mode=analyze/);
   assert.match(prompt, /BA doc: https:\/\/wiki\/x/);
+  assert.match(prompt, /Jira site \(use as cloudId\): site\.atlassian\.net/, 'start threads config.jiraBase');
   assert.match(prompt, /name: requirement-analyzer/, 'SKILL.md content is inlined');
   assert.deepEqual(events.map((e) => e.event), ['run-start', 'run-end']);
   assert.equal(events[0].harness, 'gemini');
@@ -137,4 +148,6 @@ test('config: Claude Code by default, review reuses the main harness unless set'
   const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' });
   assert.deepEqual([work.harness, work.reviewHarness], ['gemini', 'gemini']);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' }).reviewHarness, 'claude');
+  assert.equal(home.jiraBase, null);
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', JIRA_BASE_URL: 'https://x.atlassian.net' }).jiraBase, 'https://x.atlassian.net');
 });
