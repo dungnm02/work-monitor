@@ -1,0 +1,121 @@
+# Work Monitor — Thiết kế
+
+Mục tiêu: **AI xong → bạn biết ngay**, và dùng thời gian chờ AI để làm việc khác **mà không quá tải đầu óc**.
+
+| Quyết định | Giá trị |
+|---|---|
+| Người dùng | Chỉ mình bạn |
+| Hiển thị | Web board chạy local trên laptop công ty (trình duyệt, `localhost`) |
+| Harness hỗ trợ trước | Claude Code |
+| Nguồn task | Jira Cloud — sprint hằng tuần, issue giao cho bạn |
+| Giới hạn WIP | 2 slot: **2 task**, hoặc **1 task + 1 review** |
+| Công cụ | Node có sẵn, **không cài thêm dependency** |
+
+---
+
+## 1. Cột của board
+
+Chia theo **ai đang giữ việc**, không chia theo phase.
+
+| Cột | Ý nghĩa | Tính WIP? |
+|---|---|---|
+| 📋 **Todo** | Task trong sprint, chưa bắt đầu (Jira: To Do) | ❌ |
+| 🤖 **AI đang chạy** | Agent đang làm; hiện thời gian đã chạy | ✅ |
+| 🙋 **Chờ bạn** | AI xong / cần duyệt / xin quyền / bị kẹt (badge ⛔). Sắp xếp theo ưu tiên | ✅ |
+| 👤 **Bạn đang làm** | Việc bạn tự làm (duyệt, self test...) | ✅ |
+| ⏳ **Chờ người khác** | Chờ reviewer, BA, BE; hiện thời gian chờ | ❌ |
+| ✅ **Xong** | Jira: Done | ❌ |
+
+- **Kẹt (⛔) không có cột riêng** mà là badge trong "Chờ bạn": việc bị kẹt nào cũng cần bạn quyết định, và bớt một cột thì đỡ rối mắt.
+- **Ưu tiên trong "Chờ bạn"** (theo bản rebuild): ⛔ kẹt / xin quyền → fix review → duyệt plan / diff → còn lại.
+
+## 2. Luật WIP
+
+- WIP = số thẻ trong **🤖 + 🙋 + 👤**. Task có AI đang chạy **vẫn tính**, vì nó sẽ quay lại đòi bạn xử lý.
+- Tối đa **2 slot**, trong đó tối đa **1 thẻ review**.
+- Kéo thẻ thứ 3 vào → board **chặn và hiển thị lý do**.
+- Thẻ ở ⏳ quay lại (ví dụ reviewer comment xong) khi đã đầy slot → **đứng đầu hàng đợi**, lấy slot trống tiếp theo, không chen ngang việc đang làm.
+
+## 3. Thẻ
+
+| Loại thẻ | Lấy từ Jira khi | Ghi chú |
+|---|---|---|
+| **Task** | Task Implement trong sprint đang chạy, giao cho bạn | Thẻ chính |
+| **Review** | Sub-task Review giao cho bạn **và bạn đã chuyển sang In Progress** | Bạn chủ động nhận review thì mới hiện |
+
+Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1–R5 nếu có) · thời gian ở cột hiện tại · badge (⛔, 🔥 xin quyền).
+
+## 4. Trạng thái thẻ được quyết định thế nào
+
+**Jira quyết định nhóm lớn, sự kiện local quyết định cột chi tiết:**
+
+| Jira status | Cột |
+|---|---|
+| To Do | 📋 Todo |
+| Done | ✅ Xong |
+| Các status còn lại (In Progress, In Review...) | Theo **sự kiện local mới nhất** (bảng dưới); chưa có sự kiện → 👤 Bạn đang làm |
+
+| Sự kiện local | Thẻ chuyển sang |
+|---|---|
+| Claude Code `UserPromptSubmit` | 🤖 AI đang chạy |
+| Claude Code `Stop` | 🙋 Chờ bạn ("AI đã dừng") |
+| Claude Code `Notification` | 🙋 Chờ bạn + 🔥 ("AI đang xin quyền") — **thông báo ngay** |
+| Skill ghi `status.jsonl` (giai đoạn M3) | 🙋 / ⛔ / ✅ kèm bước tiếp theo |
+| Bạn kéo thẻ trên board | Cột bạn chọn (👤, ⏳...) |
+
+**Gắn sự kiện với thẻ:** hook nhận `cwd` → lấy tên nhánh git → trích mã task bằng regex `[A-Z][A-Z0-9]+-\d+` (nhánh luôn có mã task, ví dụ `feature/ABC-123-login`). Không phải gõ tay.
+
+## 5. Kiến trúc
+
+```mermaid
+flowchart LR
+  J[Jira adapter<br/>mock / REST] -->|poll| SV
+  H[Claude Code hooks<br/>monitor/hooks/] -->|append| E[(~/.work-monitor/events.jsonl)]
+  S[Skill status.jsonl<br/>M3] -->|append| E
+  E -->|watch| SV[Board server<br/>monitor/server.js]
+  SV -->|SSE| B[Trình duyệt localhost]
+  B -->|kéo thẻ| SV
+  SV -->|append| E
+  B --> N[🔔 Browser Notification]
+```
+
+- **Hook chỉ ghi thêm 1 dòng vào file.** Server tắt thì sự kiện không mất; bật lại là đọc tiếp. Hook phải chạy nhanh vì Claude Code chờ hook chạy xong.
+- **Log sự kiện chung** ở `~/.work-monitor/events.jsonl`, để gom được mọi repo FE.
+- **Thao tác kéo thẻ cũng được ghi thành sự kiện**, nên toàn bộ trạng thái dựng lại được từ log.
+- **Thông báo** dùng Notification API của trình duyệt (chạy được trên localhost, không cần cài gì), chỉ bắn khi thẻ **vào cột 🙋**.
+
+Định dạng một sự kiện:
+
+```json
+{"ts":"2026-11-29T10:02:11Z","source":"claude-hook","event":"Stop","task":"ABC-123","cwd":"C:/work/fe-app","session":"…"}
+```
+
+## 6. Jira adapter
+
+Một interface chung: `getSprint() → { sprint: {name, start, end}, issues: [{key, title, type, status, parent?}] }`.
+
+| Adapter | Khi nào | Ghi chú |
+|---|---|---|
+| **mock** | Ở nhà, phát triển | Đọc `monitor/mock/sprint.json` |
+| **rest** | Laptop công ty | Jira Cloud REST API (`/rest/agile/1.0/...`, `/rest/api/3/search`), xác thực bằng **API token cá nhân** (email + token). Không cần MCP, không cần quyền admin |
+| *cookie (dự phòng)* | Nếu công ty chặn API token | Gọi cùng REST API bằng cookie phiên đăng nhập của trình duyệt. Mong manh hơn (cookie hết hạn) |
+
+> **Không dùng cách GET trang và lấy dữ liệu từ HTML**: Jira Cloud là ứng dụng một trang, HTML trả về gần như chỉ có khung, dữ liệu được tải sau qua REST API. *(Đánh giá chung, chưa thử trên Jira của công ty.)*
+>
+> **Chưa xác minh:** công ty có cho phép tạo API token cá nhân không; endpoint cụ thể cần thử trên Jira thật.
+
+## 7. Lộ trình
+
+| Giai đoạn | Nội dung | Kiểm tra được bằng |
+|---|---|---|
+| **M1** | Server + board UI + mock sprint + kéo thẻ + luật WIP | Mở `localhost`, kéo thẻ, thấy bị chặn ở thẻ thứ 3 |
+| **M2** | Claude Code hooks → events → thẻ tự chuyển cột + browser notification | Chạy Claude Code trong repo có nhánh `ABC-123`, thẻ tự nhảy cột |
+| **M3** | Hợp đồng `status.jsonl` trong 9 skill → thẻ hiện bước tiếp theo (P5, P8...) | Chạy `plan-writer`, thẻ hiện "P5 Duyệt PLAN.md" |
+| **M4** | Jira REST adapter trên laptop công ty | Board tự tải sprint thật |
+| Sau | Hook cho Codex / Gemini · thời gian trong từng cột · ghi ngược lên Jira | — |
+
+## 8. Câu hỏi còn mở
+
+- [ ] Công ty có cho tạo **Jira API token cá nhân** và chạy server trên localhost không?
+- [x] Hook Claude Code cài **global** (`~/.claude/settings.json`) — đã chốt.
+- [ ] Mã status Jira thật của team (tên "In Review", "Done"... có thể khác) → cấu hình mapping ở M4.

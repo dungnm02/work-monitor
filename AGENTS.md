@@ -9,7 +9,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 - `docs/03-workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
 - `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
-- New docs go in `docs/`, numbered in stage order (`04-...md`).
+- New docs go in `docs/`, numbered in stage order (next: `05-...md`).
 - `templates/` — per-FE-repo files (AGENTS.md, CLAUDE.md, `.gemini/settings.json`, `scripts/run-agent.sh`).
 
 ## Language
