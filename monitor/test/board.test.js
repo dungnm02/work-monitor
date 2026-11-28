@@ -54,6 +54,17 @@ test('permission notification is urgent; skill status sets step and blocked', ()
   assert.equal(c['ABC-105'].column, 'others');
 });
 
+test('stale skill status from an earlier run is ignored', () => {
+  const b = board([
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },
+    { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:00:00Z', status: { status: 'needs-human', step: 'P5' } },
+  ]);
+  const c = b.cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.column, 'you');
+  assert.equal(c.step, null);
+  assert.equal(c.reason, 'AI đã dừng');
+});
+
 test('local events promote a Jira To Do task (Jira lags behind)', () => {
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'move', column: 'doing' }]);
   assert.equal(col(b, 'ABC-102'), 'doing');

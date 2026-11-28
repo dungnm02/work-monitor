@@ -54,8 +54,14 @@ function fromStatus(ev) {
 
 function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
   const lastByTask = new Map();
-  for (const ev of events) {
+  const lastPrompt = new Map();
+  for (let ev of events) {
     if (!ev || !ev.task || !ev.ts) continue;
+    if (ev.event === 'UserPromptSubmit') lastPrompt.set(ev.task, ev.ts);
+    // A status line written before the current prompt belongs to an earlier run — ignore it.
+    if (ev.event === 'Stop' && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
+      ev = { ...ev, status: null };
+    }
     const implied = columnFromEvent(ev);
     if (!implied) continue;
     const prev = lastByTask.get(ev.task);
