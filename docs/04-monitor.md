@@ -43,6 +43,8 @@ Chia theo **ai đang giữ việc**, không chia theo phase.
 | **Task** | Task Implement trong sprint đang chạy, giao cho bạn | Thẻ chính |
 | **Review** | Sub-task Review giao cho bạn **và bạn đã chuyển sang In Progress** | Bạn chủ động nhận review thì mới hiện |
 
+Task cha có tiêu đề **bắt đầu bằng** "Review" (không có "fix") là task chứa Task Review → ẩn. Task cha chỉ nhắc "review" ở giữa tiêu đề vẫn là thẻ Task.
+
 Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1–R5 nếu có) · thời gian ở cột hiện tại · badge (⛔, 🔥 xin quyền).
 
 Link tài liệu dưới tiêu đề thẻ: `📘 BA` / `BA 1`, `BA 2`… là trang Confluence lấy từ description Jira (mở tab mới); `📄 <file>.md` là file trong `.agent-work/<KEY>/` của repo nơi task chạy gần nhất, bấm để xem chỉ đọc ngay trên board.

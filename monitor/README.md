@@ -74,7 +74,7 @@ Trước khi ghi, script sao lưu `~/.claude/settings.json.bak-work-monitor`.
    ```
 3. `npm start`. Lỗi Jira hiện thành banner đỏ trên board; board giữ dữ liệu lần tải được gần nhất.
 
-Board lấy: sprint **active** của board đó · issue **giao cho bạn** · task cha = thẻ task · sub-task có chữ "review" (trừ "fix") **đã In Progress** = thẻ review. Đổi quy tắc bằng `JIRA_REVIEW_REGEX` / `JIRA_EXCLUDE_REGEX`.
+Board lấy: sprint **active** của board đó · issue **giao cho bạn** · task cha = thẻ task, trừ task cha có tiêu đề **bắt đầu bằng** "Review" (trừ "fix") = task chứa, bị ẩn · sub-task có chữ "review" (trừ "fix") **đã In Progress** = thẻ review. Đổi quy tắc bằng `JIRA_PARENT_REVIEW_REGEX` (task cha) / `JIRA_REVIEW_REGEX` (sub-task) / `JIRA_EXCLUDE_REGEX`.
 
 > ✅ **Đã thử với Jira Cloud thật** (site cá nhân, 2026-11-29): board tải đúng sprint active, task giao cho mình và sub-task review đang In Progress. Board phải là loại **scrum** (board *simple/kanban* trả lỗi "The board does not support sprints"). Chưa thử Jira của công ty. Nếu công ty chặn API token, xem phương án cookie trong [docs/04-monitor.md](../docs/04-monitor.md#6-jira-adapter).
 

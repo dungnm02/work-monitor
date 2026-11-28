@@ -15,6 +15,7 @@ const EVENTS = eventsPath();
 const WIP = { limit: Number(process.env.WIP_LIMIT || 2), reviewLimit: Number(process.env.WIP_REVIEW_LIMIT || 1) };
 const CLASSIFY = {
   reviewRegex: new RegExp(process.env.JIRA_REVIEW_REGEX || 'review', 'i'),
+  parentReviewRegex: new RegExp(process.env.JIRA_PARENT_REVIEW_REGEX || '^review', 'i'),
   excludeRegex: new RegExp(process.env.JIRA_EXCLUDE_REGEX || 'fix', 'i'),
 };
 const adapter = adapterFromEnv();
