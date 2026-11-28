@@ -9,7 +9,7 @@ Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho �
 | Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
 | Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini` |
 | Review chéo | Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
-| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement`). Không commit, không push |
+| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement`) + 3 tool **đọc** MCP Atlassian `getJiraIssue` / `getConfluenceContent` / `searchConfluence` (chỉ với `analyze`, Claude — đã thử headless đọc được Jira). Không commit, không push |
 
 ## 1. Vì sao worktree, không `git switch`
 

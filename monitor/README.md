@@ -74,7 +74,17 @@ Trước khi ghi, script sao lưu `~/.claude/settings.json.bak-work-monitor`.
 
 Board lấy: sprint **active** của board đó · issue **giao cho bạn** · task cha = thẻ task · sub-task có chữ "review" (trừ "fix") **đã In Progress** = thẻ review. Đổi quy tắc bằng `JIRA_REVIEW_REGEX` / `JIRA_EXCLUDE_REGEX`.
 
-> ⚠️ **Chưa thử với Jira thật** — mới kiểm tra bằng dữ liệu giả lập theo tài liệu Jira Cloud API. Nếu công ty chặn API token, xem phương án cookie trong [docs/04-monitor.md](../docs/04-monitor.md#6-jira-adapter).
+> ✅ **Đã thử với Jira Cloud thật** (site cá nhân, 2026-11-29): board tải đúng sprint active, task giao cho mình và sub-task review đang In Progress. Board phải là loại **scrum** (board *simple/kanban* trả lỗi "The board does not support sprints"). Chưa thử Jira của công ty. Nếu công ty chặn API token, xem phương án cookie trong [docs/04-monitor.md](../docs/04-monitor.md#6-jira-adapter).
+
+### Site test cá nhân
+
+`dungnm243.atlassian.net` có dữ liệu để thử end-to-end:
+
+| | |
+|---|---|
+| Jira project | `WM` (Work Monitor Test, scrum) · board id **34** · sprint `WM Sprint 1` |
+| Issue | WM-1…WM-3: task giao cho mình · WM-4: task của người khác · WM-5: sub-task "Code review" của WM-4, In Progress |
+| Confluence | space `WM` · trang BA mẫu `[BA] Login form — remember me` (WM-1 link tới) — agent đọc qua MCP Atlassian |
 
 ## Cấu trúc
 
