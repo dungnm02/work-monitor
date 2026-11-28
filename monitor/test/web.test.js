@@ -1,0 +1,36 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+// Parses (never runs) every inline <script> the way the browser splits them. Returns the count checked.
+function checkPage(html) {
+  // A stray </script> in a string or comment ends the script early, leaving an extra closing tag.
+  const opens = (html.match(/<script\b/gi) || []).length;
+  const closes = (html.match(/<\/script/gi) || []).length;
+  if (opens !== closes) throw new Error(`${opens} <script> vs ${closes} </script>: a </script> inside a script ends it early`);
+  let i = 0;
+  for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script/gi)) {
+    if (/\bsrc\s*=/i.test(m[1])) continue;
+    new vm.Script(m[2], { filename: 'index.html#script' + i++ }); // compiles only; SyntaxError propagates
+  }
+  if (i === 0) throw new Error('no inline <script> found');
+  return i;
+}
+
+test('board page: inline script parses and has no early </script>', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  assert.ok(checkPage(html) >= 1);
+});
+
+test('checkPage: catches broken scripts', () => {
+  assert.throws(() => checkPage('<script>const a = ;</script>'), SyntaxError);
+  assert.throws(() => checkPage('<script>const s = "</script>";</script>'));
+  assert.throws(() => checkPage('<script>// </script>\nconst a = 1;</script>'));
+  assert.throws(() => checkPage('<script>const s = "</SCRIPT>";</script>'));
+  assert.throws(() => checkPage('<p>no script</p>'));
+  assert.doesNotThrow(() => checkPage('<script>const a = 1;</script>'));
+  assert.equal(checkPage('<script src="a.js"></script><script>1</script>'), 1, 'external scripts are skipped');
+});
