@@ -16,6 +16,7 @@ Sau khi chia nhỏ workflow và giao nhiều bước cho AI, luồng công việ
 | 4 | Rebuild (proactive, song song, gộp bước, exception routing) + đánh giá khả thi | [03-workflow-rebuild](docs/03-workflow-rebuild.md) — 19 điểm chạm của người | ✅ |
 | 5 | Skill cho các agent cần LLM, dùng chung mọi harness | [.agents/skills/](.agents/skills/) — 9 skill | ✅ (chưa chạy thật trên repo FE) |
 | 6 | **Monitor**: biết khi nào AI xong / cần người | [04-monitor](docs/04-monitor.md) — web kanban theo Jira sprint, WIP 2 slot, Claude Code hooks | ✅ M1–M3 chạy được; M4 (Jira thật) chờ thử trên laptop công ty — [hướng dẫn](monitor/README.md) |
+| 7 | **Agent Runner**: bấm trên board để agent tự chạy bước tiếp theo | [05-agent-runner](docs/05-agent-runner.md) — worktree mỗi task, Claude Code headless (công ty: Gemini), chống CSRF | ✅ Chạy thử với Claude Code thật; Gemini chờ thử ở công ty |
 
 ## Cấu trúc
 
@@ -28,13 +29,14 @@ docs/
   02-ai-agents.md           danh sách agent
   03-workflow-rebuild.md    luồng mới + đánh giá khả thi + MVP
   04-monitor.md             thiết kế web kanban monitor
+  05-agent-runner.md        chạy agent từ board
 .agents/skills/           9 skill (nguồn duy nhất) — Codex, Gemini CLI, Antigravity đọc trực tiếp
 .claude/skills  →         junction tới .agents/skills cho Claude Code (git-ignored)
 templates/                file copy vào từng repo FE
 monitor/                  web kanban + hook Claude Code (npm start)
 ```
 
-Tài liệu mới đặt trong `docs/`, đánh số tiếp theo thứ tự giai đoạn (ví dụ `05-...md`).
+Tài liệu mới đặt trong `docs/`, đánh số tiếp theo thứ tự giai đoạn (ví dụ `06-...md`).
 
 ## Chạy Work Monitor
 

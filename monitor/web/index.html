@@ -48,6 +48,12 @@
   .chip.step { background: var(--ai-line); color: #fff; }
   .title { margin: 4px 0; }
   .sub { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 6px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .actions button, .actions select { font-size: 12px; padding: 3px 8px; }
+  .actions .primary { background: var(--ai-line); color: #fff; border-color: var(--ai-line); }
+  dialog { width: min(900px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; }
+  dialog header { position: static; }
+  dialog pre { margin: 0; padding: 12px 16px; max-height: 70vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 8px; max-width: min(90vw, 520px); }
   @media (max-width: 700px) { main { grid-template-columns: 1fr; } .col { min-height: auto; } }
 </style>
@@ -57,6 +63,7 @@
   <h1>Work Monitor</h1>
   <span class="meta" id="sprint">—</span>
   <span class="wip" id="wip">Slot —</span>
+  <span class="meta" id="runnerInfo" hidden></span>
   <span class="spacer"></span>
   <span class="meta"><span class="dot" id="conn"></span><span id="connText">Mất kết nối</span></span>
   <button id="notifyBtn" type="button">🔔 Bật thông báo</button>
@@ -65,6 +72,10 @@
 <div class="banner" id="banner" hidden></div>
 <main id="board"></main>
 <div class="toast" id="toast" hidden></div>
+<dialog id="logDlg">
+  <header><b id="logTitle">Log</b><span class="spacer"></span><button type="button" id="logClose">Đóng</button></header>
+  <pre id="logPre"></pre>
+</dialog>
 
 <script>
 const COLS = {
@@ -75,6 +86,8 @@ const COLS = {
   others: { name: '⏳ Chờ người khác', hint: 'Reviewer / BA / BE' },
   done:   { name: '✅ Xong', hint: 'Jira: Done' },
 };
+const TOKEN = '__WM_TOKEN__';
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WM-Token': TOKEN }, body: JSON.stringify(body || {}) });
 let current = null;
 let prevColumn = null; // key -> column from the previous update (null = first load, no notifications)
 
@@ -106,6 +119,9 @@ function render(state) {
   const banner = $('banner');
   banner.hidden = !state.jira.error;
   banner.textContent = state.jira.error ? `Không tải được Jira (${state.jira.adapter}): ${state.jira.error}` : '';
+  const ri = $('runnerInfo');
+  ri.hidden = !state.runner.enabled;
+  if (state.runner.enabled) ri.textContent = `▶ Runner: ${state.runner.harness} · review: ${state.runner.reviewHarness}`;
   const waiting = state.cards.filter((c) => c.column === 'you').length;
   document.title = waiting ? `(${waiting}) Work Monitor` : 'Work Monitor';
 
@@ -131,8 +147,61 @@ function cardHtml(c) {
     <div class="title">${esc(c.title)}</div>
     ${c.reason ? `<div class="sub"><span>${esc(c.reason)}</span></div>` : ''}
     <div class="sub"><span>${esc(c.repo || c.skill || '')}</span><span data-since="${esc(c.since || '')}">${ago(c.since)}</span></div>
+    ${actionsHtml(c)}
   </article>`;
 }
+
+function actionsHtml(c) {
+  const r = current && current.runner;
+  if (!r || !r.enabled || c.column === 'done') return '';
+  const log = c.hasLog ? `<button type="button" data-act="log" data-key="${esc(c.key)}">📜 Log</button>` : '';
+  if (c.running) return `<div class="actions"><button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button>${log}</div>`;
+  const label = (id) => (r.actions.find((a) => a.id === id) || {}).label || id;
+  const primary = c.suggest ? `<button type="button" class="primary" data-act="run" data-key="${esc(c.key)}" data-action="${esc(c.suggest)}">▶ ${esc(label(c.suggest))}</button>` : '';
+  const menu = `<select data-act="run-menu" data-key="${esc(c.key)}"><option value="">⋯ Chạy agent</option>${r.actions.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('')}</select>`;
+  return `<div class="actions">${primary}${menu}${log}</div>`;
+}
+
+async function runAction(key, action) {
+  const note = prompt(`${key} · ${action}
+Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể bỏ trống:`, '');
+  if (note === null) return;
+  const res = await post('/api/run', { key, action, note });
+  if (!res.ok) toast((await res.json()).reason || 'Không chạy được agent');
+}
+
+let logTimer = null;
+async function showLog(key) {
+  $('logTitle').textContent = `Log · ${key}`;
+  const load = async () => {
+    const res = await fetch('/api/log?key=' + encodeURIComponent(key));
+    const pre = $('logPre');
+    const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent = await res.text();
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  };
+  await load();
+  $('logDlg').showModal();
+  clearInterval(logTimer);
+  logTimer = setInterval(load, 2000);
+}
+$('logClose').addEventListener('click', () => $('logDlg').close());
+$('logDlg').addEventListener('close', () => clearInterval(logTimer));
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'run') runAction(b.dataset.key, b.dataset.action);
+  if (b.dataset.act === 'log') showLog(b.dataset.key);
+  if (b.dataset.act === 'cancel') {
+    const res = await post('/api/cancel', { key: b.dataset.key });
+    if (!res.ok) toast((await res.json()).reason || 'Không huỷ được');
+  }
+});
+document.addEventListener('change', (e) => {
+  const s = e.target.closest('select[data-act="run-menu"]');
+  if (s && s.value) { const action = s.value; s.value = ''; runAction(s.dataset.key, action); }
+});
 
 function notifyChanges(state) {
   const now = new Map(state.cards.map((c) => [c.key, c.column]));
@@ -168,7 +237,7 @@ document.addEventListener('drop', async (e) => {
   dragKey = null;
   const card = current.cards.find((c) => c.key === key);
   if (!card || card.column === col.dataset.col) return;
-  const res = await fetch('/api/move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, column: col.dataset.col }) });
+  const res = await post('/api/move', { key, column: col.dataset.col });
   if (!res.ok) toast((await res.json()).reason || 'Không chuyển được thẻ');
 });
 
@@ -178,7 +247,7 @@ $('notifyBtn').addEventListener('click', async () => {
   $('notifyBtn').textContent = p === 'granted' ? '🔔 Đã bật' : '🔕 Bị chặn';
 });
 if ('Notification' in window && Notification.permission === 'granted') $('notifyBtn').textContent = '🔔 Đã bật';
-$('refreshBtn').addEventListener('click', () => fetch('/api/refresh', { method: 'POST' }));
+$('refreshBtn').addEventListener('click', () => post('/api/refresh'));
 
 // Live updates (EventSource reconnects by itself)
 const es = new EventSource('/api/stream');

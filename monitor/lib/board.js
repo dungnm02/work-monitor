@@ -29,6 +29,13 @@ function columnFromEvent(ev) {
     }
     case 'Stop':
       return fromStatus(ev);
+    case 'run-start':
+      return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}` };
+    case 'run-end':
+      if (ev.status && ev.status.status) return fromStatus(ev);
+      if (ev.canceled) return { column: 'you', reason: `Đã huỷ ${ev.action}` };
+      if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem log` };
+      return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem log`, blocked: true };
     case 'move':
       return { column: ev.column, reason: 'Bạn chuyển tay' };
     default:
@@ -59,9 +66,9 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const lastPrompt = new Map();
   for (let ev of events) {
     if (!ev || !ev.task || !ev.ts) continue;
-    if (ev.event === 'UserPromptSubmit') lastPrompt.set(ev.task, ev.ts);
+    if (ev.event === 'UserPromptSubmit' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
     // A status line written before the current prompt belongs to an earlier run — ignore it.
-    if (ev.event === 'Stop' && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
+    if ((ev.event === 'Stop' || ev.event === 'run-end') && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
       ev = { ...ev, status: null };
     }
     const implied = columnFromEvent(ev);

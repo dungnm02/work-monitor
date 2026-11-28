@@ -28,6 +28,24 @@ Không cần `npm install` — chỉ dùng Node có sẵn (đã thử với Node
 
 **WIP:** tối đa 2 thẻ trong 🤖 + 🙋 + 👤, tối đa 1 review. Kéo thẻ thứ 3 vào → bị chặn kèm lý do. Thẻ tự nhảy vào do Claude chạy thì không chặn được, nhưng đồng hồ slot sẽ chuyển đỏ.
 
+## Chạy agent từ board (Agent Runner)
+
+Thiết kế: [docs/05-agent-runner.md](../docs/05-agent-runner.md). Bật bằng cách thêm vào `monitor/.env`:
+
+```
+RUNNER_REPO=C:/work/fe-app        # repo FE duy nhất
+RUNNER_BASE_BRANCH=main
+RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty: gemini
+# RUNNER_REVIEW_HARNESS=...       # mặc định = harness chính, phiên mới
+```
+
+- Thẻ có nút **▶** cho bước gợi ý và menu **⋯ Chạy agent**. Mỗi lần bấm có thể kèm ghi chú (link tài liệu BA, phương án đã chọn...).
+- Lần đầu chạy một task: board tạo **worktree** `<repo>-worktrees/<KEY>` trên nhánh `feature/<KEY>-<slug>` — repo chính không bị đổi nhánh. Repo chính đang ở nhánh của task → chạy luôn ở đó.
+- Đang chạy: thẻ ở 🤖, có **⏹ Huỷ** và **📜 Log** (log nằm ở `.agent-work/<KEY>/runs/` trong worktree).
+- Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log".
+- Không commit, không push, không mở PR — vẫn làm tay.
+- Worktree mới **chưa có `node_modules`**: trước khi bấm "Code" (`implement`) lần đầu, chạy `npm install` trong worktree.
+
 ## Hook Claude Code (đã cài global)
 
 Hook nằm trong `~/.claude/settings.json` (`UserPromptSubmit`, `Stop`, `Notification`), gọi `monitor/hooks/claude-hook.js`. Mỗi sự kiện ghi 1 dòng vào `~/.work-monitor/events.jsonl`.
@@ -68,6 +86,7 @@ monitor/
   lib/events.js        đọc / ghi events.jsonl
   lib/jira.js          adapter mock + Jira Cloud REST
   hooks/claude-hook.js hook Claude Code
+  lib/runner.js        chạy agent headless trong worktree của task
   install-hooks.js     cài / gỡ hook global
   mock/sprint.json     sprint giả lập
   test/                npm test
@@ -84,6 +103,6 @@ monitor/
 
 ## Chưa có
 
-- Hook cho Codex / Gemini CLI / Antigravity (thẻ vẫn chuyển nếu skill ghi status, nhưng không có sự kiện "AI đang chạy").
+- Hook cho Codex / Gemini CLI / Antigravity khi **bạn tự chạy** (chạy qua board thì đã có sự kiện, không cần hook).
 - Tự khởi động server cùng Windows (tạm thời chạy `npm start` thủ công).
 - Thẻ review đến từ PR GitHub; ghi ngược trạng thái lên Jira.

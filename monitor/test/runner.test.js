@@ -1,0 +1,139 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { slugify, suggestAction, harnessCommand, createRunner, ACTIONS } = require('../lib/runner');
+
+const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+
+function tempRepo() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-'));
+  const repo = path.join(root, 'fe-app');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 't@t');
+  git(repo, 'config', 'user.name', 't');
+  fs.writeFileSync(path.join(repo, 'app.js'), 'console.log(1)\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'init');
+  return { root, repo };
+}
+
+// Fake harness: saves the prompt it got on stdin and writes a skill status line, like a real agent would.
+const FAKE = `
+const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
+  const key=/Task key: (\\S+)/.exec(d)[1];
+  fs.mkdirSync('.agent-work/'+key,{recursive:true});
+  fs.writeFileSync('.agent-work/'+key+'/prompt.txt',d);
+  if(process.env.FAKE_FAIL){process.exit(3)}
+  fs.appendFileSync('.agent-work/'+key+'/status.jsonl',JSON.stringify({skill:'x',status:'needs-human',step:'P5'})+'\\n');
+  console.log('fake agent done');
+});`;
+const fakeCommand = () => ({ cmd: process.execPath, args: ['-e', FAKE] });
+
+function setup() {
+  const { root, repo } = tempRepo();
+  const events = [];
+  let resolveEnd;
+  const ended = new Promise((r) => { resolveEnd = r; });
+  const runner = createRunner({
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS },
+    appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
+    commandFor: fakeCommand,
+  });
+  return { root, repo, events, ended, runner };
+}
+
+test('slugify strips Vietnamese diacritics', () => {
+  assert.equal(slugify('Màn hình đăng nhập bằng SSO'), 'man-hinh-dang-nhap-bang-sso');
+  assert.equal(slugify('Đơn hàng!!'), 'don-hang');
+});
+
+test('suggested action follows the card step', () => {
+  assert.equal(suggestAction({ column: 'todo' }), 'analyze');
+  assert.equal(suggestAction({ column: 'you', step: 'P5' }), 'implement');
+  assert.equal(suggestAction({ column: 'you', step: 'P8' }), 'self-review');
+  assert.equal(suggestAction({ column: 'doing', step: null }), null);
+});
+
+test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
+  const c = harnessCommand('claude', ACTIONS.implement);
+  assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
+  const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
+  assert.equal(g.verbatim, true);
+  assert.equal(g.env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
+  assert.equal(g.args[3], '"gemini --approval-mode auto_edit -p "Follow the instructions given on stdin exactly.""');
+  assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, 'linux').args, ['--approval-mode', 'auto_edit', '-p', 'Follow the instructions given on stdin exactly.']);
+  assert.throws(() => harnessCommand('cursor', ACTIONS.analyze), /không hỗ trợ/);
+});
+
+test('run creates a task worktree + branch, passes the skill via stdin, emits start/end with status', async () => {
+  const { root, repo, events, ended, runner } = setup();
+  const info = runner.start({ key: 'ABC-101', title: 'Màn hình đăng nhập', action: 'analyze', note: 'BA doc: https://wiki/x' });
+  assert.equal(info.dir, path.join(root, 'wt', 'ABC-101'));
+  assert.equal(runner.isRunning('ABC-101'), true);
+  const end = await ended;
+  assert.equal(git(info.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/ABC-101-man-hinh-dang-nhap');
+  assert.equal(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main', 'main repo untouched');
+  const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-101', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /Skill input: ABC-101 mode=analyze/);
+  assert.match(prompt, /BA doc: https:\/\/wiki\/x/);
+  assert.match(prompt, /name: requirement-analyzer/, 'SKILL.md content is inlined');
+  assert.deepEqual(events.map((e) => e.event), ['run-start', 'run-end']);
+  assert.equal(events[0].harness, 'gemini');
+  assert.equal(end.exitCode, 0);
+  assert.equal(end.status.step, 'P5');
+  assert.match(runner.logTail('ABC-101'), /fake agent done/);
+  assert.equal(runner.isRunning('ABC-101'), false);
+});
+
+test('second run reuses the worktree; self-review writes diff.patch and uses the review harness', async () => {
+  const { events, runner, root } = setup();
+  runner.start({ key: 'ABC-102', title: 'Filter', action: 'analyze' });
+  await new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
+  const dir = path.join(root, 'wt', 'ABC-102');
+  fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(2)\n');
+  const info = runner.start({ key: 'ABC-102', title: 'Filter', action: 'self-review' });
+  assert.equal(info.dir, dir);
+  assert.equal(info.harness, 'claude');
+  assert.match(fs.readFileSync(path.join(dir, '.agent-work', 'ABC-102', 'diff.patch'), 'utf8'), /console\.log\(2\)/);
+  await new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
+  assert.equal(events.filter((e) => e.event === 'run-end').length, 2);
+});
+
+test('main repo already on the task branch is used directly', async () => {
+  const { repo, runner, ended } = setup();
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-103-x');
+  assert.equal(runner.start({ key: 'ABC-103', title: 'x', action: 'plan-ui' }).dir, repo);
+  await ended;
+});
+
+test('rejects bad keys, unknown actions and concurrent runs; failed agent ends without status', async () => {
+  const { runner, ended } = setup();
+  assert.throws(() => runner.start({ key: 'abc; rm -rf /', title: 'x', action: 'analyze' }), /không hợp lệ/);
+  assert.throws(() => runner.start({ key: 'ABC-104', title: 'x', action: 'push-to-prod' }), /danh sách cho phép/);
+  process.env.FAKE_FAIL = '1';
+  try {
+    runner.start({ key: 'ABC-104', title: 'x', action: 'analyze' });
+    assert.throws(() => runner.start({ key: 'ABC-104', title: 'x', action: 'analyze' }), /đang có agent chạy/);
+    const end = await ended;
+    assert.equal(end.exitCode, 3);
+    assert.equal(end.status, undefined);
+  } finally {
+    delete process.env.FAKE_FAIL;
+  }
+});
+
+test('config: Claude Code by default, review reuses the main harness unless set', () => {
+  const { runnerConfigFromEnv } = require('../lib/runner');
+  assert.equal(runnerConfigFromEnv({}), null, 'runner off without RUNNER_REPO');
+  const home = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' });
+  assert.deepEqual([home.harness, home.reviewHarness], ['claude', 'claude']);
+  const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' });
+  assert.deepEqual([work.harness, work.reviewHarness], ['gemini', 'gemini']);
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' }).reviewHarness, 'claude');
+});

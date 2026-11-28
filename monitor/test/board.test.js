@@ -82,6 +82,21 @@ test('stale skill status from an earlier run is ignored', () => {
   assert.equal(c.reason, 'AI đã dừng');
 });
 
+test('runner events: start -> AI column, end -> status / error / canceled', () => {
+  const start = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'run-start', action: 'plan-ui', harness: 'gemini' });
+  const b = board([
+    start('ABC-101'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'run-end', exitCode: 0, statusMtime: '2026-11-29T10:04:00Z', status: { status: 'needs-human', step: 'P5' } },
+    start('ABC-102'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-end', exitCode: 1 },
+    start('ABC-103'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-103', event: 'run-end', exitCode: 1, canceled: true },
+    start('ABC-105'),
+  ]);
+  const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
+  assert.deepEqual([c['ABC-101'].column, c['ABC-101'].step], ['you', 'P5']);
+  assert.equal(c['ABC-102'].blocked, true);
+  assert.match(c['ABC-103'].reason, /huỷ/);
+  assert.deepEqual([c['ABC-105'].column, c['ABC-105'].reason], ['ai', '▶ plan-ui · gemini']);
+});
+
 test('local events promote a Jira To Do task (Jira lags behind)', () => {
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'move', column: 'doing' }]);
   assert.equal(col(b, 'ABC-102'), 'doing');
