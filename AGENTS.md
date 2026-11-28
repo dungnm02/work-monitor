@@ -10,6 +10,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 - `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
 - New docs go in `docs/`, numbered in stage order (next: `05-...md`).
+- `monitor/` — the Work Monitor: plain-Node board server (`npm start`), Claude Code hook, Jira adapters, tests (`npm test`). No npm dependencies — keep it that way.
 - `templates/` — per-FE-repo files (AGENTS.md, CLAUDE.md, `.gemini/settings.json`, `scripts/run-agent.sh`).
 
 ## Language
@@ -22,6 +23,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 3. Edit skills only under `.agents/skills/`. Keep the `name:` in frontmatter equal to the folder name.
 4. Prefer the smallest change; do not add tools or files the current step does not need.
 5. Unverified facts about third-party tools (harness hooks, CLI flags) must be marked as unverified in docs.
+6. Run `npm test` after changing anything under `monitor/`.
 
 ## Commit rules
 - Format: [Conventional Commits](https://www.conventionalcommits.org/) — `<type>(<scope>): <subject>`

@@ -106,13 +106,13 @@ Một interface chung: `getSprint() → { sprint: {name, start, end}, issues: [{
 
 ## 7. Lộ trình
 
-| Giai đoạn | Nội dung | Kiểm tra được bằng |
-|---|---|---|
-| **M1** | Server + board UI + mock sprint + kéo thẻ + luật WIP | Mở `localhost`, kéo thẻ, thấy bị chặn ở thẻ thứ 3 |
-| **M2** | Claude Code hooks → events → thẻ tự chuyển cột + browser notification | Chạy Claude Code trong repo có nhánh `ABC-123`, thẻ tự nhảy cột |
-| **M3** | Hợp đồng `status.jsonl` trong 9 skill → thẻ hiện bước tiếp theo (P5, P8...) | Chạy `plan-writer`, thẻ hiện "P5 Duyệt PLAN.md" |
-| **M4** | Jira REST adapter trên laptop công ty | Board tự tải sprint thật |
-| Sau | Hook cho Codex / Gemini · thời gian trong từng cột · ghi ngược lên Jira | — |
+| Giai đoạn | Nội dung | Kiểm tra được bằng | Trạng thái (2026-11-29) |
+|---|---|---|---|
+| **M1** | Server + board UI + mock sprint + kéo thẻ + luật WIP | Mở `localhost`, kéo thẻ, thấy bị chặn ở thẻ thứ 3 | ✅ Test + chạy thử server |
+| **M2** | Claude Code hooks → events → thẻ tự chuyển cột + browser notification | Chạy Claude Code trong repo có nhánh `ABC-123`, thẻ tự nhảy cột | ✅ Chạy thật `claude -p` trên nhánh `feature/ABC-101-e2e` |
+| **M3** | Hợp đồng `status.jsonl` trong 9 skill → thẻ hiện bước tiếp theo (P5, P8...) | Chạy `plan-writer`, thẻ hiện "P5 Duyệt PLAN.md" | ✅ Chạy thật skill `test-assistant` → thẻ hiện `P10` |
+| **M4** | Jira REST adapter trên laptop công ty | Board tự tải sprint thật | ⚠️ Code + test với dữ liệu giả lập; **chưa thử Jira thật** |
+| Sau | Hook cho Codex / Gemini · thời gian trong từng cột · ghi ngược lên Jira | — | — |
 
 ## 8. Câu hỏi còn mở
 
