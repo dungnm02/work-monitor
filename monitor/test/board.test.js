@@ -19,6 +19,19 @@ test('classify: only parent tasks and in-progress review sub-tasks become cards'
   assert.equal(byKey['ABC-112'], null, 'review sub-task still To Do stays hidden');
 });
 
+test('classify: parent review container vs review mid-title (WM-10)', () => {
+  const parent = (summary) => ({ key: 'X-1', summary, subtask: false, statusCategory: 'new' });
+  assert.equal(classify(parent('Board: parent tasks whose title mentions "review" disappear')), 'task', 'AC-1');
+  assert.equal(classify(parent('review ABC-090 upload avatar')), null, 'AC-2, case-insensitive');
+  assert.equal(classify(parent('Review fix for login')), 'task', 'exclude still applies to parents');
+  assert.equal(classify({ key: 'X-2', summary: 'Code review', subtask: true, statusCategory: 'indeterminate' }), 'review', 'AC-3');
+  const opts = { reviewRegex: /review/i, parentReviewRegex: /^CR:/i, excludeRegex: /fix/i };
+  assert.equal(classify(parent('CR: login'), opts), null, 'custom parent rule');
+  const legacy = { reviewRegex: /review/i, excludeRegex: /fix/i };
+  assert.equal(classify(parent('Review ABC-090'), legacy), null, 'opts without parentReviewRegex fall back to /^review/i');
+  assert.equal(classify(parent('Update the review page'), legacy), 'task', 'fallback is start-anchored');
+});
+
 test('columns from Jira status when there are no local events', () => {
   const b = board();
   assert.equal(col(b, 'ABC-101'), 'doing');

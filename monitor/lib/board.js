@@ -4,18 +4,21 @@
 const COLUMNS = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
 const WIP_COLUMNS = new Set(['ai', 'you', 'doing']);
 
-const DEFAULT_CLASSIFY = { reviewRegex: /review/i, excludeRegex: /fix/i };
+const DEFAULT_CLASSIFY = { reviewRegex: /review/i, parentReviewRegex: /^review/i, excludeRegex: /fix/i };
 
 // Raw issue: { key, summary, subtask, statusCategory: 'new'|'indeterminate'|'done', parentKey?, url? }
 // -> 'task' | 'review' | null (not shown on the board)
 function classify(issue, opts = DEFAULT_CLASSIFY) {
-  const isReview = opts.reviewRegex.test(issue.summary) && !opts.excludeRegex.test(issue.summary);
+  const excluded = opts.excludeRegex.test(issue.summary);
   if (issue.subtask) {
     // Only review sub-tasks become cards, and only once you moved them out of To Do yourself.
+    const isReview = opts.reviewRegex.test(issue.summary) && !excluded;
     return isReview && issue.statusCategory !== 'new' ? 'review' : null;
   }
   // Parent "Task Review" is just a container; parent "Task Implement" is the main card.
-  return isReview ? null : 'task';
+  // Container = title starts with "Review" (WM-10 — "review" mid-title is a normal task).
+  const parentReviewRegex = opts.parentReviewRegex || DEFAULT_CLASSIFY.parentReviewRegex;
+  return parentReviewRegex.test(issue.summary) && !excluded ? null : 'task';
 }
 
 // Map one local event to the column it implies. Returns null when the event does not move the card.
