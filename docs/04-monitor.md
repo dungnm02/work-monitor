@@ -62,7 +62,7 @@ Link tài liệu dưới tiêu đề thẻ: `📘 BA` / `BA 1`, `BA 2`… là tr
 | Sự kiện local | Thẻ chuyển sang |
 |---|---|
 | Claude Code `UserPromptSubmit` | 🤖 AI đang chạy |
-| Claude Code `Stop` | 🙋 Chờ bạn ("AI đã dừng") |
+| Claude Code `Stop` | 🙋 Chờ bạn ("AI đã dừng"; nếu lượt này không có status thì giữ bước của status gần nhất: "AI đã dừng · P10 · …") |
 | Claude Code `Notification` | 🙋 Chờ bạn + 🔥 ("AI đang xin quyền") — **thông báo ngay** |
 | Skill ghi `status.jsonl` (giai đoạn M3) | 🙋 / ⛔ / ✅ kèm bước tiếp theo |
 | Bạn kéo thẻ trên board | Cột bạn chọn (👤, ⏳...) |
