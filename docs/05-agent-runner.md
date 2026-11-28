@@ -1,0 +1,79 @@
+# Agent Runner — chạy agent từ board
+
+Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho đúng bước đó. **Một cú bấm = một bước**; board không tự nối bước. Cú bấm chính là quyết định duyệt của bạn.
+
+| Quyết định | Giá trị |
+|---|---|
+| Repo | Một repo FE duy nhất (`RUNNER_REPO`) |
+| Nhánh | Board tạo `feature/<KEY>-<slug>` khi bắt đầu task |
+| Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
+| Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini` |
+| Review chéo | Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
+| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement`). Không commit, không push |
+
+## 1. Vì sao worktree, không `git switch`
+
+WIP cho phép **2 task song song trong cùng repo**. `git switch` trong repo chính sẽ đổi nhánh dưới chân task kia. Worktree cho mỗi task một thư mục riêng trên nhánh riêng, dùng chung lịch sử:
+
+```
+fe-app/                         repo chính (bạn làm như thường)
+fe-app-worktrees/ABC-123/       nhánh feature/ABC-123-login  ← agent chạy ở đây
+fe-app-worktrees/ABC-124/       nhánh feature/ABC-124-filter
+```
+
+- Tạo từ `RUNNER_BASE_BRANCH` (mặc định `main`). Nhánh đã tồn tại → dùng lại.
+- Hook Claude Code nhận ra mã task trong worktree (đã hỗ trợ `.git` dạng file từ M2).
+- ⚠️ Worktree mới **chưa có `node_modules`** → `implement` (chạy `npm run verify`) cần `npm install` trong worktree lần đầu.
+
+## 2. Hành động (danh sách cho phép)
+
+| Hành động | Skill | Gợi ý trên thẻ khi | Harness |
+|---|---|---|---|
+| `analyze` | requirement-analyzer `analyze` | 📋 Todo (tạo worktree trước) | mặc định |
+| `plan-ui` | plan-writer `write`, scope `ui` | P2 · P3 · P4 | mặc định |
+| `plan-full` | plan-writer `write`, scope `full` | P6 | mặc định |
+| `implement` | code-implementer `implement` | P5 · P7 | mặc định |
+| `self-review` | code-reviewer `self` | P8 | `RUNNER_REVIEW_HARNESS` (mặc định = harness chính, phiên mới) |
+| `test-checklist` | test-assistant `checklist` | P9 · P10 | mặc định |
+
+Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có thể kèm **ghi chú** (link tài liệu BA, phương án đã chọn...) — ghi chú đi vào prompt, không bao giờ vào dòng lệnh.
+
+Chưa làm: `pr-manager` (commit / push / mở PR) — khó hoàn tác, giữ làm tay.
+
+## 3. Cách chạy
+
+- **Nội dung SKILL.md được đưa thẳng vào prompt** → không cần cài skill vào repo FE hay global; harness nào cũng chạy được.
+- Prompt đi qua **stdin**; tham số dòng lệnh chỉ là hằng số → không có chèn lệnh.
+  - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` — cờ này đã **deprecated**, chưa thử).
+  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--allowedTools "Bash(npm run verify)"` cho `implement`).
+- `self-review`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` → agent không cần quyền shell.
+- Mỗi task **chỉ một lượt chạy cùng lúc**; luật WIP kiểm tra trước khi chạy.
+- Log: `.agent-work/<KEY>/runs/<thời-điểm>-<hành-động>.log` trong worktree, xem được trên board. Có nút **Huỷ**.
+
+## 4. Sự kiện
+
+Board **tự ghi sự kiện** cho mỗi lượt chạy → không phụ thuộc hook của harness (Gemini chưa có hook):
+
+| Sự kiện | Thẻ |
+|---|---|
+| `run-start` | 🤖 AI đang chạy (`▶ plan-ui · gemini`) |
+| `run-end`, có status mới | Theo status của skill (như `Stop`) |
+| `run-end`, lỗi, không có status | 🙋 ⛔ "Agent lỗi (exit N) — xem log" |
+
+## 5. Bảo mật
+
+- Server chỉ nghe `127.0.0.1`.
+- **Chống CSRF**: mọi POST phải có header `Origin` đúng của board **và** token ngẫu nhiên sinh lúc khởi động, nhúng trong trang. Trang web lạ không gọi được `/api/run`.
+- Mã task phải khớp `^[A-Z][A-Z0-9]+-\d+$`, hành động phải nằm trong danh sách cho phép, git chạy bằng `execFile` (không qua shell).
+
+## 6. Cấu hình (`monitor/.env`)
+
+```
+RUNNER_REPO=C:/work/fe-app
+RUNNER_BASE_BRANCH=main
+# RUNNER_WORKTREE_ROOT=C:/work/fe-app-worktrees
+RUNNER_HARNESS=claude            # công ty: gemini
+# RUNNER_REVIEW_HARNESS=claude    # mặc định = RUNNER_HARNESS
+```
+
+Không có `RUNNER_REPO` → board ẩn các nút chạy, chỉ còn monitor như cũ.
