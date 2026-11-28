@@ -30,7 +30,7 @@ function slugify(title) {
 }
 
 const QUERY = 'Follow the instructions given on stdin exactly.';
-const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence'];
+const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources'];
 
 // Command line per harness. Arguments are constants only — the prompt always goes through stdin.
 function harnessCommand(harness, action, platform = process.platform) {
@@ -59,12 +59,24 @@ function harnessCommand(harness, action, platform = process.platform) {
   throw new Error(`Harness không hỗ trợ: ${harness}`);
 }
 
-function buildPrompt({ skillText, skillDir, action, key, title, note, base }) {
+// Jira site lines for doc-reading actions; an invalid JIRA_BASE_URL just drops them instead of failing the run.
+function jiraLines(action, jiraBase, key) {
+  if (!action.docs || !jiraBase) return '';
+  try {
+    const url = new URL(jiraBase);
+    return `Jira site (use as cloudId): ${url.host}\nJira issue: ${url.origin}/browse/${key}`;
+  } catch {
+    return '';
+  }
+}
+
+function buildPrompt({ skillText, skillDir, action, key, title, note, base, jiraBase }) {
   return [
     'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.',
     `Task key: ${key}`,
     `Task title: ${title || '(unknown)'}`,
     `Skill input: ${key} ${action.input}`,
+    jiraLines(action, jiraBase, key),
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
     note ? `Note from the human:\n${note}` : '',
     `Files bundled with the skill are in: ${skillDir}`,
@@ -127,7 +139,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     }
 
     const skillDir = path.join(config.skillsDir, action.skill);
-    const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base });
+    const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase });
     const harness = action.review ? config.reviewHarness : config.harness;
     const command = commandFor(harness, action);
 
@@ -199,6 +211,8 @@ function runnerConfigFromEnv(env = process.env) {
     // Same harness, fresh headless session, unless a second harness is configured for cross-review.
     reviewHarness: env.RUNNER_REVIEW_HARNESS || env.RUNNER_HARNESS || 'claude',
     skillsDir: path.resolve(env.RUNNER_SKILLS_DIR || path.join(__dirname, '..', '..', '.agents', 'skills')),
+    // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
+    jiraBase: env.JIRA_BASE_URL || null,
   };
 }
 
