@@ -1,0 +1,9 @@
+{
+  "name": "work-monitor",
+  "private": true,
+  "description": "Personal kanban monitor for an AI-assisted FE workflow",
+  "scripts": {
+    "start": "node monitor/server.js",
+    "test": "node --test monitor/test/*.test.js"
+  }
+}

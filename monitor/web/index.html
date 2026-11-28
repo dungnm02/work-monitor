@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Work Monitor</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --line: #e3e6ea; --text: #1d2329; --muted: #67707a;
+    --you: #fff4e0; --you-line: #f0b34a; --ai: #e8f1ff; --ai-line: #6c9ef8;
+    --danger: #d64545; --ok: #2f9e6a; --chip: #eef0f3;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15181c; --panel: #1e2227; --line: #2f353c; --text: #e6e9ec; --muted: #9aa3ad;
+      --you: #3a2f1a; --you-line: #c98f2a; --ai: #1c2a40; --ai-line: #4f7fd6; --chip: #2a2f35; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  h1 { font-size: 16px; margin: 0; }
+  .meta { color: var(--muted); }
+  .wip { padding: 4px 10px; border-radius: 999px; background: var(--chip); font-weight: 600; }
+  .wip.full { background: var(--you); }
+  .wip.over { background: var(--danger); color: #fff; }
+  .spacer { flex: 1; }
+  button { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); display: inline-block; margin-right: 6px; }
+  .dot.on { background: var(--ok); }
+  .banner { margin: 10px 16px 0; padding: 8px 12px; border-radius: 6px; background: var(--danger); color: #fff; }
+  main { display: grid; grid-template-columns: repeat(6, minmax(200px, 1fr)); gap: 12px; padding: 16px; overflow-x: auto; }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; min-height: 60vh; display: flex; flex-direction: column; }
+  .col h2 { font-size: 13px; margin: 0; padding: 10px 12px 2px; display: flex; justify-content: space-between; }
+  .col .hint { color: var(--muted); font-size: 12px; padding: 0 12px 8px; border-bottom: 1px solid var(--line); }
+  .col.you { border-color: var(--you-line); }
+  .col.ai { border-color: var(--ai-line); }
+  .col.drop { outline: 2px dashed var(--ai-line); outline-offset: -4px; }
+  .cards { padding: 8px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); cursor: grab; }
+  .col.you .card { background: var(--you); }
+  .col.ai .card { background: var(--ai); }
+  .card.blocked { border-left: 4px solid var(--danger); }
+  .card .top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .card a { color: inherit; font-weight: 700; text-decoration: none; }
+  .card a:hover { text-decoration: underline; }
+  .chip { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip); }
+  .chip.review { background: #7b5cd6; color: #fff; }
+  .chip.step { background: var(--ai-line); color: #fff; }
+  .title { margin: 4px 0; }
+  .sub { color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 6px; }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 8px; max-width: min(90vw, 520px); }
+  @media (max-width: 700px) { main { grid-template-columns: 1fr; } .col { min-height: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Work Monitor</h1>
+  <span class="meta" id="sprint">—</span>
+  <span class="wip" id="wip">Slot —</span>
+  <span class="spacer"></span>
+  <span class="meta"><span class="dot" id="conn"></span><span id="connText">Mất kết nối</span></span>
+  <button id="notifyBtn" type="button">🔔 Bật thông báo</button>
+  <button id="refreshBtn" type="button">↻ Tải lại sprint</button>
+</header>
+<div class="banner" id="banner" hidden></div>
+<main id="board"></main>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const COLS = {
+  todo:   { name: '📋 Todo', hint: 'Task trong sprint, chưa bắt đầu' },
+  ai:     { name: '🤖 AI đang chạy', hint: 'Tính vào slot' },
+  you:    { name: '🙋 Chờ bạn', hint: 'Ưu tiên từ trên xuống' },
+  doing:  { name: '👤 Bạn đang làm', hint: 'Tính vào slot' },
+  others: { name: '⏳ Chờ người khác', hint: 'Reviewer / BA / BE' },
+  done:   { name: '✅ Xong', hint: 'Jira: Done' },
+};
+let current = null;
+let prevColumn = null; // key -> column from the previous update (null = first load, no notifications)
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function ago(ts) {
+  if (!ts) return '';
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(ts)) / 60000));
+  if (m < 60) return `${m} phút`;
+  if (m < 1440) return `${Math.floor(m / 60)} giờ`;
+  return `${Math.floor(m / 1440)} ngày`;
+}
+
+function sprintText(s) {
+  if (!s) return 'Chưa có sprint';
+  if (!s.end) return s.name;
+  const days = Math.ceil((Date.parse(s.end) - Date.now()) / 86400000);
+  return `${s.name} · ${days >= 0 ? `còn ${days} ngày` : 'đã hết hạn'}`;
+}
+
+function render(state) {
+  current = state;
+  $('sprint').textContent = sprintText(state.sprint);
+  const w = state.wip;
+  const wip = $('wip');
+  wip.textContent = `Slot ${w.slots}/${w.limit} · Review ${w.reviews}/${w.reviewLimit}${w.over ? ' — VƯỢT GIỚI HẠN' : ''}`;
+  wip.className = 'wip' + (w.over ? ' over' : w.slots >= w.limit ? ' full' : '');
+  const banner = $('banner');
+  banner.hidden = !state.jira.error;
+  banner.textContent = state.jira.error ? `Không tải được Jira (${state.jira.adapter}): ${state.jira.error}` : '';
+  const waiting = state.cards.filter((c) => c.column === 'you').length;
+  document.title = waiting ? `(${waiting}) Work Monitor` : 'Work Monitor';
+
+  $('board').innerHTML = state.columns.map((col) => {
+    const cards = state.cards.filter((c) => c.column === col);
+    return `<section class="col ${col}" data-col="${col}">
+      <h2><span>${COLS[col].name}</span><span>${cards.length}</span></h2>
+      <div class="hint">${COLS[col].hint}</div>
+      <div class="cards">${cards.map(cardHtml).join('')}</div>
+    </section>`;
+  }).join('');
+}
+
+function cardHtml(c) {
+  const key = c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.key)}</a>` : `<b>${esc(c.key)}</b>`;
+  return `<article class="card${c.blocked ? ' blocked' : ''}" draggable="true" data-key="${esc(c.key)}">
+    <div class="top">${key}
+      ${c.type === 'review' ? '<span class="chip review">Review</span>' : ''}
+      ${c.step ? `<span class="chip step">${esc(c.step)}</span>` : ''}
+      ${c.blocked ? '<span class="chip">⛔ Kẹt</span>' : ''}
+      ${c.urgent ? '<span class="chip">🔥 Xin quyền</span>' : ''}
+    </div>
+    <div class="title">${esc(c.title)}</div>
+    ${c.reason ? `<div class="sub"><span>${esc(c.reason)}</span></div>` : ''}
+    <div class="sub"><span>${esc(c.repo || c.skill || '')}</span><span data-since="${esc(c.since || '')}">${ago(c.since)}</span></div>
+  </article>`;
+}
+
+function notifyChanges(state) {
+  const now = new Map(state.cards.map((c) => [c.key, c.column]));
+  if (prevColumn && 'Notification' in window && Notification.permission === 'granted') {
+    for (const c of state.cards) {
+      if (c.column === 'you' && prevColumn.get(c.key) !== 'you') {
+        new Notification(`🙋 ${c.key} chờ bạn`, { body: [c.step, c.reason || c.title].filter(Boolean).join(' · '), tag: c.key });
+      }
+    }
+  }
+  prevColumn = now;
+}
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 5000);
+}
+
+// Drag & drop
+let dragKey = null;
+document.addEventListener('dragstart', (e) => { const card = e.target.closest('.card'); if (card) dragKey = card.dataset.key; });
+document.addEventListener('dragover', (e) => { const col = e.target.closest('.col'); if (col && dragKey) { e.preventDefault(); col.classList.add('drop'); } });
+document.addEventListener('dragleave', (e) => { const col = e.target.closest('.col'); if (col) col.classList.remove('drop'); });
+document.addEventListener('drop', async (e) => {
+  const col = e.target.closest('.col');
+  if (!col || !dragKey) return;
+  e.preventDefault();
+  col.classList.remove('drop');
+  const key = dragKey;
+  dragKey = null;
+  const card = current.cards.find((c) => c.key === key);
+  if (!card || card.column === col.dataset.col) return;
+  const res = await fetch('/api/move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, column: col.dataset.col }) });
+  if (!res.ok) toast((await res.json()).reason || 'Không chuyển được thẻ');
+});
+
+$('notifyBtn').addEventListener('click', async () => {
+  if (!('Notification' in window)) return toast('Trình duyệt không hỗ trợ thông báo');
+  const p = await Notification.requestPermission();
+  $('notifyBtn').textContent = p === 'granted' ? '🔔 Đã bật' : '🔕 Bị chặn';
+});
+if ('Notification' in window && Notification.permission === 'granted') $('notifyBtn').textContent = '🔔 Đã bật';
+$('refreshBtn').addEventListener('click', () => fetch('/api/refresh', { method: 'POST' }));
+
+// Live updates (EventSource reconnects by itself)
+const es = new EventSource('/api/stream');
+es.onopen = () => { $('conn').classList.add('on'); $('connText').textContent = 'Đang kết nối'; };
+es.onerror = () => { $('conn').classList.remove('on'); $('connText').textContent = 'Mất kết nối — đang thử lại'; };
+es.onmessage = (e) => { const s = JSON.parse(e.data); notifyChanges(s); render(s); };
+
+// Keep "x phút" fresh without waiting for a server update
+setInterval(() => document.querySelectorAll('[data-since]').forEach((el) => { el.textContent = ago(el.dataset.since); }), 30000);
+</script>
+</body>
+</html>

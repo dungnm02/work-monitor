@@ -1,0 +1,138 @@
+// Pure board logic: Jira issues + local events -> kanban columns, WIP rules, priority.
+'use strict';
+
+const COLUMNS = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
+const WIP_COLUMNS = new Set(['ai', 'you', 'doing']);
+
+const DEFAULT_CLASSIFY = { reviewRegex: /review/i, excludeRegex: /fix/i };
+
+// Raw issue: { key, summary, subtask, statusCategory: 'new'|'indeterminate'|'done', parentKey?, url? }
+// -> 'task' | 'review' | null (not shown on the board)
+function classify(issue, opts = DEFAULT_CLASSIFY) {
+  const isReview = opts.reviewRegex.test(issue.summary) && !opts.excludeRegex.test(issue.summary);
+  if (issue.subtask) {
+    // Only review sub-tasks become cards, and only once you moved them out of To Do yourself.
+    return isReview && issue.statusCategory !== 'new' ? 'review' : null;
+  }
+  // Parent "Task Review" is just a container; parent "Task Implement" is the main card.
+  return isReview ? null : 'task';
+}
+
+// Map one local event to the column it implies. Returns null when the event does not move the card.
+function columnFromEvent(ev) {
+  switch (ev.event) {
+    case 'UserPromptSubmit':
+      return { column: 'ai', reason: 'AI đang chạy' };
+    case 'Notification': {
+      const permission = /permission|quyền/i.test(ev.message || '');
+      return { column: 'you', reason: permission ? 'AI đang xin quyền' : 'AI đang chờ bạn', urgent: permission };
+    }
+    case 'Stop':
+      return fromStatus(ev);
+    case 'move':
+      return { column: ev.column, reason: 'Bạn chuyển tay' };
+    default:
+      return null;
+  }
+}
+
+// A Stop event may carry the skill's status line (written during this run).
+function fromStatus(ev) {
+  const s = ev.status;
+  if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng' };
+  const base = { step: s.step || null, next: s.next || null, skill: s.skill || null };
+  switch (s.status) {
+    case 'waiting-others':
+      return { ...base, column: 'others', reason: s.next || 'Chờ người khác' };
+    case 'blocked':
+    case 'failed':
+      return { ...base, column: 'you', reason: s.note || s.next || 'Bị kẹt', blocked: true };
+    default: // done | needs-human
+      return { ...base, column: 'you', reason: s.next || 'AI đã xong' };
+  }
+}
+
+function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
+  const lastByTask = new Map();
+  for (const ev of events) {
+    if (!ev || !ev.task || !ev.ts) continue;
+    const implied = columnFromEvent(ev);
+    if (!implied) continue;
+    const prev = lastByTask.get(ev.task);
+    if (!prev || ev.ts >= prev.ts) lastByTask.set(ev.task, { ...implied, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
+  }
+
+  const cards = [];
+  for (const issue of issues) {
+    const type = classify(issue, classifyOpts);
+    if (!type) continue;
+    const local = lastByTask.get(issue.key);
+    let column;
+    let extra = {};
+    if (issue.statusCategory === 'done') column = 'done';
+    else if (local) { column = local.column; extra = local; }
+    else column = issue.statusCategory === 'new' ? 'todo' : 'doing';
+    cards.push({
+      key: issue.key,
+      title: issue.summary,
+      type,
+      column,
+      reason: extra.reason || null,
+      step: extra.step || null,
+      next: extra.next || null,
+      skill: extra.skill || null,
+      urgent: !!extra.urgent,
+      blocked: !!extra.blocked,
+      since: extra.ts || null,
+      repo: extra.repo || null,
+      url: issue.url || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${issue.key}` : null),
+    });
+  }
+
+  sortCards(cards);
+  return { sprint, columns: COLUMNS, cards, wip: wipState(cards, wip) };
+}
+
+function wipState(cards, { limit, reviewLimit }) {
+  const inWip = cards.filter((c) => WIP_COLUMNS.has(c.column));
+  const reviews = inWip.filter((c) => c.type === 'review').length;
+  return { slots: inWip.length, reviews, limit, reviewLimit, over: inWip.length > limit || reviews > reviewLimit };
+}
+
+// Can `card` be moved to column `to` by hand? Moves inside the WIP area are always fine.
+function canMove(board, key, to) {
+  if (!COLUMNS.includes(to)) return { ok: false, reason: `Cột không tồn tại: ${to}` };
+  const card = board.cards.find((c) => c.key === key);
+  if (!card) return { ok: false, reason: `Không có thẻ ${key}` };
+  if (!WIP_COLUMNS.has(to) || WIP_COLUMNS.has(card.column)) return { ok: true };
+  const { slots, reviews, limit, reviewLimit } = board.wip;
+  if (slots >= limit) return { ok: false, reason: `Đã đủ ${limit} slot. Xong hoặc chuyển 1 việc sang "Chờ người khác" trước.` };
+  if (card.type === 'review' && reviews >= reviewLimit) return { ok: false, reason: `Đã có ${reviewLimit} review đang mở. Tối đa ${reviewLimit} review cùng lúc.` };
+  return { ok: true };
+}
+
+// Priority inside "Chờ bạn": blocked/permission > fix review > approvals > the rest; then longest waiting.
+const FIX_REVIEW = new Set(['P11', 'P12', 'P13']);
+const APPROVALS = new Set(['P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'R1', 'R3']);
+function priority(card) {
+  if (card.blocked || card.urgent) return 0;
+  if (FIX_REVIEW.has(card.step)) return 1;
+  if (APPROVALS.has(card.step)) return 2;
+  return 3;
+}
+
+function sortCards(cards) {
+  cards.sort((a, b) => {
+    if (a.column === 'you' && b.column === 'you' && priority(a) !== priority(b)) return priority(a) - priority(b);
+    if (a.since && b.since && a.since !== b.since) return a.since < b.since ? -1 : 1;
+    return a.key.localeCompare(b.key, undefined, { numeric: true });
+  });
+}
+
+// Task key from a git branch name, e.g. feature/ABC-123-login -> ABC-123.
+function taskKeyFromBranch(branch) {
+  const m = /([A-Za-z][A-Za-z0-9]+-\d+)/.exec(branch || '');
+  return m ? m[1].toUpperCase() : null;
+}
+
+module.exports = { COLUMNS, WIP_COLUMNS, classify, columnFromEvent, buildBoard, canMove, priority, taskKeyFromBranch };
