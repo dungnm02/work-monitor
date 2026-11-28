@@ -4,6 +4,7 @@
   "description": "Personal kanban monitor for an AI-assisted FE workflow",
   "scripts": {
     "start": "node --env-file-if-exists=monitor/.env monitor/server.js",
-    "test": "node --test monitor/test/*.test.js"
+    "test": "node --test monitor/test/*.test.js",
+    "verify": "npm test"
   }
 }

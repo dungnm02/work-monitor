@@ -8,7 +8,7 @@ const { taskKeyFromBranch } = require('./board');
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 
 const ACTIONS = {
-  analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích' },
+  analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true },
   'plan-ui': { skill: 'plan-writer', input: 'mode=write scope=ui', label: 'Plan UI' },
   'plan-full': { skill: 'plan-writer', input: 'mode=write scope=full', label: 'Plan full' },
   implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true },
@@ -30,12 +30,17 @@ function slugify(title) {
 }
 
 const QUERY = 'Follow the instructions given on stdin exactly.';
+const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence'];
 
 // Command line per harness. Arguments are constants only — the prompt always goes through stdin.
 function harnessCommand(harness, action, platform = process.platform) {
   if (harness === 'claude') {
     const args = ['-p', QUERY, '--permission-mode', 'acceptEdits'];
-    if (action.verify) args.push('--allowedTools', 'Bash(npm run verify)');
+    const allowed = [];
+    if (action.verify) allowed.push('Bash(npm run verify)');
+    // Read-only Atlassian MCP tools so the analyzer can open the Jira issue and its Confluence pages headless.
+    if (action.docs) allowed.push(...DOC_TOOLS);
+    if (allowed.length) args.push('--allowedTools', ...allowed);
     return { cmd: 'claude', args };
   }
   if (harness === 'gemini') {

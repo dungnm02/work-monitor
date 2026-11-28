@@ -63,6 +63,7 @@ test('suggested action follows the card step', () => {
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
   const c = harnessCommand('claude', ACTIONS.implement);
   assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
+  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze).args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence']);
   const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
   assert.equal(g.verbatim, true);
   assert.equal(g.env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
