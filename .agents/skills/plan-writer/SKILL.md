@@ -1,6 +1,6 @@
 ---
 name: plan-writer
-description: Write, critique or update PLAN.md — the detailed coding plan (files to change, approach, API, test plan) derived from the approved design, before any agent writes code. Use before implementation, to critique a plan, or when review comments require a design change.
+description: Write, critique or update PLAN.md — the detailed coding plan (files to change, approach, API, test plan) derived from the approved design (or an all-S analysis), before any agent writes code. Use before implementation, to critique a plan, or when review comments require a design change.
 ---
 
 # plan-writer
@@ -8,7 +8,7 @@ description: Write, critique or update PLAN.md — the detailed coding plan (fil
 Read `AGENTS.md` first. **Do not write code.**
 
 ## Input
-- Task key + approved design (`.agent-work/<TASK-KEY>/design.md` or a link) + `analysis.md`.
+- Task key + approved design (`.agent-work/<TASK-KEY>/design.md` or a link) + `analysis.md`. Fast lane: when `analysis.md` rates every Complexity row S and there is no design, plan from `analysis.md` alone (scope `full`).
 - Mode: `write` · `critique` · `update`.
 - Scope (for `write`): `ui` (layout, components, styling, mock data only — design not yet approved) · `full`.
 
@@ -38,7 +38,8 @@ Extra input: review comments of type **Design** (from `pr-triage.md`). **Update*
 
 ## Stop and report to a human when
 - The design and the ACs contradict each other.
-- Shared code must be touched but the design does not mention it.
+- Shared code must be touched but the design (or, in the fast lane, `analysis.md`) does not mention it.
+- No design and `analysis.md` is not all S.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.

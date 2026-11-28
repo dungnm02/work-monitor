@@ -135,6 +135,26 @@ test('findings from the status line reach the card and survive a Stop without st
   assert.equal(suggestAction(c), 'test-checklist');
 });
 
+test('size from the status line reaches the card and survives a Stop without status (WM-17)', () => {
+  const events = [
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'S' } },
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'Stop', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode: 'analyze' } },
+  ];
+  let c = board(events).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.size, 'S');
+  assert.equal(suggestAction(c), 'plan-full');
+  const other = board(events).cards.find((x) => x.key === 'ABC-102');
+  assert.equal(other.size, null);
+  assert.equal(suggestAction(other), 'options');
+  c = board([
+    ...events,
+    { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },
+    { ts: '2026-11-29T10:10:00Z', task: 'ABC-101', event: 'Stop' },
+  ]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.size, 'S');
+  assert.equal(suggestAction(c), 'plan-full');
+});
+
 test('run-end without status keeps the previous step and its own reason / blocked (AC-4)', () => {
   const stop = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P5', skill: 'plan-writer', mode: 'critique' } });
   const start = (task) => ({ ts: '2026-11-29T10:01:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });

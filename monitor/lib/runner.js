@@ -35,6 +35,8 @@ const BY_SKILL = {
 const cleanReview = (f) => !!f && ['blocker', 'major', 'minor'].every((k) => f[k] === 0);
 function suggestAction(card) {
   if (card.column === 'todo') return 'analyze';
+  // Fast lane: an all-S analysis skips the design steps (they stay in the ⋯ menu).
+  if (card.step === 'P2' && card.size === 'S') return 'plan-full';
   const bySkill = BY_SKILL[card.step];
   if (!bySkill) return SUGGEST[card.step] || null;
   const mode = String(card.mode || '').trim().split(/\s+/)[0];

@@ -42,6 +42,7 @@ Output `analysis.md`:
 ## Mode `check-answers`
 Extra input: BA's answers. **Compare** each answer with the assumption in `analysis.md`.
 Output `answers-check.md`: `| # | Assumption | Answer | Match? | Affected design/plan/code |`.
+If the answers change any complexity rating, **update** the Complexity table in `analysis.md` so it matches the `size` you report.
 
 ## Mode `diff-docs`
 Extra input: old and new versions of a document. **List** the changes and the affected ACs / files.
@@ -55,8 +56,10 @@ Output `docs-diff.md`. This is always a scope change → end with the line "Auth
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
 
 ```json
-{"skill":"requirement-analyzer","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","note":"<short reason, only when blocked/failed>"}
+{"skill":"requirement-analyzer","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","size":"<S|M|L>","note":"<short reason, only when blocked/failed>"}
 ```
+
+`size`: overall size from your Complexity table — the largest row (`S` / `M` / `L`); `S` only when every row is S. Required in `analyze` and `check-answers` (re-rate after BA answers); omit in `diff-docs`.
 
 Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
 
