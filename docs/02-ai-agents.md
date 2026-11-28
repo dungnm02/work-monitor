@@ -1,6 +1,6 @@
 # Danh sách AI Agents
 
-Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](workflow-breakdown.md). Mọi bước 🟢 / 🔵 / 🟡 đều có agent phụ trách. Các bước 🔴 không giao agent nào.
+Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01-workflow-breakdown.md). Mọi bước 🟢 / 🔵 / 🟡 đều có agent phụ trách. Các bước 🔴 không giao agent nào.
 
 ## Tiêu chí đánh giá
 
@@ -28,7 +28,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](wo
 | 10 | `api-integrator` | Dữ liệu: API contract / HTTP | 🔶 | 📐 | I2, I3, I5, I7 |
 | 11 | `test-assistant` | Mục đích: self test | 🖐 | 📐 | I8, I9, I10, G8, RI7 |
 | 12 | `pr-manager` | Dữ liệu: git / Pull Request | 🔶 | 📐 | F1, F2, F3, G2, G3, G9, G10 |
-| 13 | `exception-router` *(thêm ở Rebuild)* | Mục đích: xử lý ngoại lệ | ⚡ | 📏 (+ LLM khi cần phân loại) | X1–X17 trong [workflow-rebuild.md](workflow-rebuild.md#6-exception-routing) |
+| 13 | `exception-router` *(thêm ở Rebuild)* | Mục đích: xử lý ngoại lệ | ⚡ | 📏 (+ LLM khi cần phân loại) | X1–X17 trong [workflow-rebuild.md](03-workflow-rebuild.md#6-exception-routing) |
 
 **Không giao agent (🔴 Human Only):** A1 (nhận yêu cầu), RD7 và RI9 (quyết định Approve / Request changes).
 
@@ -71,7 +71,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](wo
 
 **Capabilities**
 - **Tính** thời gian làm từng sub-task **từ changelog status Jira**, cắt theo giờ làm việc (C2, D4, D9, E11, I11, G11, RD8, RI10)
-- **Ghi** worklog vào sub-task **qua Jira API** sau khi author duyệt cuối ngày (P14 trong [workflow-rebuild.md](workflow-rebuild.md))
+- **Ghi** worklog vào sub-task **qua Jira API** sau khi author duyệt cuối ngày (P14 trong [workflow-rebuild.md](03-workflow-rebuild.md))
 - **Gợi ý** Remaining time cho Task Implement **bằng cách lấy estimate trừ thời gian đã log** (D12, người chốt số)
 
 > Agent này **giải quyết luôn việc "ghi lại timestamp"**: Jira đã lưu sẵn thời điểm chuyển status, không cần ghi tay.
@@ -330,7 +330,7 @@ flowchart LR
 
 | Đợt | Agent | Lý do |
 |---|---|---|
-| 1 | `quality-gate`, `pr-manager` (commit, kéo comment) | Đã có template sẵn trong [templates/](templates/README.md), cài trong 1 buổi |
+| 1 | `quality-gate`, `pr-manager` (commit, kéo comment) | Đã có template sẵn trong [templates/](../templates/README.md), cài trong 1 buổi |
 | 2 | `jira-flow-agent`, `time-log-agent` | Bỏ được 52 bước thao tác tay. Cần quyền Jira Automation / API |
 | 3 | `plan-writer`, `code-implementer`, `code-reviewer` | Dùng prompt sẵn có, chỉ cần điền `AGENTS.md` |
 | 4 | `requirement-analyzer`, `api-integrator`, `test-assistant` | Cần cấp quyền đọc Confluence / Figma / Swagger cho agent |

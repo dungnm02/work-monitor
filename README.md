@@ -10,24 +10,29 @@ Sau khi chia nhỏ workflow và giao nhiều bước cho AI, luồng công việ
 
 | # | Giai đoạn | Kết quả | Trạng thái |
 |---|---|---|---|
-| 1 | Chia nhỏ workflow (minimum executable unit, 1 động từ, có ranh giới) | [workflow-breakdown.md](workflow-breakdown.md) — 99 bước | ✅ |
+| 1 | Chia nhỏ workflow (minimum executable unit, 1 động từ, có ranh giới) | [01-workflow-breakdown](docs/01-workflow-breakdown.md) — 99 bước | ✅ |
 | 2 | Gắn mức AI cho từng bước (Full AI / AI Lead / Human Lead / Human Only) | Cột "Mức AI" trong workflow-breakdown | ✅ |
-| 3 | Thiết kế agent (grouping, naming, capabilities) | [ai-agents.md](ai-agents.md) — 13 agent | ✅ |
-| 4 | Rebuild (proactive, song song, gộp bước, exception routing) + đánh giá khả thi | [workflow-rebuild.md](workflow-rebuild.md) — 19 điểm chạm của người | ✅ |
+| 3 | Thiết kế agent (grouping, naming, capabilities) | [02-ai-agents](docs/02-ai-agents.md) — 13 agent | ✅ |
+| 4 | Rebuild (proactive, song song, gộp bước, exception routing) + đánh giá khả thi | [03-workflow-rebuild](docs/03-workflow-rebuild.md) — 19 điểm chạm của người | ✅ |
 | 5 | Skill cho các agent cần LLM, dùng chung mọi harness | [.agents/skills/](.agents/skills/) — 9 skill | ✅ (chưa chạy thật trên repo FE) |
 | 6 | **Monitor**: biết khi nào AI xong / cần người | Đang bàn: status contract + hook | 🔜 |
 
 ## Cấu trúc
 
 ```
-workflow-breakdown.md   luồng gốc, chia bước + mức AI
-ai-agents.md            danh sách agent
-workflow-rebuild.md     luồng mới + đánh giá khả thi + MVP
-.agents/skills/         9 skill (nguồn duy nhất) — Codex, Gemini CLI, Antigravity đọc trực tiếp
-.claude/skills  →       junction tới .agents/skills cho Claude Code (git-ignored)
-templates/              file copy vào từng repo FE
-AGENTS.md               quy ước cho agent + commit rules
+README.md                 tổng quan (file này)
+AGENTS.md                 quy ước cho agent + commit rules
+CLAUDE.md                 @AGENTS.md cho Claude Code
+docs/
+  01-workflow-breakdown.md  luồng gốc, chia bước + mức AI
+  02-ai-agents.md           danh sách agent
+  03-workflow-rebuild.md    luồng mới + đánh giá khả thi + MVP
+.agents/skills/           9 skill (nguồn duy nhất) — Codex, Gemini CLI, Antigravity đọc trực tiếp
+.claude/skills  →         junction tới .agents/skills cho Claude Code (git-ignored)
+templates/                file copy vào từng repo FE
 ```
+
+Tài liệu mới đặt trong `docs/`, đánh số tiếp theo thứ tự giai đoạn (ví dụ `04-monitor.md`).
 
 ## Dùng skill trong workspace này
 

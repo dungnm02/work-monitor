@@ -1,6 +1,6 @@
 # Workflow Rebuild
 
-Xây lại luồng trong [workflow-breakdown.md](workflow-breakdown.md) với các agent trong [ai-agents.md](ai-agents.md), theo 4 nguyên tắc:
+Xây lại luồng trong [workflow-breakdown.md](01-workflow-breakdown.md) với các agent trong [ai-agents.md](02-ai-agents.md), theo 4 nguyên tắc:
 
 | Nguyên tắc | Câu hỏi đặt ra cho từng bước | Kết quả |
 |---|---|---|
@@ -260,7 +260,7 @@ flowchart LR
 
 | Tuần | Việc | Agent / thành phần |
 |---|---|---|
-| 1 | Cài [templates/](templates/README.md) vào repo FE, điền `AGENTS.md`, dùng vòng code mới thay speckit | `quality-gate`, `plan-writer`, `code-implementer`, `code-reviewer`, `pr-manager` (gọi tay) |
+| 1 | Cài [templates/](../templates/README.md) vào repo FE, điền `AGENTS.md`, dùng vòng code mới thay speckit | `quality-gate`, `plan-writer`, `code-implementer`, `code-reviewer`, `pr-manager` (gọi tay) |
 | 2 | Xin quyền và tạo 3–4 rule Jira Automation: tạo bộ sub-task, chuyển status theo sự kiện PR, thông báo | `jira-flow-agent` |
 | Song song | Hỏi chính sách bảo mật / AI của công ty về việc agent đọc tài liệu nội bộ | Quyết định đợt 4 |
 | Song song | Dùng bảng ngoại lệ (mục 6) làm checklist tay | `exception-router` (bản giấy) |

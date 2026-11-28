@@ -98,7 +98,7 @@ Ký hiệu: 🔁 = vòng lặp · 👤 Author · 🔍 Reviewer · 🤖 Agent
 
 ### Phase E — Implement (agent bất kỳ)
 
-> Bộ công cụ dùng chung cho mọi agent: 9 skill trong [.agents/skills/](.agents/skills/) (cài bằng `npx skills add`), `AGENTS.md`, `npm run verify` + pre-commit hook — xem [templates/README.md](templates/README.md).
+> Bộ công cụ dùng chung cho mọi agent: 9 skill trong [.agents/skills/](../.agents/skills/) (cài bằng `npx skills add`), `AGENTS.md`, `npm run verify` + pre-commit hook — xem [templates/README.md](../templates/README.md).
 
 > **Song song với review design:** từ D6 được bắt đầu Phase E cho **phần design không quyết định** — layout, component UI theo UI docs, style, hiển thị với mock data.
 > **Chờ Review Design = Done** mới làm: API contract, state management / luồng dữ liệu, module mới, code dùng chung.
@@ -286,4 +286,4 @@ flowchart TD
 4. Thêm **E7 (verify)**, **Phase I (Integrate BE + Self test)** và **RI3 (check CI)** để tránh vòng review lãng phí.
 5. Câu hỏi BA gửi ở **A6** (không chờ, estimate theo giả định), chặn lại ở **E2** trước khi cho agent viết plan.
 6. **TODO (bước sau):** giảm thao tác quản lý — tự động hoá các bước 🟢 FA trên Jira, phân loại task S/M/L.
-7. Danh sách agent phụ trách từng bước: [ai-agents.md](ai-agents.md).
+7. Danh sách agent phụ trách từng bước: [ai-agents.md](02-ai-agents.md).

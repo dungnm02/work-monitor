@@ -4,15 +4,16 @@
 A workspace for redesigning a frontend developer's daily task / code-review workflow with AI agents, and (next) **monitoring that workflow** so a human knows when an AI step is done or needs attention. It is mostly documentation plus agent skills — there is no application code yet.
 
 ## Structure
-- `workflow-breakdown.md` — the workflow split into minimal steps (A1…H3, RD1…RI12) with AI-level labels.
-- `ai-agents.md` — the 13 agents: grouping, automation level, human checkpoints, capabilities.
-- `workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
+- `docs/01-workflow-breakdown.md` — the workflow split into minimal steps (A1…H3, RD1…RI12) with AI-level labels.
+- `docs/02-ai-agents.md` — the 13 agents: grouping, automation level, human checkpoints, capabilities.
+- `docs/03-workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
 - `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
+- New docs go in `docs/`, numbered in stage order (`04-...md`).
 - `templates/` — per-FE-repo files (AGENTS.md, CLAUDE.md, `.gemini/settings.json`, `scripts/run-agent.sh`).
 
 ## Language
-- Talk to the user and write human-facing docs (`*.md` at the root, `templates/README.md`) in **Vietnamese**.
+- Talk to the user and write human-facing docs (`README.md`, `docs/*.md`, `templates/README.md`) in **Vietnamese**.
 - Write agent-facing files (`SKILL.md`, `AGENTS.md`, prompts inside scripts) in **English**.
 
 ## Rules
