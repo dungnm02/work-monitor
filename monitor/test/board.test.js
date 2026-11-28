@@ -56,13 +56,14 @@ test('hook events move cards; latest event wins; Jira Done always wins', () => {
 test('permission notification is urgent; skill status sets step and blocked', () => {
   const b = board([
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Notification', message: 'Claude needs your permission to use Bash' },
-    { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'Stop', status: { status: 'needs-human', step: 'P5', next: 'Review PLAN.md' } },
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'Stop', status: { status: 'needs-human', step: 'P5', next: 'Review PLAN.md', skill: 'plan-writer', mode: 'critique' } },
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-103', event: 'Stop', status: { status: 'blocked', note: 'BE API not ready' } },
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-105', event: 'Stop', status: { status: 'waiting-others', next: 'Wait for PR review' } },
   ]);
   const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
   assert.equal(c['ABC-101'].urgent, true);
   assert.equal(c['ABC-102'].step, 'P5');
+  assert.equal(c['ABC-102'].mode, 'critique');
   assert.equal(c['ABC-103'].blocked, true);
   assert.equal(c['ABC-105'].column, 'others');
 });

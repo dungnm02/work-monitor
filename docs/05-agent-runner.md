@@ -8,8 +8,8 @@ Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho �
 | Nhánh | Board tạo `feature/<KEY>-<slug>` khi bắt đầu task |
 | Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
 | Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini` |
-| Review chéo | Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
-| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement`) + 4 tool **đọc** MCP Atlassian `getJiraIssue` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (chỉ với `analyze`, Claude — đã thử headless đọc được Jira). Prompt của `analyze` ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
+| Review chéo | `self-review`, `design-check`, `plan-critique`. Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
+| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement` và `fix`) + 4 tool **đọc** MCP Atlassian `getJiraIssue` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (chỉ với `analyze`, Claude — đã thử headless đọc được Jira). Prompt của `analyze` ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
 
 ## 1. Vì sao worktree, không `git switch`
 
@@ -30,11 +30,19 @@ fe-app-worktrees/ABC-124/       nhánh feature/ABC-124-filter
 | Hành động | Skill | Gợi ý trên thẻ khi | Harness |
 |---|---|---|---|
 | `analyze` | requirement-analyzer `analyze` | 📋 Todo (tạo worktree trước) | mặc định |
-| `plan-ui` | plan-writer `write`, scope `ui` | P2 · P3 · P4 | mặc định |
+| `options` | solution-designer `options` | P2 | mặc định |
+| `design` | solution-designer `write` | P3 | mặc định |
+| `design-check` | design-reviewer `pre-check` | P4 sau solution-designer `write` (hoặc không rõ mode) | `RUNNER_REVIEW_HARNESS` |
+| `plan-ui` | plan-writer `write`, scope `ui` | P4 sau design-reviewer `pre-check` | mặc định |
 | `plan-full` | plan-writer `write`, scope `full` | P6 | mặc định |
-| `implement` | code-implementer `implement` | P5 · P7 | mặc định |
-| `self-review` | code-reviewer `self` | P8 | `RUNNER_REVIEW_HARNESS` (mặc định = harness chính, phiên mới) |
+| `plan-critique` | plan-writer `critique` | P5 · P7 sau plan-writer `write` (hoặc không rõ mode) | `RUNNER_REVIEW_HARNESS` |
+| `implement` | code-implementer `implement` | P5 · P7 sau plan-writer `critique` | mặc định |
+| `self-review` | code-reviewer `self` | P8 sau code-implementer (`implement` / `fix` / không rõ mode) | `RUNNER_REVIEW_HARNESS` (mặc định = harness chính, phiên mới) |
+| `fix` | code-implementer `fix`, nguồn `review-findings.md` | P8 sau code-reviewer `self` | mặc định |
 | `test-checklist` | test-assistant `checklist` | P9 · P10 | mặc định |
+
+Ở P4 · P5 · P7 · P8 gợi ý dựa vào **skill + từ đầu tiên của `mode`** trong dòng status cuối, không chỉ `step`. Mode lạ hoặc thiếu → gợi ý bước kiểm tra sớm nhất còn thiếu (`design-check` / `plan-critique` / `self-review`).
+Sau `self-review`, nút ▶ luôn gợi ý `fix`. Nếu review không có lỗi thì bỏ qua bước này. Khi xong vòng review cuối, tự chọn `Checklist test` (P9) trong menu ⋯.
 
 Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có thể kèm **ghi chú** (link tài liệu BA, phương án đã chọn...) — ghi chú đi vào prompt, không bao giờ vào dòng lệnh.
 
@@ -44,8 +52,8 @@ Chưa làm: `pr-manager` (commit / push / mở PR) — khó hoàn tác, giữ l�
 
 - **Nội dung SKILL.md được đưa thẳng vào prompt** → không cần cài skill vào repo FE hay global; harness nào cũng chạy được.
 - Prompt đi qua **stdin**; tham số dòng lệnh chỉ là hằng số → không có chèn lệnh.
-  - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` — cờ này đã **deprecated**, chưa thử).
-  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--allowedTools "Bash(npm run verify)"` cho `implement`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
+  - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` / `fix` — cờ này đã **deprecated**, chưa thử).
+  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--allowedTools "Bash(npm run verify)"` cho `implement` / `fix`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
 - `self-review`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` → agent không cần quyền shell.
 - Mỗi task **chỉ một lượt chạy cùng lúc**; luật WIP kiểm tra trước khi chạy.
 - Log: `.agent-work/<KEY>/runs/<thời-điểm>-<hành-động>.log` trong worktree, xem được trên board. Có nút **Huỷ**.

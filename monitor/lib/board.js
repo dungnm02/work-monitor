@@ -52,7 +52,7 @@ function fromStatus(ev) {
   if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng' };
   // Agents write free text; only accept step codes from the rebuild doc (P5, R3, X6...).
   const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
-  const base = { step, next: s.next || null, skill: s.skill || null };
+  const base = { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null };
   switch (s.status) {
     case 'waiting-others':
       return { ...base, column: 'others', reason: s.next || 'Chờ người khác' };
@@ -103,6 +103,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       step: extra.step || null,
       next: extra.next || null,
       skill: extra.skill || null,
+      mode: extra.mode || null,
       urgent: !!extra.urgent,
       blocked: !!extra.blocked,
       since: extra.ts || null,
