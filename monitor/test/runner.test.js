@@ -53,11 +53,50 @@ test('slugify strips Vietnamese diacritics', () => {
   assert.equal(slugify('Đơn hàng!!'), 'don-hang');
 });
 
-test('suggested action follows the card step', () => {
-  assert.equal(suggestAction({ column: 'todo' }), 'analyze');
-  assert.equal(suggestAction({ column: 'you', step: 'P5' }), 'implement');
-  assert.equal(suggestAction({ column: 'you', step: 'P8' }), 'self-review');
+test('suggested action follows step + skill + first word of mode', () => {
+  const rows = [
+    [{ column: 'todo' }, 'analyze'],
+    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze' }, 'options'],
+    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'check-answers' }, 'options'],
+    [{ step: 'P3', skill: 'solution-designer', mode: 'options' }, 'design'],
+    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check' }, 'plan-ui'],
+    [{ step: 'P4', skill: 'solution-designer', mode: 'write' }, 'design-check'],
+    [{ step: 'P4' }, 'design-check'],
+    [{ step: 'P5', skill: 'plan-writer', mode: 'write (scope ui)' }, 'plan-critique'],
+    [{ step: 'P5', skill: 'plan-writer', mode: 'critique' }, 'implement'],
+    [{ step: 'P5', skill: 'plan-writer', mode: 'weird' }, 'plan-critique'],
+    [{ step: 'P7', skill: 'plan-writer', mode: 'critique' }, 'implement'],
+    [{ step: 'P7', skill: 'plan-writer', mode: 'write' }, 'plan-critique'],
+    [{ step: 'P6' }, 'plan-full'],
+    [{ step: 'P8', skill: 'code-reviewer', mode: 'self' }, 'fix'],
+    [{ step: 'P8', skill: 'code-implementer', mode: 'fix (self-review round)' }, 'self-review'],
+    [{ step: 'P8', skill: 'code-implementer', mode: 'implement' }, 'self-review'],
+    [{ step: 'P9' }, 'test-checklist'],
+    [{ step: 'P10' }, 'test-checklist'],
+  ];
+  for (const [card, want] of rows) {
+    const got = suggestAction({ column: 'you', ...card });
+    assert.equal(got, want, JSON.stringify(card));
+    assert.ok(ACTIONS[got], `${got} is a whitelisted action`);
+  }
   assert.equal(suggestAction({ column: 'doing', step: null }), null);
+});
+
+test('new actions: review ones go to the review harness, fix may run npm run verify', () => {
+  assert.deepEqual(harnessCommand('claude', ACTIONS.fix).args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
+  assert.equal(ACTIONS['design-check'].review, true);
+  assert.equal(ACTIONS['plan-critique'].review, true);
+  assert.ok(!ACTIONS.fix.review);
+});
+
+test('plan-critique runs on the review harness with the critique input', async () => {
+  const { runner, ended } = setup();
+  const info = runner.start({ key: 'ABC-105', title: 'x', action: 'plan-critique' });
+  assert.equal(info.harness, 'claude');
+  await ended;
+  const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-105', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /Skill input: ABC-105 mode=critique/);
+  assert.match(prompt, /name: plan-writer/);
 });
 
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {

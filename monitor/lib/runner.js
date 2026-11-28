@@ -9,17 +9,34 @@ const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 
 const ACTIONS = {
   analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true },
+  options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án' },
+  design: { skill: 'solution-designer', input: 'mode=write', label: 'Viết design' },
+  'design-check': { skill: 'design-reviewer', input: 'mode=pre-check', label: 'Soát design', review: true },
   'plan-ui': { skill: 'plan-writer', input: 'mode=write scope=ui', label: 'Plan UI' },
   'plan-full': { skill: 'plan-writer', input: 'mode=write scope=full', label: 'Plan full' },
+  'plan-critique': { skill: 'plan-writer', input: 'mode=critique', label: 'Phản biện plan', review: true },
   implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true },
   'self-review': { skill: 'code-reviewer', input: 'mode=self', label: 'Review chéo', review: true, diff: true },
+  fix: { skill: 'code-implementer', input: 'mode=fix source=review-findings.md', label: 'Sửa theo review', verify: true },
   'test-checklist': { skill: 'test-assistant', input: 'mode=checklist', label: 'Checklist test' },
 };
 
-const SUGGEST = { P2: 'plan-ui', P3: 'plan-ui', P4: 'plan-ui', P6: 'plan-full', P5: 'implement', P7: 'implement', P8: 'self-review', P9: 'test-checklist', P10: 'test-checklist' };
+const SUGGEST = { P2: 'options', P3: 'design', P6: 'plan-full', P9: 'test-checklist', P10: 'test-checklist' };
+// Steps reported by 2 skills: decide by skill + first word of mode (agents may write "write (scope ui)").
+// Unknown / missing mode -> default = the earliest missing check. Real keys always contain a space.
+const PLAN = { 'plan-writer critique': 'implement', default: 'plan-critique' };
+const BY_SKILL = {
+  P4: { 'design-reviewer pre-check': 'plan-ui', default: 'design-check' },
+  P5: PLAN,
+  P7: PLAN,
+  P8: { 'code-reviewer self': 'fix', default: 'self-review' },
+};
 function suggestAction(card) {
   if (card.column === 'todo') return 'analyze';
-  return SUGGEST[card.step] || null;
+  const bySkill = BY_SKILL[card.step];
+  if (!bySkill) return SUGGEST[card.step] || null;
+  const mode = String(card.mode || '').trim().split(/\s+/)[0];
+  return bySkill[`${card.skill} ${mode}`] || bySkill.default;
 }
 
 function slugify(title) {
