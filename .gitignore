@@ -1,0 +1,6 @@
+# Junction tới .agents/skills (Claude Code) — tạo lại sau khi clone:
+#   cmd //c "mklink /J .claude\skills .agents\skills"
+.claude/skills
+
+# File trao đổi giữa các agent khi chạy thử
+.agent-work/

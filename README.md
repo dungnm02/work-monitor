@@ -1,0 +1,52 @@
+# work-monitor
+
+Thiết kế lại luồng làm task và review code hằng ngày (FE) với AI agent, và **monitor luồng đó**: khi AI xong một bước hoặc cần người, con người phải biết.
+
+## Vấn đề
+
+Sau khi chia nhỏ workflow và giao nhiều bước cho AI, luồng công việc **rất khó kiểm soát**: không biết agent nào đang chạy, xong chưa, đang chờ ai.
+
+## Tiến độ
+
+| # | Giai đoạn | Kết quả | Trạng thái |
+|---|---|---|---|
+| 1 | Chia nhỏ workflow (minimum executable unit, 1 động từ, có ranh giới) | [workflow-breakdown.md](workflow-breakdown.md) — 99 bước | ✅ |
+| 2 | Gắn mức AI cho từng bước (Full AI / AI Lead / Human Lead / Human Only) | Cột "Mức AI" trong workflow-breakdown | ✅ |
+| 3 | Thiết kế agent (grouping, naming, capabilities) | [ai-agents.md](ai-agents.md) — 13 agent | ✅ |
+| 4 | Rebuild (proactive, song song, gộp bước, exception routing) + đánh giá khả thi | [workflow-rebuild.md](workflow-rebuild.md) — 19 điểm chạm của người | ✅ |
+| 5 | Skill cho các agent cần LLM, dùng chung mọi harness | [.agents/skills/](.agents/skills/) — 9 skill | ✅ (chưa chạy thật trên repo FE) |
+| 6 | **Monitor**: biết khi nào AI xong / cần người | Đang bàn: status contract + hook | 🔜 |
+
+## Cấu trúc
+
+```
+workflow-breakdown.md   luồng gốc, chia bước + mức AI
+ai-agents.md            danh sách agent
+workflow-rebuild.md     luồng mới + đánh giá khả thi + MVP
+.agents/skills/         9 skill (nguồn duy nhất) — Codex, Gemini CLI, Antigravity đọc trực tiếp
+.claude/skills  →       junction tới .agents/skills cho Claude Code (git-ignored)
+templates/              file copy vào từng repo FE
+AGENTS.md               quy ước cho agent + commit rules
+```
+
+## Dùng skill trong workspace này
+
+Mở thư mục này bằng Claude Code / Codex / Gemini CLI / Antigravity là có 9 skill. Sau khi clone lại, tạo junction cho Claude Code:
+
+```bash
+cmd //c "mklink /J .claude\skills .agents\skills"
+```
+
+Dùng trong repo FE: xem [templates/README.md](templates/README.md).
+
+## Nguyên tắc
+
+- Không cài thêm công cụ / skill bên ngoài; nâng cấp dần bộ skill hiện có theo nhu cầu.
+- Tài liệu cho người: tiếng Việt. File cho agent đọc: tiếng Anh.
+- Commit theo quy tắc trong [AGENTS.md](AGENTS.md#commit-rules).
+
+## Câu hỏi còn mở
+
+- Jira Cloud hay Data Center? Có quyền tạo rule Jira Automation không?
+- Chính sách AI / bảo mật có cho agent đọc Confluence / Figma / Swagger không?
+- Repo FE ở GitHub, GitLab hay Bitbucket?

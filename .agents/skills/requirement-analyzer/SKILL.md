@@ -1,0 +1,51 @@
+---
+name: requirement-analyzer
+description: Analyze a task's requirements before estimation — read BA docs, UI docs, existing design docs and source code, then produce acceptance criteria, impact scope, open questions for BA with assumptions, and complexity. Use when a new task is assigned, when BA answers questions, or when requirement docs change.
+---
+
+# requirement-analyzer
+
+Read `AGENTS.md` first. You **only analyze**: do not propose solutions, do not edit code.
+
+## Input
+- Task key (e.g. `ABC-123`) and documents: links or content of BA docs, UI docs, existing design docs.
+- Mode (default `analyze`): `analyze` · `check-answers` · `diff-docs`.
+
+Write every output file to `.agent-work/<TASK-KEY>/`.
+
+## Mode `analyze`
+1. **Extract** acceptance criteria from BA docs, numbered `AC-1`, `AC-2`...
+2. **List** affected screens / components from UI docs.
+3. **Summarize** the current flow / architecture relevant to the task from design docs.
+4. **Find** affected files by searching the repo. Only list paths you actually opened.
+5. **Draft** open questions for BA. Each question has a **working assumption** and the impact if the assumption is wrong.
+6. **Rate** complexity S / M / L for Analyze, Design, Implement, Integrate, with reasons. **Do not give hours** — a human estimates.
+
+Output `analysis.md`:
+
+```markdown
+# Analysis <TASK-KEY>
+## Acceptance criteria
+- AC-1: ...
+## Screens / components
+## Current flow
+## Affected files
+| File | Reason |
+## Questions for BA
+| # | Question | Working assumption | Impact if wrong (Low/High) |
+## Complexity
+| Part | S/M/L | Reason |
+## Could not read
+```
+
+## Mode `check-answers`
+Extra input: BA's answers. **Compare** each answer with the assumption in `analysis.md`.
+Output `answers-check.md`: `| # | Assumption | Answer | Match? | Affected design/plan/code |`.
+
+## Mode `diff-docs`
+Extra input: old and new versions of a document. **List** the changes and the affected ACs / files.
+Output `docs-diff.md`. This is always a scope change → end with the line "Author must confirm scope".
+
+## Stop and report to a human when
+- A document cannot be read (no permission, broken link) → record it under "Could not read". **Never guess its content.**
+- Documents contradict each other → turn it into a question for BA.

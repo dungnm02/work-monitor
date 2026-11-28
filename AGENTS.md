@@ -1,0 +1,37 @@
+# AGENTS.md
+
+## What this repo is
+A workspace for redesigning a frontend developer's daily task / code-review workflow with AI agents, and (next) **monitoring that workflow** so a human knows when an AI step is done or needs attention. It is mostly documentation plus agent skills — there is no application code yet.
+
+## Structure
+- `workflow-breakdown.md` — the workflow split into minimal steps (A1…H3, RD1…RI12) with AI-level labels.
+- `ai-agents.md` — the 13 agents: grouping, automation level, human checkpoints, capabilities.
+- `workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
+- `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
+- `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
+- `templates/` — per-FE-repo files (AGENTS.md, CLAUDE.md, `.gemini/settings.json`, `scripts/run-agent.sh`).
+
+## Language
+- Talk to the user and write human-facing docs (`*.md` at the root, `templates/README.md`) in **Vietnamese**.
+- Write agent-facing files (`SKILL.md`, `AGENTS.md`, prompts inside scripts) in **English**.
+
+## Rules
+1. Keep step IDs consistent across docs. Renaming / adding a step in one doc → update every reference (`grep` the ID).
+2. Do not install anything (global skills, plugins, packages) unless the user asks. Upgrade the existing skills instead.
+3. Edit skills only under `.agents/skills/`. Keep the `name:` in frontmatter equal to the folder name.
+4. Prefer the smallest change; do not add tools or files the current step does not need.
+5. Unverified facts about third-party tools (harness hooks, CLI flags) must be marked as unverified in docs.
+
+## Commit rules
+- Format: [Conventional Commits](https://www.conventionalcommits.org/) — `<type>(<scope>): <subject>`
+- Types: `docs` (workflow / agent docs) · `feat` (new skill, script, monitor feature) · `fix` · `refactor` · `chore` (config, gitignore)
+- Scopes: `workflow` · `agents` · `rebuild` · `skills` · `templates` · `monitor` · `repo`
+- Subject: English, imperative, lowercase, no trailing period, ≤ 72 chars. Body (optional): why, not what.
+- One logical change per commit. Commit only when the user asks.
+
+Examples:
+```
+docs(rebuild): add feasibility review section
+feat(skills): add status reporting to plan-writer
+chore(repo): ignore .agent-work
+```
