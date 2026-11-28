@@ -58,6 +58,11 @@ test('suggested action follows step + skill + first word of mode', () => {
     [{ column: 'todo' }, 'analyze'],
     [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze' }, 'options'],
     [{ step: 'P2', skill: 'requirement-analyzer', mode: 'check-answers' }, 'options'],
+    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'S' }, 'plan-full'],
+    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'check-answers', size: 'S' }, 'plan-full'],
+    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'M' }, 'options'],
+    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 's' }, 'options'],
+    [{ step: 'P3', skill: 'solution-designer', mode: 'options', size: 'S' }, 'design'],
     [{ step: 'P3', skill: 'solution-designer', mode: 'options' }, 'design'],
     [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check' }, 'plan-ui'],
     [{ step: 'P4', skill: 'solution-designer', mode: 'write' }, 'design-check'],
@@ -88,6 +93,8 @@ test('suggested action follows step + skill + first word of mode', () => {
     assert.ok(ACTIONS[got], `${got} is a whitelisted action`);
   }
   assert.equal(suggestAction({ column: 'doing', step: null }), null);
+  // Fast lane only changes ▶; the design steps stay in the ⋯ menu (it lists ACTIONS).
+  assert.ok(ACTIONS.options && ACTIONS.design && ACTIONS['design-check']);
 });
 
 test('new actions: review ones go to the review harness, fix may run npm run verify', () => {
