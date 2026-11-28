@@ -38,11 +38,11 @@ fe-app-worktrees/ABC-124/       nhánh feature/ABC-124-filter
 | `plan-critique` | plan-writer `critique` | P5 · P7 sau plan-writer `write` (hoặc không rõ mode) | `RUNNER_REVIEW_HARNESS` |
 | `implement` | code-implementer `implement` | P5 · P7 sau plan-writer `critique` | mặc định |
 | `self-review` | code-reviewer `self` | P8 sau code-implementer (`implement` / `fix` / không rõ mode) | `RUNNER_REVIEW_HARNESS` (mặc định = harness chính, phiên mới) |
-| `fix` | code-implementer `fix`, nguồn `review-findings.md` | P8 sau code-reviewer `self` | mặc định |
-| `test-checklist` | test-assistant `checklist` | P9 · P10 | mặc định |
+| `fix` | code-implementer `fix`, nguồn `review-findings.md` | P8 sau code-reviewer `self` có lỗi Blocker / Major / Minor (hoặc thiếu `findings`) | mặc định |
+| `test-checklist` | test-assistant `checklist` | P9 · P10 · P8 sau code-reviewer `self` sạch (chỉ có Nit hoặc không có lỗi) | mặc định |
 
 Ở P4 · P5 · P7 · P8 gợi ý dựa vào **skill + từ đầu tiên của `mode`** trong dòng status cuối, không chỉ `step`. Mode lạ hoặc thiếu → gợi ý bước kiểm tra sớm nhất còn thiếu (`design-check` / `plan-critique` / `self-review`).
-Sau `self-review`, nút ▶ luôn gợi ý `fix`. Nếu review không có lỗi thì bỏ qua bước này. Khi xong vòng review cuối, tự chọn `Checklist test` (P9) trong menu ⋯.
+Sau `self-review`, nút ▶ gợi ý `test-checklist` nếu dòng status có `findings` với blocker = major = minor = 0, ngược lại gợi ý `fix`.
 
 Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có thể kèm **ghi chú** (link tài liệu BA, phương án đã chọn...) — ghi chú đi vào prompt, không bao giờ vào dòng lệnh.
 
