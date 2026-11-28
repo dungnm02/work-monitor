@@ -50,9 +50,7 @@ function columnFromEvent(ev) {
 function fromStatus(ev) {
   const s = ev.status;
   if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng' };
-  // Agents write free text; only accept step codes from the rebuild doc (P5, R3, X6...).
-  const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
-  const base = { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null };
+  const base = statusFields(s);
   switch (s.status) {
     case 'waiting-others':
       return { ...base, column: 'others', reason: s.next || 'Chờ người khác' };
@@ -64,20 +62,40 @@ function fromStatus(ev) {
   }
 }
 
+// Display fields of a status line. Agents write free text; only accept step codes from the rebuild doc (P5, R3, X6...).
+function statusFields(s) {
+  const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
+  return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null };
+}
+
 function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
   const lastByTask = new Map();
   const lastPrompt = new Map();
   const lastCwd = new Map();
+  const lastStatus = new Map(); // task -> { fields, mtime }: newest status line seen, for Stops / run-ends without one
   for (let ev of events) {
     if (!ev || !ev.task || !ev.ts) continue;
     if (ev.root || ev.cwd) lastCwd.set(ev.task, ev.root || ev.cwd); // repo root holds .agent-work; old hook events only have cwd
     if (ev.event === 'UserPromptSubmit' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
+    const ends = ev.event === 'Stop' || ev.event === 'run-end';
+    // Remember even a stale line (it is still the newest status of the task), but never an older one
+    // than already remembered — another checkout of the same task may hold an older status.jsonl.
+    if (ends && ev.status && ev.status.status) {
+      const mtime = ev.statusMtime || ev.ts;
+      const known = lastStatus.get(ev.task);
+      if (!known || mtime >= known.mtime) lastStatus.set(ev.task, { fields: statusFields(ev.status), mtime });
+    }
     // A status line written before the current prompt belongs to an earlier run — ignore it.
-    if ((ev.event === 'Stop' || ev.event === 'run-end') && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
+    if (ends && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
       ev = { ...ev, status: null };
     }
-    const implied = columnFromEvent(ev);
+    let implied = columnFromEvent(ev);
     if (!implied) continue;
+    // No usable status now: keep the last known step / next / skill / mode (display only, never the column).
+    if (ends && !(ev.status && ev.status.status) && lastStatus.has(ev.task)) {
+      implied = { ...lastStatus.get(ev.task).fields, ...implied };
+      if (ev.event === 'Stop') implied.reason = ['AI đã dừng', implied.step, implied.next].filter(Boolean).join(' · ');
+    }
     const prev = lastByTask.get(ev.task);
     // Claude's idle "waiting for your input" notice follows every Stop; keep the richer Stop details.
     if (ev.event === 'Notification' && !implied.urgent && prev && prev.column === 'you') continue;

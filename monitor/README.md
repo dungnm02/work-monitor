@@ -111,7 +111,7 @@ monitor/
 |---|---|
 | Thẻ không nhảy cột | Nhánh có mã task không? `~/.work-monitor/events.jsonl` có dòng mới không? Mở phiên Claude Code **mới** sau khi cài hook |
 | Không có thông báo | Đã bấm 🔔 chưa? Windows Focus Assist / trình duyệt có chặn không? Tab board phải đang mở |
-| Thẻ hiện "AI đã dừng" mà không có bước | Skill không ghi `status.jsonl`, hoặc bạn không dùng skill trong lượt đó — bình thường |
+| Thẻ hiện "AI đã dừng" mà không có bước | Task chưa từng có dòng `status.jsonl` (skill không ghi, hoặc không dùng skill) — bình thường. Nếu đã có status trước đó, thẻ giữ bước cũ: `AI đã dừng · P10 · …` |
 | Banner đỏ Jira | Sai token / board id / mạng công ty |
 
 ## Chưa có

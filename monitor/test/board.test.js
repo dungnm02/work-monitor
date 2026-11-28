@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
 const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks } = require('../lib/board');
+const { suggestAction } = require('../lib/runner');
 
 const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));
 const board = (events = [], issues = mock.issues) => buildBoard({ sprint: mock.sprint, issues, events });
@@ -85,15 +86,66 @@ test('invalid step text from an agent is dropped', () => {
   assert.equal(c.reason, 'Read plan');
 });
 
-test('stale skill status from an earlier run is ignored', () => {
+test('stale status keeps the previous step but not its column', () => {
   const b = board([
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },
-    { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:00:00Z', status: { status: 'needs-human', step: 'P5' } },
+    { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:00:00Z', status: { status: 'waiting-others', step: 'P10', next: 'Wait for QA', skill: 'test-assistant', mode: 'checklist' } },
   ]);
   const c = b.cards.find((x) => x.key === 'ABC-101');
   assert.equal(c.column, 'you');
-  assert.equal(c.step, null);
-  assert.equal(c.reason, 'AI đã dừng');
+  assert.equal(c.step, 'P10');
+  assert.equal(c.reason, 'AI đã dừng · P10 · Wait for QA');
+  assert.equal(c.blocked, false);
+});
+
+test('Stop without status keeps the previous step (AC-1/2/3); other tasks unaffected; idle notice keeps it', () => {
+  const events = [
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P7', next: 'Review PLAN.md', skill: 'plan-writer', mode: 'write' } },
+    { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },
+    { ts: '2026-11-29T10:10:00Z', task: 'ABC-101', event: 'Stop' },
+    { ts: '2026-11-29T10:10:00Z', task: 'ABC-102', event: 'Stop' },
+  ];
+  let c = board(events).cards.find((x) => x.key === 'ABC-101');
+  assert.deepEqual([c.column, c.step, c.skill, c.mode], ['you', 'P7', 'plan-writer', 'write']);
+  assert.equal(c.reason, 'AI đã dừng · P7 · Review PLAN.md');
+  assert.equal(suggestAction(c), 'plan-critique');
+  const other = board(events).cards.find((x) => x.key === 'ABC-102');
+  assert.deepEqual([other.step, other.reason], [null, 'AI đã dừng']);
+  const idle = { ts: '2026-11-29T10:11:00Z', task: 'ABC-101', event: 'Notification', message: 'Claude is waiting for your input' };
+  c = board([...events, idle]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.step, 'P7');
+});
+
+test('run-end without status keeps the previous step and its own reason / blocked (AC-4)', () => {
+  const stop = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P5', skill: 'plan-writer', mode: 'critique' } });
+  const start = (task) => ({ ts: '2026-11-29T10:01:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });
+  const b = board([
+    stop('ABC-101'), start('ABC-101'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'run-end', action: 'implement', exitCode: 0 },
+    stop('ABC-103'), start('ABC-103'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-103', event: 'run-end', action: 'implement', exitCode: 1 },
+  ]);
+  const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
+  assert.equal(c['ABC-101'].step, 'P5');
+  assert.match(c['ABC-101'].reason, /không có status/);
+  assert.equal(c['ABC-101'].blocked, false);
+  assert.deepEqual([c['ABC-103'].step, c['ABC-103'].blocked], ['P5', true]);
+  assert.match(c['ABC-103'].reason, /exit 1/);
+});
+
+test('newer status wins; an older stale status never replaces it (AC-5); move keeps it', () => {
+  const p5 = { ts: '2026-11-29T09:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T08:59:00Z', status: { status: 'needs-human', step: 'P5' } };
+  const p7 = { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'run-end', exitCode: 0, statusMtime: '2026-11-29T10:04:00Z', status: { status: 'needs-human', step: 'P7' } };
+  const prompt = { ts: '2026-11-29T10:10:00Z', task: 'ABC-101', event: 'UserPromptSubmit' };
+  const bare = { ts: '2026-11-29T10:15:00Z', task: 'ABC-101', event: 'Stop' };
+  // Chat in another checkout whose status.jsonl still ends with an older P2 line.
+  const staleP2 = { ...bare, statusMtime: '2026-11-29T09:00:00Z', status: { status: 'needs-human', step: 'P2' } };
+  const move = { ts: '2026-11-29T10:12:00Z', task: 'ABC-101', event: 'move', column: 'doing' };
+  const step = (events) => board(events).cards.find((x) => x.key === 'ABC-101').step;
+  assert.equal(step([p5, p7, prompt, bare]), 'P7');
+  assert.equal(step([p7, prompt, staleP2]), 'P7');
+  assert.equal(step([p7, prompt, move, bare]), 'P7');
+  // Older hooks logged no statusMtime: the event ts stands in, so a newer such status still replaces P5.
+  const { statusMtime, ...p7NoMtime } = p7;
+  assert.equal(step([p5, p7NoMtime, prompt, bare]), 'P7');
 });
 
 test('runner events: start -> AI column, end -> status / error / canceled', () => {
