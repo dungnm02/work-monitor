@@ -35,7 +35,7 @@ function restAdapter({ base, email, token, boardId }) {
       const issues = [];
       const jql = encodeURIComponent('assignee = currentUser()');
       for (let startAt = 0; ; startAt += 100) {
-        const page = await get(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent&maxResults=100&startAt=${startAt}`);
+        const page = await get(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description&maxResults=100&startAt=${startAt}`);
         for (const it of page.issues || []) issues.push(toRaw(it, root));
         if (startAt + 100 >= (page.total || 0)) break;
       }
@@ -53,6 +53,7 @@ function toRaw(it, root) {
     statusCategory: (f.status && f.status.statusCategory && f.status.statusCategory.key) || 'new',
     parentKey: (f.parent && f.parent.key) || null,
     url: `${root}/browse/${it.key}`,
+    description: f.description || null, // string (wiki) or ADF object — board.baLinks handles both
   };
 }
 

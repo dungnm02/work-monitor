@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
-const { ACTIONS, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
+const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
 const EVENTS = eventsPath();
@@ -32,8 +32,33 @@ const clients = new Set();
 const runnerConfig = runnerConfigFromEnv();
 const runner = runnerConfig && createRunner({ config: runnerConfig, appendEvent: (ev) => appendEvent(ev, EVENTS), onChange: () => broadcast() });
 
+// Agent docs = top-level *.md in <cwd of the task's latest event>/.agent-work/<KEY>/. Never creates a worktree to look.
+const DOC_ORDER = ['analysis.md', 'design.md', 'PLAN.md', 'implement-report.md', 'review-findings.md', 'test-checklist.md', 'test-results.md'];
+const DOC_FILE_RE = /^[\w-][\w.-]*\.md$/;
+const DOC_MAX = 200000;
+function docsDir(card) {
+  return card.cwd && KEY_RE.test(card.key) ? path.join(card.cwd, '.agent-work', card.key) : null;
+}
+function agentDocs(card) {
+  const dir = docsDir(card);
+  let files = [];
+  try { files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile() && DOC_FILE_RE.test(d.name)).map((d) => d.name); } catch { return []; }
+  const rank = (f) => (DOC_ORDER.includes(f) ? DOC_ORDER.indexOf(f) : DOC_ORDER.length);
+  return files.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((f) => ({ label: f, file: f }));
+}
+// Returns the file text, or null when (key, file) is not one of the card's listed docs (blocks ../, absolute paths, other keys).
+function readDoc(key, file) {
+  const card = state().cards.find((c) => c.key === key);
+  if (!card || !card.docs.some((d) => d.file === file)) return null;
+  let buf;
+  try { buf = fs.readFileSync(path.join(docsDir(card), file)); } catch { return null; } // deleted or locked since listing
+  const text = buf.subarray(0, DOC_MAX).toString('utf8');
+  return buf.length > DOC_MAX ? `${text}\n\n… (cắt bớt, file dài ${buf.length} byte)` : text;
+}
+
 function state() {
   const board = buildBoard({ ...jira, events: readEvents(EVENTS), classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
+  for (const c of board.cards) c.docs = [...c.docs, ...agentDocs(c)];
   if (runner) {
     for (const c of board.cards) {
       c.running = runner.isRunning(c.key);
@@ -86,6 +111,8 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  // Blocks DNS rebinding: a foreign page re-pointed to 127.0.0.1 still sends its own Host.
+  if (!ORIGINS.has(`http://${req.headers.host}`)) return send(res, 403, { ok: false, reason: 'Forbidden' });
   try {
     if (req.method === 'GET' && url.pathname === '/') {
       return send(res, 200, fs.readFileSync(INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN), 'text/html; charset=utf-8');
@@ -101,6 +128,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/log') {
       const text = runner && runner.logTail(url.searchParams.get('key') || '');
       return send(res, text == null ? 404 : 200, text == null ? 'Chưa có log' : text, 'text/plain; charset=utf-8');
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/doc') {
+      const text = readDoc(url.searchParams.get('key') || '', url.searchParams.get('file') || '');
+      return send(res, text == null ? 404 : 200, text == null ? 'Không có file này' : text, 'text/plain; charset=utf-8');
     }
 
     if (req.method === 'POST') {

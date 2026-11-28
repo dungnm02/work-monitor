@@ -32,7 +32,7 @@ test('rest adapter: active sprint, paginated issues, raw mapping, basic auth', a
   assert.equal(sprint.name, 'Sprint 48');
   assert.equal(issues.length, 101);
   const review = issues.find((i) => i.key === 'ABC-200');
-  assert.deepEqual(review, { key: 'ABC-200', summary: 'Review Implement — ABC-9', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-1', url: 'https://acme.atlassian.net/browse/ABC-200' });
+  assert.deepEqual(review, { key: 'ABC-200', summary: 'Review Implement — ABC-9', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-1', url: 'https://acme.atlassian.net/browse/ABC-200', description: null });
   assert.equal(classify(review), 'review');
   assert.equal(calls[0].opts.headers.Authorization, 'Basic ' + Buffer.from('me@acme.com:t0k').toString('base64'));
   assert.match(calls[1].url, /jql=assignee%20%3D%20currentUser\(\)/);
