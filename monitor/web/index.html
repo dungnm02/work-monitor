@@ -88,6 +88,7 @@
   <span class="spacer"></span>
   <span class="meta"><span class="dot" id="conn"></span><span id="connText">Mất kết nối</span></span>
   <button id="notifyBtn" type="button">🔔 Bật thông báo</button>
+  <button id="reportBtn" type="button" title="Copy báo cáo OE / giờ đã log / % vượt của sprint">📋 Báo cáo</button>
   <button id="refreshBtn" type="button">↻ Tải lại sprint</button>
 </header>
 <div class="banner" id="banner" hidden></div>
@@ -458,6 +459,19 @@ $('notifyBtn').addEventListener('click', async () => {
 });
 if ('Notification' in window && Notification.permission === 'granted') $('notifyBtn').textContent = '🔔 Đã bật';
 $('refreshBtn').addEventListener('click', () => post('/api/refresh'));
+// Shown in the dialog too, so the text can still be selected by hand when the clipboard is blocked.
+$('reportBtn').addEventListener('click', async () => {
+  const req = ++dlgReq;
+  clearInterval(logTimer);
+  let text;
+  try { text = await (await fetch('/api/report')).text(); } catch { text = 'Không tải được báo cáo'; }
+  if (req !== dlgReq) return;
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch {}
+  $('logTitle').textContent = copied ? '📋 Báo cáo estimate (đã copy)' : '📋 Báo cáo estimate (chưa copy được — chọn và copy tay)';
+  $('logPre').textContent = text;
+  if (!$('logDlg').open) $('logDlg').showModal();
+});
 
 // Live updates (EventSource reconnects by itself)
 const es = new EventSource('/api/stream');

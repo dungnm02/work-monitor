@@ -172,12 +172,22 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.deepEqual([c.logged, c.remaining], [1.5, 2], 'adjustEstimate=new');
   const lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map(({ source, event, task, date, minutes }) => ({ source, event, task, date, minutes })), [{ source: 'board', event: 'worklog', task: 'ABC-105', date: today, minutes: 90 }]);
+  assert.deepEqual([lines[0].remainingMinutes, lines[0].reason], [120, 'x'], 'remaining set above the auto value → raise reason kept (WM-21)');
 
   const { remaining, ...noRemaining } = ok;
   assert.deepEqual(await post('/api/worklog', { ...noRemaining, hours: 0.5 }), [200, { ok: true }], 'no remaining key → auto');
   c = await card('ABC-105');
   assert.deepEqual([c.logged, c.remaining], [2, 1.5]);
   assert.deepEqual(await post('/api/worklog', { ...ok, hours: 0.25, remaining: '', comment: undefined }), [200, { ok: true }], "remaining '' → auto");
+
+  assert.deepEqual(await post('/api/worklog', { ...ok, hours: 0.25, remaining: 1, comment: 'lower' }), [200, { ok: true }]);
+  const last = JSON.parse(fs.readFileSync(events, 'utf8').trim().split('\n').pop());
+  assert.deepEqual([last.remainingMinutes, last.reason], [60, undefined], 'remaining set to the auto value or lower → no reason');
+  const report = await (await fetch(`${base}/api/report`)).text();
+  assert.match(report, /^Báo cáo estimate/);
+  assert.match(report, /- ABC-105 .*OE 8h · đã log 2\.5h · còn 1h/);
+  assert.match(report, new RegExp(`· ${today}: tăng remaining lên 2h — x`));
+  assert.doesNotMatch(report, /lower/);
 
   const draft = await (await fetch(`${base}/api/worklog-draft?key=ABC-105`)).json();
   assert.equal(draft.ok, true);
