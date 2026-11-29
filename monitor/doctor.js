@@ -54,10 +54,21 @@ async function jiraCheck(env, deps) {
     if ((adapter.name || name) === 'mock') return { name: 'Jira', level: 'warn', detail, fix: 'Đang dùng dữ liệu giả' };
     return { name: 'Jira', level: 'ok', detail, fix: '' };
   } catch (e) {
+    // Agent adapter: no sprint file until the first sync — a warning, not a failure.
+    if (adapter.name === 'agent') return { name: 'Jira', level: 'warn', detail: e.message, fix: 'Mở board và bấm "Tải lại sprint"' };
     return { name: 'Jira', level: 'fail', detail: e.message, fix: 'Kiểm tra JIRA_BASE_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_BOARD_ID trong monitor/.env' };
   } finally {
     clearTimeout(timer);
   }
+}
+
+// One harness CLI: a supported name that answers `<h> --version`.
+function harnessCheck(name, h, deps) {
+  if (!HARNESSES.includes(h)) return { name, level: 'fail', detail: 'chỉ hỗ trợ claude | gemini', fix: 'Đặt harness thành claude hoặc gemini (RUNNER_HARNESS, RUNNER_REVIEW_HARNESS hoặc JIRA_SYNC_HARNESS)' };
+  const r = deps.run(`${h} --version`);
+  return r.ok
+    ? { name, level: 'ok', detail: (r.out.split('\n')[0] || '').trim(), fix: '' }
+    : { name, level: 'fail', detail: `\`${h} --version\` lỗi`, fix: `Cài ${h} CLI và đăng nhập` };
 }
 
 // Runner: repo, skills, harness CLIs and editor. Only the warn line when RUNNER_REPO is unset.
@@ -80,16 +91,7 @@ function runnerChecks(env, deps) {
     ? { name: 'Skills', level: 'ok', detail: cfg.skillsDir, fix: '' }
     : { name: 'Skills', level: 'fail', detail: `không thấy skill trong ${cfg.skillsDir}`, fix: 'Đặt RUNNER_SKILLS_DIR trỏ tới .agents/skills của repo này' });
 
-  for (const h of [...new Set([cfg.harness, cfg.reviewHarness])]) {
-    if (!HARNESSES.includes(h)) {
-      checks.push({ name: `Harness ${h}`, level: 'fail', detail: 'chỉ hỗ trợ claude | gemini', fix: 'Đặt RUNNER_HARNESS hoặc RUNNER_REVIEW_HARNESS thành claude hoặc gemini' });
-      continue;
-    }
-    const r = deps.run(`${h} --version`);
-    checks.push(r.ok
-      ? { name: `Harness ${h}`, level: 'ok', detail: (r.out.split('\n')[0] || '').trim(), fix: '' }
-      : { name: `Harness ${h}`, level: 'fail', detail: `\`${h} --version\` lỗi`, fix: `Cài ${h} CLI và đăng nhập` });
-  }
+  for (const h of [...new Set([cfg.harness, cfg.reviewHarness])]) checks.push(harnessCheck(`Harness ${h}`, h, deps));
 
   const editor = String(cfg.editor || 'code').trim().split(/\s+/)[0];
   checks.push(deps.run(`${editor} --version`).ok
@@ -118,6 +120,11 @@ async function runChecks(env, deps) {
   checks.push({ name: 'Profile', level: 'ok', detail: env.WORK_MONITOR_PROFILE || 'không có (chỉ monitor/.env)', fix: '' });
   checks.push(await jiraCheck(env, d));
   checks.push(...runnerChecks(env, d));
+  // The sync run (agent adapter) uses its own harness, which may differ from the runner's.
+  if (env.JIRA_ADAPTER === 'agent') {
+    const h = env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude';
+    checks.push(harnessCheck(`Harness đồng bộ ${h}`, h, d));
+  }
   checks.push(...hookChecks(env, d));
   return checks;
 }

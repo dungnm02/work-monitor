@@ -1,6 +1,7 @@
 // Jira adapters. Both return { sprint: {name, start, end}, issues: [raw issue] } — see board.classify for the raw shape.
 'use strict';
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 function mockAdapter(file = path.join(__dirname, '..', 'mock', 'sprint.json')) {
@@ -93,7 +94,17 @@ function toRaw(it, root, startField = 'customfield_10015') {
   };
 }
 
-function adapterFromEnv(env = process.env) {
+function adapterFromEnv(env = process.env, opts = {}) {
+  if (env.JIRA_ADAPTER === 'agent') {
+    // Lazy require: agent-jira -> runner; keeps this file free of that chain.
+    return require('./agent-jira').agentAdapter({
+      file: env.JIRA_SPRINT_FILE || path.join(os.homedir(), '.work-monitor', 'sprint.json'),
+      harness: env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude',
+      skill: env.JIRA_SYNC_SKILL || null,
+      tools: (env.JIRA_SYNC_TOOLS || '').split(/\s+/).filter(Boolean),
+      onDone: opts.onDone,
+    });
+  }
   if ((env.JIRA_ADAPTER || 'mock') === 'rest') {
     return restAdapter({ base: env.JIRA_BASE_URL, email: env.JIRA_EMAIL, token: env.JIRA_TOKEN, boardId: env.JIRA_BOARD_ID, startField: env.JIRA_START_FIELD || undefined });
   }

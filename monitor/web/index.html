@@ -188,8 +188,15 @@ function render(state) {
   wip.className = 'wip' + (w.over ? ' over' : w.slots >= w.limit ? ' full' : '');
   renderCapacity(state.capacity);
   const banner = $('banner');
-  banner.hidden = !state.jira.error;
-  banner.textContent = state.jira.error ? `Không tải được Jira (${state.jira.adapter}): ${state.jira.error}` : '';
+  const jiraErr = [state.jira.error, state.jira.syncError].filter(Boolean).join(' · ');
+  banner.hidden = !jiraErr;
+  banner.textContent = jiraErr ? `Không tải được Jira (${state.jira.adapter}): ${jiraErr}` : '';
+  // Agent adapter: the button runs a headless sync; pending = worklogs waiting in the outbox.
+  const refreshBtn = $('refreshBtn');
+  const pendingN = state.jira.pending || 0;
+  refreshBtn.disabled = !!state.jira.syncing;
+  refreshBtn.textContent = (state.jira.syncing ? '⏳ Đang đồng bộ…' : '↻ Tải lại sprint') + (pendingN ? ` (${pendingN})` : '');
+  refreshBtn.title = pendingN ? `${pendingN} log giờ chờ gửi` : '';
   const ri = $('runnerInfo');
   ri.hidden = !state.runner.enabled;
   if (state.runner.enabled) ri.textContent = `▶ Runner: ${state.runner.harness} · review: ${state.runner.reviewHarness}`;
@@ -442,7 +449,7 @@ $('workForm').addEventListener('submit', async (e) => {
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.ok) {
       dismissed.delete(`${key}|${date}`);
-      toast(out.warning || `Đã log ${hours}h cho ${key}`);
+      toast(out.queued ? ['Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới', out.warning].filter(Boolean).join(' · ') : (out.warning || `Đã log ${hours}h cho ${key}`));
       $('workDlg').close();
     } else toast(out.reason || 'Không log được giờ');
   } catch { toast('Không log được giờ'); }

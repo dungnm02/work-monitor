@@ -13,6 +13,8 @@ npm run doctor       # kiểm tra máy đã đủ Node, Jira, runner, harness, h
 
 Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
+**Công ty (`JIRA_ADAPTER=agent`):** board không gọi Jira. Bấm **↻ Tải lại sprint** để agent headless chạy skill Jira và ghi file sprint; log giờ xếp hàng và agent gửi ở lần đồng bộ tới. Chi tiết: [docs/06-setup.md](../docs/06-setup.md).
+
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
 Không cần `npm install` — chỉ dùng Node có sẵn (đã thử với Node 22).

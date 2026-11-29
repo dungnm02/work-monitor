@@ -20,8 +20,8 @@ const CLASSIFY = {
   parentReviewRegex: new RegExp(process.env.JIRA_PARENT_REVIEW_REGEX || '^review', 'i'),
   excludeRegex: new RegExp(process.env.JIRA_EXCLUDE_REGEX || 'fix', 'i'),
 };
-const adapter = adapterFromEnv();
-const POLL_MS = Number(process.env.JIRA_POLL_SECONDS || (adapter.name === 'mock' ? 10 : 300)) * 1000;
+const adapter = adapterFromEnv(process.env, { onDone: () => pollJira() });
+const POLL_MS = Number(process.env.JIRA_POLL_SECONDS || (adapter.name === 'mock' || adapter.name === 'agent' ? 10 : 300)) * 1000;
 const INDEX = path.join(__dirname, 'web', 'index.html');
 // Per-start secret: a page from another site cannot read it, so it cannot POST to this server.
 const TOKEN = crypto.randomBytes(16).toString('hex');
@@ -86,7 +86,7 @@ function state() {
   }
   return {
     ...board,
-    jira: { adapter: adapter.name, error: jiraError },
+    jira: { adapter: adapter.name, error: jiraError, ...(adapter.syncState ? adapter.syncState() : {}) },
     runner: runner
       ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label })), running: runner.running() }
       : { enabled: false },
@@ -137,6 +137,7 @@ async function logWork(body) {
   const ev = { source: 'board', event: 'worklog', task: b.key, date: b.date, minutes, ...(remainingMinutes != null && { remainingMinutes }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
   try { appendEvent(ev, EVENTS); } catch { warning = WORKLOG_EVENT_WARNING; }
   await pollJira();
+  if (adapter.name === 'agent') return [200, { ok: true, queued: true, ...(warning && { warning }) }];
   return [200, warning ? { ok: true, warning } : { ok: true }];
 }
 
@@ -252,6 +253,11 @@ const server = http.createServer(async (req, res) => {
         return send(res, code, out);
       }
       if (url.pathname === '/api/refresh') {
+        if (adapter.sync) {
+          const started = adapter.sync();
+          broadcast(true);
+          return send(res, 200, { ok: true, syncing: true, started });
+        }
         await pollJira();
         return send(res, 200, { ok: true });
       }

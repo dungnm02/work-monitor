@@ -23,7 +23,7 @@ Tài liệu này dành cho việc dựng work-monitor trên một máy mới, v�
 | Đặt trong profile (`monitor/profiles/*.env`, commit được) | Đặt trong `monitor/.env` (git-ignored) |
 |---|---|
 | `WORK_MONITOR_PROFILE` — tên profile, chỉ để hiển thị | Secret: `JIRA_EMAIL`, `JIRA_TOKEN` |
-| `JIRA_ADAPTER` — `rest` hoặc `mock` | Đường dẫn máy: `RUNNER_REPO`, `RUNNER_WORKTREE_ROOT`, `RUNNER_SKILLS_DIR`, `WORK_MONITOR_EVENTS` |
+| `JIRA_ADAPTER` — `rest`, `mock` hoặc `agent` (công ty: agent đọc Jira qua skill) |
 | `RUNNER_HARNESS` — `claude` hoặc `gemini` | Thông tin site / board: `JIRA_BASE_URL`, `JIRA_BOARD_ID` |
 | | Tùy chỉnh chung: `WIP_LIMIT`, `RUNNER_EDITOR`, regex review... |
 
@@ -38,8 +38,20 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 | `npm run start:company` | `monitor/.env` + `monitor/profiles/company.env` |
 | `npm run doctor` / `:home` / `:company` | Giống lệnh chạy tương ứng, rồi kiểm tra |
 
+## Jira ở công ty: agent đọc qua skill
+
+> **Chưa kiểm chứng** với skill Jira thật của công ty. Mô tả dưới đây là thiết kế; kiểm tra lại ở lần chạy đầu tiên.
+
+- Board **không gọi Jira**. Jira công ty chỉ truy cập được qua skill chạy trên trình duyệt, nên agent đọc thay board.
+- Bấm **↻ Tải lại sprint** → board chạy agent headless (harness `JIRA_SYNC_HARNESS`, mặc định là `RUNNER_HARNESS`) với skill Jira. Agent ghi sprint vào `~/.work-monitor/sprint.json` theo đúng format `SPRINT_SHAPE` trong [monitor/lib/agent-jira.js](../monitor/lib/agent-jira.js).
+- Board đọc lại file đó mỗi 10 giây. Chưa có file → banner báo "Chưa đồng bộ".
+- Log giờ (nút ⏱ Giờ): board ghi vào hàng chờ `worklog-outbox.jsonl` (cùng thư mục với file sprint) và báo "Đã xếp hàng". Lần đồng bộ tới, agent gửi lên Jira và ghi kết quả vào `worklog-done.jsonl` (`ok` hoặc lý do lỗi). Nút "Tải lại sprint" hiện số log đang chờ, ví dụ `(2)`.
+- Log của lần đồng bộ: `sync.log` (cùng thư mục). Banner đỏ hiện khi agent lỗi (exit khác 0) hoặc chạy quá 10 phút.
+- **Không tự đồng bộ định kỳ** — mỗi lần chạy tốn token. Chỉ chạy khi bạn bấm nút.
+- Agent chạy headless, không ai trả lời câu hỏi. Nếu nó bị chặn quyền (ví dụ không được chạy lệnh shell hay gọi tool), thêm quyền vào `JIRA_SYNC_TOOLS` trong `monitor/.env`, cách nhau bằng dấu cách. Skill công ty cần quyền nào thì **chưa biết**; xem `sync.log` để tìm.
+
 ## Chưa có
 
-- **Jira công ty qua skill (browser):** profile công ty đang dùng `JIRA_ADAPTER=mock`, board chạy dữ liệu giả cho tới khi có cầu nối file.
+- **Jira công ty qua agent:** chưa thử với skill thật — xem mục "Jira ở công ty" ở trên.
 - **Harness Codex:** `RUNNER_HARNESS` chưa nhận `codex`.
 - **Hook cho Gemini / Codex:** board chỉ thấy lần chạy từ runner, không thấy phiên gõ tay. Hook Gemini chưa được xác minh.
