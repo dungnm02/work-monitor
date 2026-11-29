@@ -67,10 +67,12 @@ function listAgents(skillsDir, actions, file, config) {
   return names.map((name) => {
     const text = fs.readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8');
     const desc = /^description:\s*(.*)$/m.exec(text);
+    let description = desc ? desc[1].trim() : '';
+    if (description.startsWith('"')) try { description = JSON.parse(description); } catch { /* keep the raw value */ }
     const acts = Object.keys(actions).filter((id) => actions[id].skill === name);
     const review = acts.some((id) => actions[id].review);
     const defaultHarness = review ? config.reviewHarness : config.harness;
-    return { name, description: desc ? desc[1].trim() : '', actions: acts, review, ...settingsOf(agents, name, defaultHarness), defaultHarness };
+    return { name, description, actions: acts, review, ...settingsOf(agents, name, defaultHarness), defaultHarness };
   });
 }
 

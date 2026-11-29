@@ -50,3 +50,11 @@ test('agents dialog: header button, dialog and POST route are in the page (⚙ A
   assert.match(html, /<dialog id="agentsDlg"/);
   assert.match(html, /post\('\/api\/agents'/, 'the dialog posts to the route');
 });
+
+test('skill editor: dialog, edit button and routes are in the page (✎ Sửa skill)', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  assert.match(html, /<dialog id="skillDlg"/);
+  assert.match(html, /data-edit="\$\{esc\(a\.name\)\}"/, 'every agent row has the edit button');
+  assert.match(html, /fetch\(`\/api\/skill\?name=/, 'the dialog reads the route');
+  assert.match(html, /post\('\/api\/skill'/, 'the dialog posts to the route');
+});

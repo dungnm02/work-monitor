@@ -5,7 +5,7 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 
 const SERVER = path.join(__dirname, '..', 'server.js');
 
@@ -251,4 +251,54 @@ test('vendor: only the listed diff2html files are served (WM-25)', async (t) => 
   for (const p of ['/vendor/diff2html.LICENSE.md', '/vendor/../server.js', '/vendor/%2e%2e/server.js', '/vendor/__proto__']) {
     assert.equal((await fetch(base + p)).status, 404, p);
   }
+});
+
+test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the real skills dir)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-skill-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]); // the runner's board reads worktrees from RUNNER_REPO
+  const skills = path.join(tmp, 'skills', 'plan-writer');
+  fs.mkdirSync(skills, { recursive: true });
+  const file = path.join(skills, 'SKILL.md');
+  fs.copyFileSync(path.join(__dirname, '..', '..', '.agents', 'skills', 'plan-writer', 'SKILL.md'), file);
+  const events = path.join(tmp, 'events.jsonl');
+  const env = { ...process.env, WORK_MONITOR_PORT: String(40000 + Math.floor(Math.random() * 20000)), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
+  const port = env.WORK_MONITOR_PORT;
+  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const base = `http://127.0.0.1:${port}`;
+  let state;
+  for (let i = 0; i < 50 && !state; i++) {
+    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  assert.ok(state, 'server started');
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/')).text())[1];
+  const post = (body) => fetch(`${base}/api/skill`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, 'X-WM-Token': token }, body: JSON.stringify(body) });
+
+  const got = await (await fetch(`${base}/api/skill?name=plan-writer`)).json();
+  assert.equal(got.ok, true);
+  assert.equal(got.name, 'plan-writer');
+  assert.ok(got.sections.some((s) => s.locked), 'Report status is locked');
+  assert.equal(fs.existsSync(path.join(tmp, 'skills', 'code-reviewer')), false);
+  assert.equal((await fetch(`${base}/api/skill?name=..%2Fplan-writer`)).status, 404, 'traversal name');
+  assert.equal((await fetch(`${base}/api/skill?name=nope`)).status, 404, 'unknown name');
+
+  const before = fs.readFileSync(file, 'utf8');
+  const edit = { name: 'plan-writer', version: got.version, description: 'Edited: from the test', preamble: got.preamble, sections: got.sections.map((s) => ({ heading: s.heading, body: s.body })) };
+  const ok = await post(edit);
+  assert.equal(ok.status, 200);
+  const saved = await ok.json();
+  assert.equal(saved.ok, true);
+  assert.notEqual(saved.version, got.version);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /^description: "Edited: from the test"\r?$/m);
+  const noDesc = (s) => s.replace(/^description:.*$/m, '');
+  assert.equal(noDesc(text), noDesc(before), 'only the description changed');
+  assert.equal(text.includes('\r\n'), before.includes('\r\n'), 'EOL kept');
+
+  const stale = await post(edit);
+  assert.equal(stale.status, 409);
+  assert.equal((await post({ ...edit, name: 'nope' })).status, 404);
+  assert.equal((await fetch(`${base}/api/skill?name=plan-writer`)).status, 200);
 });
