@@ -54,10 +54,19 @@ Chưa làm: `pr-manager` (commit / push / mở PR) — khó hoàn tác, giữ l�
 - **Nội dung SKILL.md được đưa thẳng vào prompt** → không cần cài skill vào repo FE hay global; harness nào cũng chạy được.
 - Prompt đi qua **stdin**; tham số dòng lệnh chỉ là hằng số → không có chèn lệnh.
   - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` / `fix` — cờ này đã **deprecated**, chưa thử).
-  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--allowedTools "Bash(npm run verify)"` cho `implement` / `fix`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
+  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--session-id <uuid>` / `--resume <uuid>` — id đã kiểm tra dạng UUID, xem "Phiên" bên dưới; + `--allowedTools "Bash(npm run verify)"` cho `implement` / `fix`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
 - `self-review`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` → agent không cần quyền shell.
 - Mỗi task **chỉ một lượt chạy cùng lúc**; luật WIP kiểm tra trước khi chạy.
 - Log: `.agent-work/<KEY>/runs/<thời-điểm>-<hành-động>.log` trong worktree, xem được trên board. Có nút **Huỷ**.
+
+### Phiên (session) — chỉ Claude
+- Mỗi cặp (task, hành động) **không phải review** giữ một phiên headless; id lưu ở `.agent-work/<KEY>/sessions.json` (lưu **trước** khi chạy → lượt bị huỷ / hết quota vẫn tiếp tục được).
+- Chạy lại mặc định **tiếp tục phiên trước** (`--resume <id>`); lần đầu dùng `--session-id <uuid mới>`. Đầu log có dòng `# session: <id> (new|resumed)`.
+- Board: hành động đã có phiên hiện **↻** (trên nút ▶ và trong menu ⋯); menu có thêm **"<hành động> · phiên mới"** để bắt đầu lại từ đầu.
+- Hành động review (`self-review`, `design-check`, `plan-critique`) **luôn phiên mới** — để soát không thiên vị.
+- Phiên cũ không còn (Claude in `No conversation found with session ID: <id>`) → runner tự chạy lại **một lần** với phiên mới, log ghi dòng `[runner] resume failed …`. Câu báo lỗi này ứng với claude 2.1.332; nếu đổi chữ thì lượt chạy chỉ báo lỗi bình thường — chọn "· phiên mới".
+- Mỗi lần tiếp tục, toàn bộ SKILL.md lại được gửi qua stdin → phiên dùng lâu sẽ dài dần (tốn token, có thể bị nén ngữ cảnh). Muốn gọn → "· phiên mới".
+- Gemini: chưa làm — luôn phiên mới (cờ resume của Gemini **chưa kiểm chứng**).
 
 ## 4. Sự kiện
 

@@ -45,6 +45,7 @@ RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty
 - Lần đầu chạy một task: board tạo **worktree** `<repo>-worktrees/<KEY>` trên nhánh `feature/<KEY>-<slug>` — repo chính không bị đổi nhánh. Repo chính đang ở nhánh của task → chạy luôn ở đó.
 - Đang chạy: thẻ ở 🤖, có **⏹ Huỷ** và **📜 Log** (log nằm ở `.agent-work/<KEY>/runs/` trong worktree; restart board vẫn mở được log của lần chạy mới nhất).
 - Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log"; hết quota harness → 🙋 "Hết quota harness — reset <giờ>" (không đỏ; text Gemini chưa kiểm chứng).
+- **Phiên (chỉ Claude)**: chạy lại một hành động mặc định **tiếp tục phiên trước** — nút / mục menu có **↻**. Muốn bắt đầu lại: chọn **"<hành động> · phiên mới"** trong menu ⋯. Hành động review luôn phiên mới; Gemini luôn phiên mới. Phiên cũ mất → tự chạy lại với phiên mới (log ghi `[runner] resume failed`). Id lưu ở `.agent-work/<KEY>/sessions.json`. Chi tiết: [docs/05](../docs/05-agent-runner.md#phiên-session--chỉ-claude).
 - Không commit, không push, không mở PR — vẫn làm tay.
 - Worktree mới **chưa có `node_modules`**: trước khi bấm "Code" (`implement`) lần đầu, chạy `npm install` trong worktree.
 

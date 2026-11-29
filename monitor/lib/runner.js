@@ -1,11 +1,13 @@
 // Agent Runner: run one whitelisted skill headless for one task, in that task's git worktree.
 'use strict';
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFileSync, execFile } = require('child_process');
 const { taskKeyFromBranch } = require('./board');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ACTIONS = {
   analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true },
@@ -54,10 +56,12 @@ function slugify(title) {
 const QUERY = 'Follow the instructions given on stdin exactly.';
 const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments'];
 
-// Command line per harness. Arguments are constants only — the prompt always goes through stdin.
-function harnessCommand(harness, action, platform = process.platform) {
+// Command line per harness. Arguments are constants or a UUID-checked session id — the prompt always goes through stdin.
+function harnessCommand(harness, action, platform = process.platform, session = null) {
   if (harness === 'claude') {
     const args = ['-p', QUERY, '--permission-mode', 'acceptEdits'];
+    // Before --allowedTools: that flag is variadic.
+    if (session) args.push(session.resume ? '--resume' : '--session-id', session.id);
     const allowed = [];
     if (action.verify) allowed.push('Bash(npm run verify)');
     // Read-only Atlassian MCP tools so the analyzer can open the Jira issue and its Confluence pages headless.
@@ -66,7 +70,7 @@ function harnessCommand(harness, action, platform = process.platform) {
     return { cmd: 'claude', args };
   }
   if (harness === 'gemini') {
-    const args = ['--approval-mode', 'auto_edit'];
+    const args = ['--approval-mode', 'auto_edit']; // session ignored: Gemini resume flags not implemented (unverified)
     if (action.verify) args.push('--allowed-tools', 'run_shell_command(npm run verify)'); // deprecated flag, unverified
     args.push('-p', QUERY);
     // Headless Gemini refuses untrusted folders (exit 55); the worktree is the user's own repo, created by the board.
@@ -154,11 +158,36 @@ function usageLimit(text, harness) {
   return harness === 'gemini' && /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(s) ? { resets: null } : null;
 }
 
+// <work>/sessions.json: { [actionId]: { harness, id, at } } — one headless session per (task, action).
+function readSessions(work) {
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(work, 'sessions.json'), 'utf8'));
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+  } catch {
+    return {};
+  }
+}
+function savedSession(sessions, actionId, harness) {
+  const e = sessions[actionId];
+  return e && e.harness === harness && UUID_RE.test(e.id) ? e.id : null;
+}
+// shortcut: read-modify-write without a lock; runs.has(key) allows one run per task, so no concurrent writers.
+function saveSession(work, actionId, harness, id) {
+  const file = path.join(work, 'sessions.json');
+  const sessions = readSessions(work);
+  sessions[actionId] = { harness, id, at: new Date().toISOString() };
+  // tmp + rename: the board reads this file on every refresh and must never see half a write.
+  fs.writeFileSync(file + '.tmp', JSON.stringify(sessions, null, 2));
+  fs.renameSync(file + '.tmp', file);
+}
+// claude 2.1.332 prints "No conversation found with session ID: <id>" and exits 1. id is UUID-checked -> regex-safe.
+const notFound = (id) => new RegExp('^No conversation found with session ID: ' + id, 'm');
+
 function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand }) {
   const runs = new Map(); // key -> { child, action, harness, startedAt, log, canceled }
   const lastLog = new Map(); // key -> log path of the latest run
 
-  function start({ key, title, action: actionId, note }) {
+  function start({ key, title, action: actionId, note, session }) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
     const action = ACTIONS[actionId];
     if (!action) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
@@ -176,30 +205,56 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const skillDir = path.join(config.skillsDir, action.skill);
     const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase });
     const harness = action.review ? config.reviewHarness : config.harness;
-    const command = commandFor(harness, action);
+    // Claude non-review actions keep one session per (task, action); review actions always start fresh (unbiased).
+    // Resume re-sends the full skill prompt on stdin, so each re-run grows the conversation by one SKILL.md.
+    const sessionful = harness === 'claude' && !action.review;
+    const saved = sessionful ? savedSession(readSessions(work), actionId, harness) : null;
+    const sess = !sessionful ? null : saved && session !== 'new' ? { id: saved, resume: true } : { id: crypto.randomUUID(), resume: false };
+    if (sess) saveSession(work, actionId, harness, sess.id); // before spawn: a canceled / limit-hit run stays resumable
 
     const startedAt = Date.now();
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
     const out = fs.createWriteStream(log);
-    out.write(`$ ${command.cmd} ${command.args.join(' ')}\n# cwd: ${dir}\n\n`);
+    const sessLine = (s) => (s ? `# session: ${s.id} (${s.resume ? 'resumed' : 'new'})\n` : '');
     lastLog.set(key, log);
 
     const base = { source: 'runner', task: key, repo: path.basename(config.repo), cwd: dir, action: actionId, harness };
     appendEvent({ ...base, event: 'run-start' });
 
-    const child = spawn(command.cmd, command.args, { cwd: dir, env: { ...process.env, ...command.env }, windowsVerbatimArguments: !!command.verbatim, windowsHide: true });
-    const run = { child, action: actionId, harness, startedAt, log, canceled: false };
+    const run = { child: null, action: actionId, harness, startedAt, log, canceled: false };
     runs.set(key, run);
-    child.stdout.pipe(out, { end: false });
-    child.stderr.pipe(out, { end: false });
     // In-memory tail: the log stream is still flushing when 'close' fires, so reading the file would race.
     // shortcut: only the last 4000 chars are scanned; a limit line followed by >4KB of output is missed — raise if seen.
     let tail = '';
-    const keep = (chunk) => { tail = (tail + chunk).slice(-4000); };
-    child.stdout.on('data', keep);
-    child.stderr.on('data', keep);
-    child.stdin.on('error', () => {}); // harness may exit before reading stdin
-    child.stdin.end(prompt);
+    // One guard for both launches: a sync throw (commandFor / spawn) must clear `runs` and log run-end,
+    // and on the fallback path it would otherwise escape a 'close' handler and crash the board.
+    const launch = (s, note = '') => {
+      try { spawnOnce(s, note); } catch (e) { finish(-1, e.message); }
+    };
+    const spawnOnce = (s, note) => {
+      const cmd = commandFor(harness, action, process.platform, s);
+      out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
+      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: { ...process.env, ...cmd.env }, windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
+      run.child = child;
+      tail = '';
+      child.stdout.pipe(out, { end: false });
+      child.stderr.pipe(out, { end: false });
+      const keep = (chunk) => { tail = (tail + chunk).slice(-4000); };
+      child.stdout.on('data', keep);
+      child.stderr.on('data', keep);
+      child.stdin.on('error', () => {}); // harness may exit before reading stdin
+      child.stdin.end(prompt);
+      child.on('error', (e) => finish(-1, e.message));
+      child.on('close', (code) => {
+        // Synchronous up to the re-spawn: cancel() cannot slip in between (an await here would break that).
+        if (s && s.resume && code !== 0 && !run.canceled && notFound(s.id).test(tail)) {
+          const next = { id: crypto.randomUUID(), resume: false };
+          try { saveSession(work, actionId, harness, next.id); } catch (e) { return finish(code, `resume failed, could not save new session: ${e.message}`); } // a throw here would crash the board
+          return launch(next, `\n[runner] resume failed: session ${s.id} not found → new session ${next.id}\n`); // at most one retry: a new session cannot hit "not found"
+        }
+        finish(code);
+      });
+    };
 
     let finished = false;
     const finish = (exitCode, error) => {
@@ -213,10 +268,9 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, error: error || undefined, limit, ...st });
       onChange();
     };
-    child.on('error', (e) => finish(-1, e.message));
-    child.on('close', (code) => finish(code));
+    launch(sess);
     onChange();
-    return { dir, harness, log };
+    return { dir, harness, log, session: sess && { id: sess.id, resumed: sess.resume } };
   }
 
   function cancel(key) {
@@ -252,8 +306,15 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     }
   }
 
+  // Action ids with a saved session for this task — survives a board restart. Read only: never creates dirs.
+  function resumable(key, dir) {
+    if (!dir || !KEY_RE.test(key || '') || config.harness !== 'claude') return [];
+    const sessions = readSessions(path.join(dir, '.agent-work', key));
+    return Object.keys(ACTIONS).filter((id) => !ACTIONS[id].review && savedSession(sessions, id, config.harness));
+  }
+
   const running = () => [...runs].map(([key, r]) => ({ key, action: r.action, harness: r.harness, startedAt: new Date(r.startedAt).toISOString() }));
-  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir) };
+  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), resumable };
 }
 
 function runnerConfigFromEnv(env = process.env) {
@@ -273,4 +334,4 @@ function runnerConfigFromEnv(env = process.env) {
   };
 }
 
-module.exports = { ACTIONS, KEY_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, usageLimit, createRunner, runnerConfigFromEnv };
+module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, usageLimit, createRunner, runnerConfigFromEnv };

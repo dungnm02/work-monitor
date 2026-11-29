@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS } = require('../lib/runner');
+const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE } = require('../lib/runner');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -37,18 +37,56 @@ const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
 });`;
 const fakeCommand = () => ({ cmd: process.execPath, args: ['-e', FAKE] });
 
-function setup() {
+function setup({ harness = 'gemini', commandFor = fakeCommand } = {}) {
   const { root, repo } = tempRepo();
   const events = [];
   let resolveEnd;
   const ended = new Promise((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net' },
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net' },
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
-    commandFor: fakeCommand,
+    commandFor,
   });
   return { root, repo, events, ended, runner };
 }
+
+// Session fake: argv = [behavior, 'new' | 'resume' | 'none', id]. Gets the id from its args, never from sessions.json.
+const SESS_FAKE = `
+const [, behavior, mode, id] = process.argv;
+process.stdin.resume();
+process.stdin.on('end', () => {
+  const nf = (i) => 'No conversation found with session ID: ' + i;
+  if (behavior === 'notfound' && mode === 'resume') { console.log(nf(id)); process.exit(1); }
+  if (behavior === 'notfound-sleep') { if (mode === 'resume') { console.log(nf(id)); process.exit(1); } setTimeout(() => {}, 30000); return; }
+  if (behavior === 'other') { console.log('boom'); process.exit(1); }
+  if (behavior === 'midline') { console.log('x ' + nf(id)); process.exit(1); }
+  if (behavior === 'otherid') { console.log(nf('11111111-1111-1111-1111-111111111111')); process.exit(1); }
+  console.log('ok ' + mode);
+});`;
+function sessionSetup(behavior = 'ok', harness = 'claude') {
+  const calls = [];
+  const commandFor = (h, action, platform, s) => {
+    calls.push(s);
+    return { cmd: process.execPath, args: ['-e', SESS_FAKE, behavior, s ? (s.resume ? 'resume' : 'new') : 'none', s ? s.id : '-'] };
+  };
+  const ctx = setup({ harness, commandFor });
+  // dir = repo when the main repo is on the task branch, so sessions.json can be written before the first run.
+  git(ctx.repo, 'switch', '-q', '-c', 'feature/ABC-301-x');
+  const work = path.join(ctx.repo, '.agent-work', 'ABC-301');
+  const file = path.join(work, 'sessions.json');
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const write = (obj) => { fs.mkdirSync(work, { recursive: true }); fs.writeFileSync(file, typeof obj === 'string' ? obj : JSON.stringify(obj)); };
+  const run = async (action, session) => {
+    const n = ctx.events.filter((e) => e.event === 'run-end').length;
+    const info = ctx.runner.start({ key: 'ABC-301', title: 'x', action, session });
+    while (ctx.events.filter((e) => e.event === 'run-end').length === n) await new Promise((r) => setTimeout(r, 30));
+    let log = '';
+    for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await new Promise((r) => setTimeout(r, 20)); } // log stream flushes after run-end
+    return { info, end: ctx.events.filter((e) => e.event === 'run-end').at(-1), log };
+  };
+  return { ...ctx, calls, file, read, write, run };
+}
+const ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
 test('slugify strips Vietnamese diacritics', () => {
   assert.equal(slugify('Màn hình đăng nhập bằng SSO'), 'man-hinh-dang-nhap-bang-sso');
@@ -265,4 +303,154 @@ test('config: Claude Code by default, review reuses the main harness unless set'
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' }).reviewHarness, 'claude');
   assert.equal(home.jiraBase, null);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', JIRA_BASE_URL: 'https://x.atlassian.net' }).jiraBase, 'https://x.atlassian.net');
+});
+
+test('claude session flags go right after acceptEdits, before the variadic --allowedTools; gemini ignores the session', () => {
+  const base = ['-p', 'Follow the instructions given on stdin exactly.', '--permission-mode', 'acceptEdits'];
+  const tools = harnessCommand('claude', ACTIONS.analyze).args.slice(4);
+  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
+  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
+  assert.deepEqual(harnessCommand('claude', ACTIONS.options, 'linux', null).args, base);
+  for (const p of ['win32', 'linux']) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
+});
+
+test('session: new on first run, resumed on re-run (same id), "new" forces a fresh one', async () => {
+  const s = sessionSetup();
+  const r1 = await s.run('analyze');
+  assert.equal(s.calls[0].resume, false);
+  assert.match(s.calls[0].id, UUID_RE);
+  assert.equal(s.read().analyze.id, s.calls[0].id);
+  assert.equal(s.read().analyze.harness, 'claude');
+  assert.deepEqual(r1.info.session, { id: s.calls[0].id, resumed: false });
+  assert.match(r1.log, new RegExp(`# session: ${s.calls[0].id} \\(new\\)`));
+  const at1 = s.read().analyze.at;
+
+  await new Promise((r) => setTimeout(r, 5));
+  const r2 = await s.run('analyze', 'continue');
+  assert.deepEqual(s.calls[1], { id: s.calls[0].id, resume: true });
+  assert.equal(s.read().analyze.id, s.calls[0].id, 'resume keeps the id');
+  assert.notEqual(s.read().analyze.at, at1, 'resume refreshes at');
+  assert.match(r2.log, /\(resumed\)/);
+  assert.match(r2.log, /ok resume/);
+
+  await s.run('analyze', 'new');
+  assert.equal(s.calls[2].resume, false);
+  assert.notEqual(s.calls[2].id, s.calls[0].id);
+  assert.equal(s.read().analyze.id, s.calls[2].id);
+  assert.equal(fs.existsSync(s.file + '.tmp'), false, 'tmp file renamed away');
+});
+
+test('session: corrupt file, bad id or another harness entry -> new session', async () => {
+  const s = sessionSetup();
+  for (const content of ['{not json', '[1]', { analyze: { harness: 'claude', id: 'x; rm -rf' } }, { analyze: { harness: 'gemini', id: ID } }]) {
+    s.write(content);
+    await s.run('analyze');
+    const last = s.calls.at(-1);
+    assert.equal(last.resume, false, JSON.stringify(content));
+    assert.notEqual(last.id, ID);
+    assert.equal(s.read().analyze.id, last.id);
+  }
+});
+
+test('session: review actions and gemini runs never save or resume', async () => {
+  const s = sessionSetup();
+  const saved = JSON.stringify({ 'self-review': { harness: 'claude', id: ID }, 'design-check': { harness: 'claude', id: ID } });
+  s.write(saved);
+  for (const action of ['self-review', 'design-check']) {
+    const r = await s.run(action);
+    assert.equal(s.calls.at(-1), null, action);
+    assert.equal(r.info.session, null);
+    assert.doesNotMatch(r.log, /# session:/);
+  }
+  assert.equal(fs.readFileSync(s.file, 'utf8'), saved, 'file unchanged');
+
+  const g = sessionSetup('ok', 'gemini');
+  const r = await g.run('analyze');
+  assert.equal(g.calls[0], null);
+  assert.equal(r.info.session, null);
+  assert.equal(fs.existsSync(g.file), false, 'no sessions.json for gemini');
+});
+
+test('session: resume "not found" re-spawns once with a new session, one run-start / run-end', async () => {
+  const s = sessionSetup('notfound');
+  s.write({ analyze: { harness: 'claude', id: ID } });
+  const r = await s.run('analyze');
+  assert.equal(s.calls.length, 2);
+  assert.deepEqual(s.calls[0], { id: ID, resume: true });
+  assert.equal(s.calls[1].resume, false);
+  assert.equal(s.read().analyze.id, s.calls[1].id);
+  assert.equal(r.end.exitCode, 0);
+  assert.deepEqual(s.events.map((e) => e.event), ['run-start', 'run-end']);
+  assert.match(r.log, new RegExp(`\\[runner\\] resume failed: session ${ID} not found → new session ${s.calls[1].id}`));
+  assert.match(r.log, /ok new/);
+});
+
+test('session: other resume failures do not re-spawn', async () => {
+  for (const behavior of ['other', 'midline', 'otherid']) {
+    const s = sessionSetup(behavior);
+    s.write({ analyze: { harness: 'claude', id: ID } });
+    const r = await s.run('analyze');
+    assert.equal(s.calls.length, 1, behavior);
+    assert.equal(r.end.exitCode, 1, behavior);
+    assert.equal(s.read().analyze.id, ID, behavior);
+  }
+});
+
+test('session: cancel during the fallback child ends the run once, canceled', async (t) => {
+  const s = sessionSetup('notfound-sleep');
+  s.write({ analyze: { harness: 'claude', id: ID } });
+  t.after(() => { if (s.runner.isRunning('ABC-301')) s.runner.cancel('ABC-301'); }); // never leave the 30 s child behind
+  const done = s.run('analyze');
+  while (s.calls.length < 2) await new Promise((r) => setTimeout(r, 20));
+  s.runner.cancel('ABC-301');
+  const { end } = await done; // waits for run-end, not a fixed sleep
+  assert.equal(end.canceled, true);
+  assert.equal(s.events.filter((e) => e.event === 'run-end').length, 1);
+  assert.equal(s.calls.length, 2);
+});
+
+test('launch guard: a sync throw from spawn (first run) or commandFor (fallback) clears the run and logs run-end', async () => {
+  // spawn: a NUL byte in argv makes child_process throw synchronously.
+  const a = setup({ harness: 'claude', commandFor: () => ({ cmd: process.execPath, args: ['-e', 'x\0y'] }) });
+  a.runner.start({ key: 'ABC-302', title: 'x', action: 'analyze' });
+  const endA = await a.ended;
+  assert.equal(endA.exitCode, -1);
+  assert.ok(endA.error);
+  assert.equal(a.runner.isRunning('ABC-302'), false);
+  assert.deepEqual(a.events.map((e) => e.event), ['run-start', 'run-end']);
+
+  // commandFor: throws on the fallback call, inside the 'close' handler — must not crash the process.
+  const b = setup({ harness: 'claude', commandFor: (h, action, platform, sess) => {
+    if (!sess.resume) throw new Error('boom on fallback');
+    return { cmd: process.execPath, args: ['-e', SESS_FAKE, 'notfound', 'resume', sess.id] };
+  } });
+  git(b.repo, 'switch', '-q', '-c', 'feature/ABC-301-x');
+  fs.mkdirSync(path.join(b.repo, '.agent-work', 'ABC-301'), { recursive: true });
+  fs.writeFileSync(path.join(b.repo, '.agent-work', 'ABC-301', 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id: ID } }));
+  b.runner.start({ key: 'ABC-301', title: 'x', action: 'analyze' });
+  const endB = await b.ended;
+  assert.equal(endB.exitCode, -1);
+  assert.match(endB.error, /boom on fallback/);
+  assert.equal(b.runner.isRunning('ABC-301'), false);
+  assert.deepEqual(b.events.map((e) => e.event), ['run-start', 'run-end']);
+});
+
+test('resumable: only valid non-review entries for the configured harness, read only', () => {
+  const { root, runner } = setup({ harness: 'claude' });
+  const work = path.join(root, '.agent-work', 'ABC-401');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({
+    analyze: { harness: 'claude', id: ID },
+    'self-review': { harness: 'claude', id: ID },
+    options: { harness: 'gemini', id: ID },
+    design: { harness: 'claude', id: 'nope' },
+    'plan-full': { harness: 'claude', id: ID },
+    bogus: { harness: 'claude', id: ID },
+  }));
+  assert.deepEqual(runner.resumable('ABC-401', root), ['analyze', 'plan-full']);
+  assert.deepEqual(runner.resumable('../ABC-401', root), []);
+  assert.deepEqual(runner.resumable('ABC-401'), []);
+  assert.deepEqual(runner.resumable('ABC-402', root), []);
+  assert.equal(fs.existsSync(path.join(root, '.agent-work', 'ABC-402')), false, 'read only');
+  assert.deepEqual(setup().runner.resumable('ABC-401', root), [], 'gemini config');
 });
