@@ -1,0 +1,44 @@
+// Claude Code (`claude`) adapter. Flags verified on claude 2.1.x. Contract: docs/07-harness-adapters.md section 3.
+'use strict';
+const path = require('path');
+
+// Read-only Atlassian MCP tools so analyze / design / plan agents can open the Jira issue, its comments (BA answers) and Confluence pages headless.
+const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments'];
+
+// claude 2.1.332 prints "No conversation found with session ID: <id>" and exits 1. id is UUID-checked -> regex-safe.
+const notFound = (id) => new RegExp('^No conversation found with session ID: ' + id, 'm');
+
+module.exports = {
+  name: 'claude',
+  bin: 'claude',
+  permissions: { scoped: true },
+  sessions: true,
+  command(run) {
+    const args = ['-p', run.query, '--permission-mode', 'acceptEdits'];
+    // Before --allowedTools: that flag is variadic.
+    if (run.model) args.push('--model', run.model);
+    if (run.session) args.push(run.session.resume ? '--resume' : '--session-id', run.session.id);
+    const allowed = [];
+    if (run.allow && run.allow.verify) allowed.push('Bash(npm run verify)');
+    if (run.allow && run.allow.docs) allowed.push(...DOC_TOOLS);
+    if (run.tools && run.tools.length) allowed.push(...run.tools);
+    if (allowed.length) args.push('--allowedTools', ...allowed);
+    return { cmd: 'claude', args };
+  },
+  sessionNotFound: (text, id) => notFound(id).test(text),
+  // Claude Code prints e.g. "You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)" (apostrophe may be ' or ’).
+  usageLimit(text) {
+    const m = /hit your [^\n]*?limit\b([^\n]*)/i.exec(text);
+    if (!m) return null;
+    const resets = /resets ([^\n]+)/i.exec(m[1]);
+    return { resets: resets ? resets[1].trim() : null };
+  },
+  hook: {
+    file: (env, home) => env.CLAUDE_SETTINGS || path.join(home, '.claude', 'settings.json'),
+    events: { UserPromptSubmit: 'prompt', Notification: 'waiting', Stop: 'stop' },
+    permission: (input) => /permission|quyền/i.test(input.message || ''),
+    timeout: 10, // seconds
+    stdout: '',
+    legacyMarks: ['claude-hook.js'], // installs made before harness-hook.js
+  },
+};

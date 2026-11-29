@@ -79,6 +79,19 @@ test('idle notification after Stop keeps the skill step; permission notification
   assert.equal(c.urgent, true);
 });
 
+test('neutral events: prompt, waiting with permission, then stop read like the Claude names', () => {
+  const prompt = { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'prompt' };
+  const perm = { ts: '2026-11-29T10:01:00Z', task: 'ABC-101', event: 'waiting', message: 'needs', permission: true };
+  let c = board([prompt, perm]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.column, 'you');
+  assert.equal(c.urgent, true);
+  const stop = { ts: '2026-11-29T10:02:00Z', task: 'ABC-101', event: 'stop', status: { status: 'needs-human', step: 'P10', next: 'Run checklist' } };
+  c = board([prompt, perm, stop]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.column, 'you');
+  assert.equal(c.step, 'P10');
+  assert.equal(c.urgent, false);
+});
+
 test('invalid step text from an agent is dropped', () => {
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', status: { status: 'needs-human', step: 'P5 / P7', next: 'Read plan' } }]);
   const c = b.cards.find((x) => x.key === 'ABC-101');

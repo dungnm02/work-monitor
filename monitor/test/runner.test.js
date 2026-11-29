@@ -328,7 +328,7 @@ test('a real status line wins over limit text', async () => {
 });
 
 test('agent that exits on a usage limit -> run-end carries the reset text', async () => {
-  const { runner, ended } = setup();
+  const { runner, ended } = setup({ harness: 'claude' }); // claude's own limit text: only the claude adapter matches it
   process.env.FAKE_LIMIT = '1';
   try {
     runner.start({ key: 'ABC-106', title: 'x', action: 'analyze' });

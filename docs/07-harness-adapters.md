@@ -1,0 +1,158 @@
+# Harness adapter — tích hợp agent CLI vào Work Monitor
+
+Bản đầu của monitor được dựng cho riêng Claude Code. Các harness khác (Gemini, Codex…) được thêm bằng cách chèn `if (harness === 'gemini')` vào từng chỗ, nên muốn thêm một harness mới phải sửa 5 file. Tài liệu này mô tả cách tách phần đó ra: **mỗi harness là một file adapter**, phần còn lại của monitor chỉ làm việc với một giao diện chung.
+
+## 1. Vấn đề trước khi tách
+
+| Chỗ | Phụ thuộc Claude Code |
+|---|---|
+| `runner.js` `harnessCommand` | Chuỗi `if claude / if gemini`; tên tool MCP kiểu Claude (`mcp__atlassian__*`), cú pháp `Bash(npm run verify)` |
+| `runner.js` phiên | `harness === 'claude'` viết cứng; nhận diện "phiên không còn" bằng câu chữ của Claude |
+| `runner.js` hết quota | Regex câu chữ Claude + Gemini chung một hàm |
+| `agents.js`, `doctor.js`, `web/index.html` | Mỗi nơi tự giữ danh sách `['claude', 'gemini']` |
+| Hook + board | Tên sự kiện của board **chính là** tên hook Claude (`UserPromptSubmit` / `Notification` / `Stop`); đoán "xin quyền" bằng regex trên message của Claude ngay trong board |
+| `doctor.js` hook | Chỉ biết `~/.claude/settings.json` |
+
+## 2. Hai đường tích hợp
+
+Một harness nói chuyện với monitor qua **hai đường độc lập**. Harness chỉ có đường 1 vẫn dùng được đầy đủ từ board.
+
+```mermaid
+flowchart LR
+  B[Board / runner] -->|"1. chạy headless<br/>adapter.command()"| H[Harness CLI]
+  H -->|ghi| S[(.agent-work/KEY/status.jsonl)]
+  S -->|runner đọc khi xong| E[(events.jsonl)]
+  M[Bạn gõ tay trong harness] -->|"2. hook (tuỳ chọn)<br/>prompt / waiting / stop"| E
+  E --> B
+```
+
+1. **Chạy headless (bắt buộc):** board gọi adapter để dựng dòng lệnh. Runner tự ghi `run-start` / `run-end`, nên board biết trạng thái mà không cần hook.
+2. **Hook (tuỳ chọn):** chỉ cần khi bạn **gõ tay** trong harness và muốn thẻ tự nhảy cột. Hook đổi sự kiện riêng của harness sang 3 sự kiện trung tính.
+
+Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.md) **không đổi** và không gắn với harness nào.
+
+## 3. Hợp đồng adapter (`monitor/lib/harnesses/<tên>.js`)
+
+| Trường | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `name` | ✅ | Tên dùng trong `RUNNER_HARNESS`, ⚙ Agents, `agents.json` |
+| `bin` | ✅ | Tên lệnh CLI; doctor chạy `<bin> --version` |
+| `command(run, platform)` | ✅ | Trả `{ cmd, args, env?, verbatim? }` |
+| `permissions` | | `{ scoped, inspect? }`. `scoped: true` = quyền theo từng nút (`allow.verify`, `allow.docs`) được áp qua dòng lệnh. `scoped: false` = harness tự quyết, board chỉ cảnh báo và đọc khai báo (mục [Harness board không giới hạn được quyền](#harness-board-không-giới-hạn-được-quyền)). `inspect` = cách đọc config đó (chỉ đọc) |
+| `sessions` | | `true` = runner được truyền `session: { id, resume }` (id là UUID do runner tạo) |
+| `sessionNotFound(text, id)` | | `true` khi resume thất bại vì phiên không còn → runner chạy lại một lần với phiên mới |
+| `usageLimit(text)` | | `{ resets }` khi output là thông báo hết quota, ngược lại `null` |
+| `hook` | | Harness có hệ thống hook dạng lệnh. Không có → doctor cảnh báo "board chỉ thấy lần chạy từ runner". Các trường ở mục 4 |
+
+`run` là yêu cầu **trung tính**, adapter tự dịch sang cờ của CLI mình:
+
+| Trường của `run` | Ý nghĩa | Claude dịch thành |
+|---|---|---|
+| `query` | Câu lệnh hằng số; prompt thật luôn đi qua **stdin** | `-p <query>` |
+| `model` | Model của agent (đã kiểm tra ký tự) hoặc `null` | `--model` |
+| `session` | `{ id, resume }` hoặc `null` (chỉ khi `sessions: true`) | `--session-id` / `--resume` |
+| `allow.verify` | Được chạy `npm run verify` | `Bash(npm run verify)` |
+| `allow.docs` | Được dùng tool **đọc** Jira / Confluence (MCP Atlassian) | 5 tool `mcp__atlassian__*` |
+| `tools` | Tên tool **gốc của harness**, do người dùng tự ghi (`JIRA_SYNC_TOOLS`) | `--allowedTools ...` |
+| `repo` | `false` khi thư mục chạy không phải git repo (lượt đồng bộ Jira) | — (Codex thêm `--skip-git-repo-check`) |
+
+Quy tắc an toàn (giữ nguyên như trước):
+- Tham số dòng lệnh chỉ là hằng số hoặc giá trị đã kiểm tra (UUID, model). **Không bao giờ** đưa prompt hay ghi chú của người dùng vào args.
+- Harness là shim `.cmd` của npm trên Windows → dùng helper `shim()` trong `harnesses/shared.js` (đi qua `cmd.exe`, tự đặt nháy).
+- Quyền mặc định hẹp: sửa file trong worktree. Không commit, không push.
+
+## 4. Sự kiện trung tính (hook → board)
+
+| Sự kiện | Cột | Trường thêm |
+|---|---|---|
+| `prompt` | 🤖 AI đang chạy | — |
+| `waiting` | 🙋 Chờ bạn | `permission: true` → 🔥 thông báo ngay; `message` |
+| `stop` | 🙋 / 👥 / ⛔ theo dòng status của skill | `status`, `statusMtime` (helper tự đọc) |
+
+Mỗi dòng còn có `source`, `task`, `repo`, `root`, `cwd`, `session`. Helper `monitor/lib/hook-event.js` làm phần chung: tìm git root (hỗ trợ worktree), lấy mã task từ tên nhánh, đọc `status.jsonl` khi `stop`, ghi vào `events.jsonl`.
+
+**Một script cho mọi harness:** `monitor/hooks/harness-hook.js <tên>`. Script đọc stdin JSON của harness (Claude, Codex, Gemini đều gửi `hook_event_name`, `cwd`, `session_id`), tra bảng đổi tên trong adapter rồi gọi helper. Adapter khai báo trong trường `hook`:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `file(env, home)` | File cấu hình mà `install-hooks.js` sửa |
+| `events` | Tên sự kiện gốc → `prompt` / `waiting` / `stop` |
+| `permission(input)` | Sự kiện `waiting` này có phải xin quyền không |
+| `timeout` | Theo đơn vị của harness: Claude, Codex tính bằng giây; Gemini tính bằng mili-giây |
+| `stdout` | Script in ra gì: `''` (Claude) hoặc `'{}'` (Codex, Gemini đọc stdout như JSON) |
+| `extra`, `legacyMarks` | Trường thêm cho handler (Gemini cần `name`); chuỗi lệnh cũ vẫn tính là của mình (`claude-hook.js`) |
+
+| Harness | Sự kiện gốc → trung tính | File cấu hình |
+|---|---|---|
+| Claude | `UserPromptSubmit` → prompt · `Notification` → waiting (message có "permission") · `Stop` → stop | `~/.claude/settings.json` (`CLAUDE_SETTINGS`) |
+| Codex | `UserPromptSubmit` → prompt · `PermissionRequest` → waiting + xin quyền · `Stop` → stop | `~/.codex/hooks.json` (`CODEX_HOME`). Phải duyệt bằng `/hooks` trong codex rồi hook mới chạy |
+| Gemini | `BeforeAgent` → prompt · `Notification` (`notification_type: ToolPermission`) → waiting + xin quyền · `AfterAgent` → stop | `~/.gemini/settings.json` (`GEMINI_SETTINGS`) |
+
+Cài: `node monitor/install-hooks.js` (= claude) hoặc `node monitor/install-hooks.js codex gemini`; thêm `--uninstall` để gỡ. `hooks/claude-hook.js` được giữ lại cho các máy đã cài theo kiểu cũ.
+
+Tương thích ngược: board vẫn đọc các dòng cũ mang tên Claude (`UserPromptSubmit` → `prompt`, `Notification` → `waiting`, `Stop` → `stop`), nên `events.jsonl` đang có không bị hỏng.
+
+## 5. Thêm một harness mới — checklist
+
+1. Tạo `monitor/lib/harnesses/<tên>.js` (chép `gemini.js` làm mẫu), điền `name`, `bin`, `command`.
+2. Thêm một dòng `require('./<tên>')` vào `monitor/lib/harnesses/index.js`.
+3. Thêm test trong `monitor/test/harnesses.test.js`: dòng lệnh dựng ra đúng, args không chứa prompt.
+4. `npm test`, rồi `npm run doctor` trên máy có CLI đó.
+5. Chạy thật một hành động từ board (ví dụ `analyze`), xem log của lượt chạy. Cờ nào chưa chạy thật → ghi **chưa kiểm chứng** trong code và trong bảng mục 6.
+6. (Tuỳ chọn) Hook: nếu harness có hook dạng lệnh nhận stdin JSON, chỉ cần thêm trường `hook` vào adapter (mục 4), rồi `node monitor/install-hooks.js <tên>`. Harness chỉ có plugin (như OpenCode) thì viết plugin gọi `recordHookEvent`.
+
+Không cần sửa `runner.js`, `agents.js`, `doctor.js`, `server.js` hay `web/index.html`. ⚙ Agents và doctor tự nhận harness mới.
+
+## 6. Trạng thái các harness
+
+| Harness | Chạy headless | Model | Phiên (resume) | `allow.docs` | Hết quota | Hook gõ tay |
+|---|---|---|---|---|---|---|
+| `claude` | ✅ đã chạy thật | ✅ `--model` | ✅ | ✅ | ✅ câu chữ đã thấy | ✅ `claude-hook.js` |
+| `gemini` | ✅ đã chạy thật (công ty) | ⚠️ `-m` chưa kiểm chứng | — | — chưa dịch tên tool MCP | ⚠️ 429 / quota, chưa kiểm chứng | ⚠️ theo docs, chưa chạy thật |
+| `codex` | ⚠️ đúng theo docs nhưng chưa chạy thật: `codex exec --sandbox workspace-write -` (`-` = toàn bộ prompt từ stdin) | ⚠️ `-m` | — (id phiên do Codex tự sinh, chưa nối) | — | ⚠️ "usage limit", chưa kiểm chứng | ⚠️ theo docs, chưa chạy thật |
+| `opencode` | ✅ đã chạy thật (2.4.2): `opencode run --archived`, prompt qua stdin | ✅ `-m` (có `#variant`) | — (`-s` chỉ nhận id bắt đầu bằng `ses`, UUID bị từ chối; chưa nối) | — (theo config OpenCode) | ✅ câu chữ đã thấy: `Free usage limit reached`, exit 1 | — (chỉ có plugin, chưa làm) |
+
+`—` = adapter chưa khai báo; runner bỏ qua tính năng đó thay vì lỗi. Harness không có `allow.docs` thì agent `analyze` / design / plan **không đọc được Jira headless** — dán nội dung cần thiết vào ô ghi chú khi bấm chạy.
+
+**Lưu ý khi tích hợp (rà lại 2026-11-29):**
+- **Codex — đồng bộ Jira:** lượt đồng bộ chạy trong thư mục file sprint, không phải git repo → adapter thêm `--skip-git-repo-check` (theo docs Codex). Sandbox `workspace-write` có chặn mạng hay không thì docs không nói; nếu skill Jira cần trình duyệt / mạng mà bị chặn thì `sync.log` sẽ cho thấy — **chưa kiểm chứng**.
+- **Codex trên Windows:** sandbox của `codex exec` trên Windows **chưa kiểm chứng**.
+- **OpenCode — huỷ lượt chạy:** `opencode run` mặc định nói chuyện với service chạy nền của OpenCode. Nút huỷ chỉ kill tiến trình `opencode run`; phiên bên trong service có dừng theo hay không **chưa kiểm chứng**.
+- **Gemini:** `--allowed-tools` đã deprecated (Policy Engine thay thế) nhưng vẫn là cờ đang dùng; nếu một bản Gemini mới bỏ hẳn cờ này, `implement` / `fix` sẽ không chạy được verify.
+
+### Harness board không giới hạn được quyền
+
+Adapter khai báo `permissions.scoped`:
+- `true` (claude, gemini): board giới hạn quyền theo từng nút, qua dòng lệnh.
+- `false` (codex, opencode): harness tự quyết agent được sửa file, chạy shell, gọi MCP. Board **không giới hạn được**.
+
+Khi một agent đang dùng harness `scoped: false`, board hiện cảnh báo ở 3 chỗ:
+- **⚙ Agents**: dòng ⚠️ dưới ô chọn harness, kèm khai báo (nếu có) hoặc "Chưa khai báo".
+- **Header**: `▶ Runner: <harness> ⚠️` (tooltip giải thích).
+- **Doctor**: dòng `Quyền <harness>` mức cảnh báo; chưa khai báo thì có gợi ý làm bước 5b.
+
+**Khai báo quyền** (`~/.work-monitor/harnesses.json`, hoặc đường dẫn trong `WORK_MONITOR_HARNESSES`): agent setup đọc config của harness bằng cách đọc-only theo `permissions.inspect` của adapter, rồi ghi `edit`, `shell`, `verify`, `mcp` (mỗi cái `allow` / `ask` / `deny` / `unknown`), kèm `checkedAt` (ngày) và `note` (≤ 200 ký tự). Board chỉ hiển thị khai báo, không tự kiểm tra lại config. Quy trình đầy đủ: [monitor/AGENT-SETUP.md](../monitor/AGENT-SETUP.md) bước 5b.
+
+Lưu ý: trong chế độ headless, `ask` bị từ chối tự động (đã quan sát trên OpenCode 2.4.2), nên `ask` nghĩa là agent không làm được việc đó.
+
+## 7. Đối chiếu với tài liệu Codex, Gemini CLI, OpenCode (2026-11-29)
+
+Đã đọc tài liệu chính thức. **Codex chưa chạy thật**. OpenCode 2.4.2 đã chạy thật trên máy nhà (các điểm đánh dấu "đã quan sát" bên dưới). Kết quả: hợp đồng ở mục 3 đủ cho cả 4 harness nếu mở rộng 4 điểm bên dưới.
+
+| Điểm | Claude | Codex | Gemini | OpenCode |
+|---|---|---|---|---|
+| Prompt qua stdin | ✅ | ✅ `codex exec -` | ✅ `-p` được nối sau stdin | ✅ đã quan sát trên 2.4.2: stdin được đọc cùng một câu lệnh hằng số |
+| Model | `--model` | `-m` | `-m` (alias `auto`, `pro`, `flash`…) | `-m provider/model` |
+| Phiên | runner tự tạo id (`--session-id`) | Codex sinh id (`thread_id` trong `--json`), resume `codex exec resume <id>` | id trong event `init` (`-o stream-json`), resume `-r <id>` | id trong output `--format json`, resume `-s <id>`. Đã quan sát: `-s` chỉ nhận id bắt đầu bằng `ses` (UUID bị từ chối) → chưa nối |
+| Quyền | cờ `--allowedTools` | chỉ sandbox (`read-only` mặc định / `workspace-write`), không có allowlist từng tool | `--allowed-tools` **deprecated** → Policy Engine (file) | file config `permissions` (action / resource / effect; MCP = `<server>_<tool>`); headless chỉ có `--auto` ("CI only"). Đã quan sát: `ask` headless bị từ chối tự động (exit 0); `OPENCODE_CONFIG_CONTENT` không ghi đè quy tắc chung; `OPENCODE_CONFIG` làm treo → **không có quyền theo từng lượt**, board chỉ cảnh báo (mục 6) |
+| Hook gõ tay | `UserPromptSubmit` / `Notification` / `Stop` | `UserPromptSubmit` / `PermissionRequest` / `Stop` trong `~/.codex/hooks.json`; stdin có `session_id`, `cwd`, `hook_event_name` | `BeforeAgent` / `Notification` (`notification_type: ToolPermission`) / `AfterAgent` trong `~/.gemini/settings.json` → `hooks`; stdin có `session_id`, `cwd`, `hook_event_name` | không có hook dạng lệnh; plugin JS (`ctx.event.subscribe()`), tên event chưa có trong docs |
+| Ghi chú | | MCP của project chỉ nạp khi project được trust (`--trust`) | Tài khoản miễn phí / Google One chuyển sang Antigravity CLI từ 18/06/2026. Exit code: 0 / 1 / 42 (input) / 53 (hết lượt) | `ask` trong chế độ headless: client tự quyết, `deny` luôn được giữ. Đã quan sát: `--archived` có trong `--help` 2.4.2, tác dụng chưa kiểm chứng |
+
+**Mở rộng hợp đồng.** Điểm 4 đã làm (mục 4). Điểm 1–3 chưa code, làm khi thêm harness thật sự cần:
+
+1. **`run.promptFile`**: runner ghi prompt ra file trong `.agent-work/<KEY>/runs/`, adapter chọn stdin hay đính kèm file. **Không cần cho OpenCode 2.4.2**: stdin đã chạy (đã quan sát). Không bao giờ đưa SKILL.md vào args: cmd.exe giới hạn khoảng 8 KB và có nguy cơ chèn lệnh.
+2. **`sessions: 'runner' | 'harness'`** + **`sessionId(output)`**: với harness tự cấp id (Codex, Gemini, OpenCode), runner lưu id **sau** lượt chạy thay vì tạo trước.
+3. **`run.workDir`**: thư mục của lượt chạy để adapter ghi file quyền riêng (Gemini Policy Engine, OpenCode `permissions`). `allow.verify` / `allow.docs` giữ nguyên ý nghĩa; cách CLI nạp file **chưa kiểm chứng**.
+4. ✅ **Hook dùng chung**: Codex và Gemini nhận stdin JSON cùng dạng với Claude → bảng đổi tên sự kiện nằm trong adapter (`hook.events`), một script `hooks/harness-hook.js <tên>` dùng cho cả ba, `install-hooks.js` đọc vị trí file cấu hình từ adapter. OpenCode cần plugin riêng (chưa làm).
+
+Nguồn: [Codex non-interactive](https://learn.chatgpt.com/docs/non-interactive-mode) · [Codex hooks](https://learn.chatgpt.com/docs/hooks) · [Gemini CLI reference](https://geminicli.com/docs/cli/cli-reference/) · [Gemini headless](https://geminicli.com/docs/cli/headless/) · [Gemini hooks reference](https://geminicli.com/docs/hooks/reference/) · [OpenCode CLI](https://opencode.ai/docs/cli/) · [OpenCode permissions](https://opencode.ai/docs/permissions/) · [OpenCode server plugins](https://opencode.ai/docs/build/plugins/server/)

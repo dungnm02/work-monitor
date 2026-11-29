@@ -8,7 +8,8 @@ const { spawnSync } = require('child_process');
 
 const ICON = { ok: '✅', warn: '⚠️', fail: '❌' };
 const JIRA_TIMEOUT_MS = 15000;
-const HARNESSES = ['claude', 'gemini'];
+const { HARNESSES, harnessNames, getHarness } = require('./lib/harnesses');
+const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
 
 function defaultDeps() {
   return {
@@ -21,6 +22,7 @@ function defaultDeps() {
     },
     adapterFromEnv: require('./lib/jira').adapterFromEnv,
     homedir: os.homedir(),
+    readDecls: (env) => readDeclarations(declPath(env)),
   };
 }
 
@@ -64,11 +66,12 @@ async function jiraCheck(env, deps) {
 
 // One harness CLI: a supported name that answers `<h> --version`.
 function harnessCheck(name, h, deps) {
-  if (!HARNESSES.includes(h)) return { name, level: 'fail', detail: 'chỉ hỗ trợ claude | gemini', fix: 'Đặt harness thành claude hoặc gemini (RUNNER_HARNESS, RUNNER_REVIEW_HARNESS hoặc JIRA_SYNC_HARNESS)' };
-  const r = deps.run(`${h} --version`);
+  const names = harnessNames();
+  if (!names.includes(h)) return { name, level: 'fail', detail: `chỉ hỗ trợ ${names.join(' | ')}`, fix: `Đặt harness thành ${names.join(' hoặc ')} (RUNNER_HARNESS, RUNNER_REVIEW_HARNESS hoặc JIRA_SYNC_HARNESS)` };
+  const r = deps.run(`${getHarness(h).bin} --version`);
   return r.ok
     ? { name, level: 'ok', detail: (r.out.split('\n')[0] || '').trim(), fix: '' }
-    : { name, level: 'fail', detail: `\`${h} --version\` lỗi`, fix: `Cài ${h} CLI và đăng nhập` };
+    : { name, level: 'fail', detail: `\`${getHarness(h).bin} --version\` lỗi`, fix: `Cài ${h} CLI và đăng nhập` };
 }
 
 // Runner: repo, skills, harness CLIs and editor. Only the warn line when RUNNER_REPO is unset.
@@ -100,16 +103,46 @@ function runnerChecks(env, deps) {
   return checks;
 }
 
-// Hooks: Claude Code hook in the settings file; the Gemini hook is not supported yet.
+// Harnesses the current config can run: the runner's, the review one and the Jira sync one.
+function inUseHarnesses(env) {
+  return [
+    env.RUNNER_HARNESS || 'claude',
+    env.RUNNER_REVIEW_HARNESS,
+    env.JIRA_ADAPTER === 'agent' ? (env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude') : null,
+  ];
+}
+
+// Harness whose adapter cannot scope permissions (scoped false): warn, and show the setup agent's declaration if there is one.
+function permissionChecks(env, deps) {
+  const decls = deps.readDecls(env);
+  const names = harnessNames();
+  return [...new Set(inUseHarnesses(env).filter((x) => names.includes(x)))]
+    .filter((n) => HARNESSES[n].permissions && HARNESSES[n].permissions.scoped === false)
+    .map((n) => {
+      const d = decls[n];
+      return { name: `Quyền ${n}`, level: 'warn', detail: d ? declSummary(d) : 'chưa khai báo — board không giới hạn được quyền của harness này', fix: d ? '' : 'Khai báo theo monitor/AGENT-SETUP.md (bước 5b)' };
+    });
+}
+
+// Hooks: claude is always checked (a hand-typed claude session on any machine); every harness in use is checked too.
+// A harness without an adapter hook gets a warn: the board only sees its runner runs.
 function hookChecks(env, deps) {
-  const settings = env.CLAUDE_SETTINGS || path.join(deps.homedir, '.claude', 'settings.json');
-  let installed = false;
-  try { installed = deps.readFile(settings).includes('claude-hook.js'); } catch { /* no settings file */ }
-  const checks = [installed
-    ? { name: 'Hook Claude', level: 'ok', detail: settings, fix: '' }
-    : { name: 'Hook Claude', level: 'warn', detail: `chưa thấy hook trong ${settings}`, fix: 'node monitor/install-hooks.js' }];
-  if (env.RUNNER_HARNESS === 'gemini') {
-    checks.push({ name: 'Hook Gemini', level: 'warn', detail: 'chưa hỗ trợ — board chỉ thấy lần chạy từ runner, không thấy phiên gemini gõ tay', fix: '' });
+  const inUse = inUseHarnesses(env);
+  const names = harnessNames();
+  const checks = [];
+  for (const n of new Set([...inUse, 'claude'].filter((x) => names.includes(x)))) {
+    const hook = HARNESSES[n].hook;
+    if (!hook) {
+      checks.push({ name: `Hook ${n}`, level: 'warn', detail: 'chưa có hook — board chỉ thấy lần chạy từ runner, không thấy phiên gõ tay', fix: '' });
+      continue;
+    }
+    const file = hook.file(env, deps.homedir);
+    let text = '';
+    try { text = deps.readFile(file); } catch { /* no settings file */ }
+    const installed = text.includes('harness-hook.js') || (hook.legacyMarks || []).some((m) => text.includes(m));
+    checks.push(installed
+      ? { name: `Hook ${n}`, level: 'ok', detail: file, fix: '' }
+      : { name: `Hook ${n}`, level: 'warn', detail: `chưa thấy hook trong ${file}`, fix: `node monitor/install-hooks.js ${n}${n === 'codex' ? ', rồi duyệt bằng /hooks trong codex' : ''}` });
   }
   return checks;
 }
@@ -126,6 +159,7 @@ async function runChecks(env, deps) {
     checks.push(harnessCheck(`Harness đồng bộ ${h}`, h, d));
   }
   checks.push(...hookChecks(env, d));
+  checks.push(...permissionChecks(env, d));
   return checks;
 }
 

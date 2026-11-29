@@ -98,6 +98,7 @@
   .agents { display: grid; gap: 10px; padding: 12px 16px 16px; max-height: 70vh; overflow: auto; }
   .agent { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
   .agent-desc { color: var(--muted); font-size: 12px; }
+  .agent-warn { color: var(--warn); font-size: 12px; font-weight: 600; }
   .agent .chips { display: flex; flex-wrap: wrap; gap: 4px; }
   .agent-ctl { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; }
   .agent-ctl label { display: flex; align-items: center; gap: 6px; }
@@ -231,7 +232,14 @@ function render(state) {
   refreshBtn.title = pendingN ? `${pendingN} log giờ chờ gửi` : '';
   const ri = $('runnerInfo');
   ri.hidden = !state.runner.enabled;
-  if (state.runner.enabled) ri.textContent = `▶ Runner: ${state.runner.harness} · review: ${state.runner.reviewHarness}`;
+  if (state.runner.enabled) {
+    // Unscoped harness (board cannot restrict its permissions): mark it and say why in the tooltip (textContent / title: no markup).
+    const hi = state.runner.harnessInfo || {};
+    const unscoped = [state.runner.harness, state.runner.reviewHarness].filter((h) => hi[h] && !hi[h].scoped);
+    const mark = (h) => (unscoped.includes(h) ? ' ⚠️' : '');
+    ri.textContent = `▶ Runner: ${state.runner.harness}${mark(state.runner.harness)} · review: ${state.runner.reviewHarness}${mark(state.runner.reviewHarness)}`;
+    ri.title = unscoped.map((h) => `${h}: quyền do harness tự quyết — ${hi[h].summary || 'chưa khai báo (monitor/AGENT-SETUP.md bước 5b)'}`).join('\n');
+  }
   $('agentsBtn').hidden = !state.runner.enabled;
   const waiting = state.cards.filter((c) => c.column === 'you').length;
   document.title = waiting ? `(${waiting}) Work Monitor` : 'Work Monitor';
@@ -326,14 +334,17 @@ function agentRowHtml(a) {
   const label = (id) => (current.runner.actions.find((x) => x.id === id) || {}).label || id;
   const chips = a.actions.map((id) => `<span class="chip">${esc(label(id))}</span>`).join('');
   const sel = a.harness === a.defaultHarness ? '' : a.harness; // the file stores nothing for the default
-  const harness = [['', `Mặc định (${a.defaultHarness})`], ['claude', 'claude'], ['gemini', 'gemini']]
+  // Harness whose permissions the board cannot restrict: say so, with the setup agent's declaration when there is one.
+  const info = (current.runner.harnessInfo || {})[a.harness];
+  const warn = info && !info.scoped ? `<div class="agent-warn">⚠️ Quyền do ${esc(a.harness)} tự quyết — board không giới hạn được (verify / đọc Jira / lệnh shell theo config của ${esc(a.harness)})<br>${info.summary ? esc(info.summary) : 'Chưa khai báo — chạy setup theo monitor/AGENT-SETUP.md'}</div>` : '';
+  const harness = [['', `Mặc định (${a.defaultHarness})`], ...(current.runner.harnesses || []).map((h) => [h, h])]
     .map(([v, t]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
   return `<div class="agent" data-agent="${esc(a.name)}">${head}<div class="chips">${chips}</div>
     <div class="agent-ctl">
       <label>Harness <select>${harness}</select></label>
       <label>Model <input type="text" value="${esc(a.model || '')}" placeholder="mặc định" maxlength="80"></label>
       <label><input type="checkbox"${a.enabled ? ' checked' : ''}> Bật</label>
-    </div></div>`;
+    </div>${warn}</div>`;
 }
 function renderAgents() {
   const list = current.runner.agents || [];

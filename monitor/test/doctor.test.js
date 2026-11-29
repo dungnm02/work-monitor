@@ -11,6 +11,7 @@ const okDeps = (over = {}) => ({
   run: () => ({ ok: true, out: '2.1.0 (Claude Code)\nmore\n' }),
   adapterFromEnv: () => ({ name: 'rest', getSprint: async () => ({ sprint: { name: 'S1' }, issues: [{}] }) }),
   homedir: '/home/u',
+  readDecls: () => ({}),
   ...over,
 });
 const find = (checks, name) => checks.find((c) => c.name === name);
@@ -31,6 +32,26 @@ test('mock adapter with a sprint -> Jira warn, detail names the sprint', async (
   const jira = find(checks, 'Jira');
   assert.equal(jira.level, 'warn');
   assert.match(jira.detail, /S1/);
+});
+
+test('gemini-only machine: Hook gemini warn (no harness-hook.js), Hook claude ok via legacy claude-hook.js', async () => {
+  const checks = await runChecks({ RUNNER_HARNESS: 'gemini' }, okDeps());
+  assert.equal(find(checks, 'Hook gemini').level, 'warn');
+  assert.match(find(checks, 'Hook gemini').fix, /install-hooks\.js gemini/);
+  assert.equal(find(checks, 'Hook claude').level, 'ok');
+  assert.equal(find(checks, 'Hook Gemini'), undefined);
+});
+
+test('settings with harness-hook.js -> Hook gemini ok', async () => {
+  const checks = await runChecks({ RUNNER_HARNESS: 'gemini' }, okDeps({ readFile: () => 'node "harness-hook.js" gemini' }));
+  assert.equal(find(checks, 'Hook gemini').level, 'ok');
+});
+
+test('no settings file -> Hook claude warn with the install fix', async () => {
+  const checks = await runChecks({}, okDeps({ readFile: () => { throw new Error('ENOENT'); } }));
+  const hook = find(checks, 'Hook claude');
+  assert.equal(hook.level, 'warn');
+  assert.equal(hook.fix, 'node monitor/install-hooks.js claude');
 });
 
 test('no RUNNER_REPO -> Runner warn, no Skills or Harness checks', async () => {
@@ -67,9 +88,25 @@ test('agent adapter with no sprint file yet -> Jira warn with the sync fix', asy
   assert.match(jira.fix, /Tải lại sprint/);
 });
 
+test('opencode without a declaration -> Quyền opencode warn with the AGENT-SETUP fix', async () => {
+  const checks = await runChecks({ RUNNER_HARNESS: 'opencode' }, okDeps());
+  const perm = find(checks, 'Quyền opencode');
+  assert.equal(perm.level, 'warn');
+  assert.match(perm.fix, /AGENT-SETUP\.md \(bước 5b\)/);
+  assert.equal(find(checks, 'Quyền claude'), undefined); // scoped harnesses get no permission line
+});
+
+test('opencode with a declaration -> Quyền opencode detail is the summary', async () => {
+  const decl = { opencode: { checkedAt: '2026-11-29', shell: 'ask', edit: 'allow', verify: 'unknown', mcp: 'unknown' } };
+  const checks = await runChecks({ RUNNER_HARNESS: 'opencode' }, okDeps({ readDecls: () => decl }));
+  const perm = find(checks, 'Quyền opencode');
+  assert.match(perm.detail, /shell ask/);
+  assert.equal(perm.fix, '');
+});
+
 test('agent adapter: sync harness must be claude or gemini and answer --version', async () => {
-  const bad = await runChecks({ JIRA_ADAPTER: 'agent', JIRA_SYNC_HARNESS: 'codex' }, okDeps());
-  assert.equal(find(bad, 'Harness đồng bộ codex').level, 'fail');
+  const bad = await runChecks({ JIRA_ADAPTER: 'agent', JIRA_SYNC_HARNESS: 'cursor' }, okDeps());
+  assert.equal(find(bad, 'Harness đồng bộ cursor').level, 'fail');
   const missing = await runChecks({ JIRA_ADAPTER: 'agent' }, okDeps({
     run: (cmd) => (cmd === 'claude --version' ? { ok: false, out: '' } : { ok: true, out: 'ok\n' }),
   }));

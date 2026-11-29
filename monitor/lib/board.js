@@ -22,16 +22,19 @@ function classify(issue, opts = DEFAULT_CLASSIFY) {
   return parentReviewRegex.test(issue.summary) && !excluded ? null : 'task';
 }
 
+// events.jsonl lines written before the neutral events (docs/07 section 4): Claude hook names -> neutral names.
+const LEGACY_EVENTS = { UserPromptSubmit: 'prompt', Notification: 'waiting', Stop: 'stop' };
+
 // Map one local event to the column it implies. Returns null when the event does not move the card.
 function columnFromEvent(ev) {
-  switch (ev.event) {
-    case 'UserPromptSubmit':
+  switch (LEGACY_EVENTS[ev.event] || ev.event) {
+    case 'prompt':
       return { column: 'ai', reason: 'AI đang chạy' };
-    case 'Notification': {
-      const permission = /permission|quyền/i.test(ev.message || '');
+    case 'waiting': {
+      const permission = ev.permission !== undefined ? !!ev.permission : /permission|quyền/i.test(ev.message || '');
       return { column: 'you', reason: permission ? 'AI đang xin quyền' : 'AI đang chờ bạn', urgent: permission };
     }
-    case 'Stop':
+    case 'stop':
       return fromStatus(ev);
     case 'run-start':
       return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}` };
@@ -79,9 +82,10 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const analyzerSize = new Map(); // task -> { size, mtime }: from requirement-analyzer, kept after later skills
   for (let ev of events) {
     if (!ev || !ev.task || !ev.ts) continue;
+    if (LEGACY_EVENTS[ev.event]) ev = { ...ev, event: LEGACY_EVENTS[ev.event] };
     if (ev.root || ev.cwd) lastCwd.set(ev.task, ev.root || ev.cwd); // repo root holds .agent-work; old hook events only have cwd
-    if (ev.event === 'UserPromptSubmit' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
-    const ends = ev.event === 'Stop' || ev.event === 'run-end';
+    if (ev.event === 'prompt' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
+    const ends = ev.event === 'stop' || ev.event === 'run-end';
     // Remember even a stale line (it is still the newest status of the task), but never an older one
     // than already remembered — another checkout of the same task may hold an older status.jsonl.
     if (ends && ev.status && ev.status.status) {
@@ -104,11 +108,11 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     // No usable status now: keep the last known step / next / skill / mode (display only, never the column).
     if (ends && !(ev.status && ev.status.status) && lastStatus.has(ev.task)) {
       implied = { ...lastStatus.get(ev.task).fields, ...implied };
-      if (ev.event === 'Stop') implied.reason = ['AI đã dừng', implied.step, implied.next].filter(Boolean).join(' · ');
+      if (ev.event === 'stop') implied.reason = ['AI đã dừng', implied.step, implied.next].filter(Boolean).join(' · ');
     }
     const prev = lastByTask.get(ev.task);
-    // Claude's idle "waiting for your input" notice follows every Stop; keep the richer Stop details.
-    if (ev.event === 'Notification' && !implied.urgent && prev && prev.column === 'you') continue;
+    // A non-urgent waiting notice right after a stop adds nothing; keep the richer stop details.
+    if (ev.event === 'waiting' && !implied.urgent && prev && prev.column === 'you') continue;
     if (!prev || ev.ts >= prev.ts) lastByTask.set(ev.task, { ...implied, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
   }
 

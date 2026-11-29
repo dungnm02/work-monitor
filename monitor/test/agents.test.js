@@ -65,3 +65,10 @@ test('listAgents: sorted skill folders with description, actions and the review 
   assert.deepEqual(rows[1], { name: 'zeta', description: 'Last one', actions: [], review: false, harness: 'gemini', model: 'm1', enabled: false, defaultHarness: 'claude' });
   assert.deepEqual(listAgents(path.join(skills, 'missing'), actions, file, CFG), []);
 });
+
+test('model with an OpenCode variant (provider/model#high) is accepted', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'agents.json');
+  saveAgent(file, 'code-implementer', { harness: 'opencode', model: 'p/m#high', enabled: true });
+  assert.equal(agentSettings(file, 'code-implementer', 'claude').model, 'p/m#high');
+});

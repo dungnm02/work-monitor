@@ -59,7 +59,7 @@ Nút **⚙ Agents** trên header liệt kê mọi skill (mô tả, các hành đ
 
 | Cài đặt | Ý nghĩa |
 |---|---|
-| Harness | "Mặc định" = `RUNNER_HARNESS` (hoặc `RUNNER_REVIEW_HARNESS` cho agent review), hoặc chọn hẳn `claude` / `gemini` |
+| Harness | "Mặc định" = `RUNNER_HARNESS` (hoặc `RUNNER_REVIEW_HARNESS` cho agent review), hoặc chọn hẳn một harness |
 | Model | Trống = mặc định của CLI. Claude `--model <m>`, Gemini `-m <m>` (**chưa kiểm chứng**). Chỉ nhận chữ, số, `. : [ ] / -` |
 | Bật | Tắt → nút của agent biến mất khỏi menu và gợi ý ▶; runner từ chối nếu vẫn nhận lệnh |
 
@@ -112,7 +112,7 @@ Board **tự ghi sự kiện** cho mỗi lượt chạy → không phụ thuộc
 - **Chống CSRF**: mọi POST phải có header `Origin` đúng của board **và** token ngẫu nhiên sinh lúc khởi động, nhúng trong trang. Trang web lạ không gọi được `/api/run`.
 - **Diff / Editor**: server chỉ đọc worktree của đúng mã task (tra từ `git worktree list`). `RUNNER_EDITOR` chỉ lấy từ `.env`, không bao giờ từ request; thư mục là một tham số riêng. Windows chạy qua `cmd.exe` (editor thường là shim `.cmd`), nên đường dẫn có `"` hoặc `%` bị từ chối. Đã thử: `node <script>` nhận đúng đường dẫn; Zed / Sublime Merge trên Windows **chưa kiểm chứng**.
 - Mã task phải khớp `^[A-Z][A-Z0-9]+-\d+$`, hành động phải nằm trong danh sách cho phép, git chạy bằng `execFile` (không qua shell).
-- **⚙ Agents / ✎ Sửa skill**: tên agent phải là một thư mục skill có thật (không đi được ra ngoài `RUNNER_SKILLS_DIR`); harness chỉ `claude` / `gemini`; model qua regex trước khi vào dòng lệnh; file ghi bằng tmp + rename.
+- **⚙ Agents / ✎ Sửa skill**: tên agent phải là một thư mục skill có thật (không đi được ra ngoài `RUNNER_SKILLS_DIR`); harness là một trong các adapter ở `monitor/lib/harnesses/` (docs/07); model qua regex trước khi vào dòng lệnh; file ghi bằng tmp + rename.
 
 ## 6. Cấu hình (`monitor/.env`)
 

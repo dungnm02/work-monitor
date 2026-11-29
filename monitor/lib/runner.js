@@ -7,6 +7,7 @@ const path = require('path');
 const { spawn, execFileSync, execFile } = require('child_process');
 const { taskKeyFromBranch } = require('./board');
 const { agentSettings, readAgents, settingsOf } = require('./agents');
+const { QUERY, HARNESSES, getHarness } = require('./harnesses');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,44 +60,14 @@ function slugify(title) {
     .slice(0, 40).replace(/-+$/, '');
 }
 
-const QUERY = 'Follow the instructions given on stdin exactly.';
-const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments'];
-
-// Command line per harness. Arguments are constants or a UUID-checked session id — the prompt always goes through stdin.
+// Thin wrapper: turn the runner's action into the neutral `run` that the harness adapter turns into a command line.
 function harnessCommand(harness, action, platform = process.platform, session = null) {
-  if (harness === 'claude') {
-    const args = ['-p', QUERY, '--permission-mode', 'acceptEdits'];
+  const h = getHarness(harness);
+  const run = action.sync
     // Sync runs (agent-jira): only the tools they are given, no session.
-    if (action.sync) {
-      if (action.tools && action.tools.length) args.push('--allowedTools', ...action.tools);
-      return { cmd: 'claude', args };
-    }
-    // Before --allowedTools: that flag is variadic.
-    if (action.model) args.push('--model', action.model);
-    if (session) args.push(session.resume ? '--resume' : '--session-id', session.id);
-    const allowed = [];
-    if (action.verify) allowed.push('Bash(npm run verify)');
-    // Read-only Atlassian MCP tools so analyze / design / plan agents can open the Jira issue, its comments (BA answers) and Confluence pages headless.
-    if (action.docs) allowed.push(...DOC_TOOLS);
-    if (allowed.length) args.push('--allowedTools', ...allowed);
-    return { cmd: 'claude', args };
-  }
-  if (harness === 'gemini') {
-    const args = ['--approval-mode', 'auto_edit']; // session ignored: Gemini resume flags not implemented (unverified)
-    if (action.model) args.push('-m', action.model); // unverified
-    if (action.verify) args.push('--allowed-tools', 'run_shell_command(npm run verify)'); // deprecated flag, unverified
-    if (action.sync && action.tools && action.tools.length) args.push('--allowed-tools', ...action.tools); // unverified, like the flag above
-    args.push('-p', QUERY);
-    // Headless Gemini refuses untrusted folders (exit 55); the worktree is the user's own repo, created by the board.
-    const env = { GEMINI_CLI_TRUST_WORKSPACE: 'true' };
-    // gemini is an npm .cmd shim on Windows: it needs cmd.exe; quote our constant args ourselves.
-    if (platform === 'win32') {
-      const line = ['gemini', ...args].map((a) => (/[\s()]/.test(a) ? `"${a}"` : a)).join(' ');
-      return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], verbatim: true, env };
-    }
-    return { cmd: 'gemini', args, env };
-  }
-  throw new Error(`Harness không hỗ trợ: ${harness}`);
+    ? { query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], repo: false } // sync runs in the sprint-file folder, not a repo
+    : { query: QUERY, model: action.model || null, session: h.sessions ? session : null, allow: { verify: !!action.verify, docs: !!action.docs }, tools: [] };
+  return h.command(run, platform);
 }
 
 // Jira site lines for doc-reading actions; an invalid JIRA_BASE_URL just drops them instead of failing the run.
@@ -197,17 +168,10 @@ function editorCommand(editor, dir, platform = process.platform) {
   return { cmd: words[0], args: [...words.slice(1), dir] };
 }
 
-// Claude Code prints e.g. "You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)" (apostrophe may be ' or ’).
-// Gemini text is UNVERIFIED (not seen at home): loose match on 429 / quota / RESOURCE_EXHAUSTED, Gemini only —
-// a Claude run whose output merely mentions "429" must still show as a plain failure.
-function usageLimit(text, harness) {
-  const s = String(text || '');
-  const claude = /hit your [^\n]*?limit\b([^\n]*)/i.exec(s);
-  if (claude) {
-    const resets = /resets ([^\n]+)/i.exec(claude[1]);
-    return { resets: resets ? resets[1].trim() : null };
-  }
-  return harness === 'gemini' && /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(s) ? { resets: null } : null;
+// Each adapter matches its own limit text, so a run whose output merely mentions "429" is only a limit for the harness that says so.
+function usageLimit(text, harness = 'claude') {
+  const h = HARNESSES[harness];
+  return h && h.usageLimit ? h.usageLimit(String(text || '')) : null;
 }
 
 // <work>/sessions.json: { [actionId]: { harness, id, at } } — one headless session per (task, action).
@@ -232,9 +196,6 @@ function saveSession(work, actionId, harness, id) {
   fs.writeFileSync(file + '.tmp', JSON.stringify(sessions, null, 2));
   fs.renameSync(file + '.tmp', file);
 }
-// claude 2.1.332 prints "No conversation found with session ID: <id>" and exits 1. id is UUID-checked -> regex-safe.
-const notFound = (id) => new RegExp('^No conversation found with session ID: ' + id, 'm');
-
 function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand }) {
   const runs = new Map(); // key -> { child, action, harness, startedAt, log, canceled }
   const lastLog = new Map(); // key -> log path of the latest run
@@ -260,9 +221,10 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase });
     const harness = agent.harness;
     const runAction = agent.model ? { ...action, model: agent.model } : action;
-    // Claude non-review actions keep one session per (task, action); review actions always start fresh (unbiased).
+    // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
     // Resume re-sends the full skill prompt on stdin, so each re-run grows the conversation by one SKILL.md.
-    const sessionful = harness === 'claude' && !action.review;
+    const adapter = HARNESSES[harness];
+    const sessionful = !!(adapter && adapter.sessions) && !action.review;
     const saved = sessionful ? savedSession(readSessions(work), actionId, harness) : null;
     const sess = !sessionful ? null : saved && session !== 'new' ? { id: saved, resume: true } : { id: crypto.randomUUID(), resume: false };
     if (sess) saveSession(work, actionId, harness, sess.id); // before spawn: a canceled / limit-hit run stays resumable
@@ -302,7 +264,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       child.on('error', (e) => finish(-1, e.message));
       child.on('close', (code) => {
         // Synchronous up to the re-spawn: cancel() cannot slip in between (an await here would break that).
-        if (s && s.resume && code !== 0 && !run.canceled && notFound(s.id).test(tail)) {
+        if (s && s.resume && code !== 0 && !run.canceled && adapter && adapter.sessionNotFound && adapter.sessionNotFound(tail, s.id)) {
           const next = { id: crypto.randomUUID(), resume: false };
           try { saveSession(work, actionId, harness, next.id); } catch (e) { return finish(code, `resume failed, could not save new session: ${e.message}`); } // a throw here would crash the board
           return launch(next, `\n[runner] resume failed: session ${s.id} not found → new session ${next.id}\n`); // at most one retry: a new session cannot hit "not found"
@@ -370,7 +332,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       const a = ACTIONS[id];
       if (a.review) return false;
       const s = settingsOf(agents, a.skill, config.harness);
-      return s.enabled && s.harness === 'claude' && !!savedSession(sessions, id, 'claude');
+      return s.enabled && !!(HARNESSES[s.harness] && HARNESSES[s.harness].sessions) && !!savedSession(sessions, id, s.harness);
     });
   }
 
