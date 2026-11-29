@@ -32,7 +32,7 @@ Extra input: the chosen option. **Write** the design page following the team tem
 Output `design.md`. **Never publish to Confluence on your own** — only when a human explicitly asks.
 
 ## Mode `revise`
-Extra input: reviewer comments.
+Extra input: reviewer comments, or the pre-check findings in `.agent-work/<TASK-KEY>/design-review.md` (Drafted comments table).
 1. **Consolidate** the comments into a list.
 2. **Revise** `design.md` for each comment.
 3. **Draft** a reply for every comment you do not apply, with the technical reason.

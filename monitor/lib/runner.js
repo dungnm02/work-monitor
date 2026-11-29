@@ -14,6 +14,7 @@ const ACTIONS = {
   options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án' },
   design: { skill: 'solution-designer', input: 'mode=write', label: 'Viết design' },
   'design-check': { skill: 'design-reviewer', input: 'mode=pre-check', label: 'Soát design', review: true },
+  'revise-design': { skill: 'solution-designer', input: 'mode=revise source=design-review.md', label: 'Sửa design' },
   'plan-ui': { skill: 'plan-writer', input: 'mode=write scope=ui', label: 'Plan UI' },
   'plan-full': { skill: 'plan-writer', input: 'mode=write scope=full', label: 'Plan full' },
   'plan-critique': { skill: 'plan-writer', input: 'mode=critique', label: 'Phản biện plan', review: true },
@@ -28,13 +29,15 @@ const SUGGEST = { P2: 'options', P3: 'design', P6: 'plan-full', P9: 'test-checkl
 // Unknown / missing mode -> default = the earliest missing check. Real keys always contain a space.
 const PLAN = { 'plan-writer critique': 'implement', default: 'plan-critique' };
 const BY_SKILL = {
-  P4: { 'design-reviewer pre-check': 'plan-ui', default: 'design-check' },
+  P4: { 'design-reviewer pre-check': 'revise-design', default: 'design-check' },
   P5: PLAN,
   P7: PLAN,
   P8: { 'code-reviewer self': 'fix', default: 'self-review' },
 };
 // Nits do not count; missing / malformed counts -> not clean (falls back to `fix`).
 const cleanReview = (f) => !!f && ['blocker', 'major', 'minor'].every((k) => f[k] === 0);
+// Pre-check: only Blocker/Major block; Minor/Nit go on to the plan.
+const noBlockers = (f) => !!f && f.blocker === 0 && f.major === 0;
 function suggestAction(card) {
   if (card.column === 'todo') return 'analyze';
   // Fast lane: an all-S analysis skips the design steps (they stay in the ⋯ menu).
@@ -43,6 +46,7 @@ function suggestAction(card) {
   if (!bySkill) return SUGGEST[card.step] || null;
   const mode = String(card.mode || '').trim().split(/\s+/)[0];
   if (card.step === 'P8' && card.skill === 'code-reviewer' && mode === 'self' && cleanReview(card.findings)) return 'test-checklist';
+  if (card.step === 'P4' && card.skill === 'design-reviewer' && mode === 'pre-check' && noBlockers(card.findings)) return 'plan-full';
   return bySkill[`${card.skill} ${mode}`] || bySkill.default;
 }
 

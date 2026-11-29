@@ -104,7 +104,13 @@ test('suggested action follows step + skill + first word of mode', () => {
     [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 's' }, 'options'],
     [{ step: 'P3', skill: 'solution-designer', mode: 'options', size: 'S' }, 'design'],
     [{ step: 'P3', skill: 'solution-designer', mode: 'options' }, 'design'],
-    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check' }, 'plan-ui'],
+    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check' }, 'revise-design'],
+    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 0, major: 0, minor: 0, nit: 0 } }, 'plan-full'],
+    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 0, major: 0, minor: 2, nit: 1 } }, 'plan-full'],
+    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 1, major: 0, minor: 0, nit: 0 } }, 'revise-design'],
+    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 0, major: 1, minor: 0, nit: 0 } }, 'revise-design'],
+    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: '0', major: 0, minor: 0, nit: 0 } }, 'revise-design'],
+    [{ step: 'P4', skill: 'solution-designer', mode: 'write', findings: { blocker: 0, major: 0, minor: 0, nit: 0 } }, 'design-check'],
     [{ step: 'P4', skill: 'solution-designer', mode: 'write' }, 'design-check'],
     [{ step: 'P4' }, 'design-check'],
     [{ step: 'P5', skill: 'plan-writer', mode: 'write (scope ui)' }, 'plan-critique'],
@@ -135,6 +141,7 @@ test('suggested action follows step + skill + first word of mode', () => {
   assert.equal(suggestAction({ column: 'doing', step: null }), null);
   // Fast lane only changes ▶; the design steps stay in the ⋯ menu (it lists ACTIONS).
   assert.ok(ACTIONS.options && ACTIONS.design && ACTIONS['design-check']);
+  assert.ok(ACTIONS['plan-ui'], 'plan-ui stays in the ⋯ menu');
 });
 
 test('new actions: review ones go to the review harness, fix may run npm run verify', () => {
@@ -152,6 +159,17 @@ test('plan-critique runs on the review harness with the critique input', async (
   const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-105', 'prompt.txt'), 'utf8');
   assert.match(prompt, /Skill input: ABC-105 mode=critique/);
   assert.match(prompt, /name: plan-writer/);
+});
+
+test('revise-design runs solution-designer revise on the main harness with design-review.md', async () => {
+  assert.equal(ACTIONS['revise-design'].skill, 'solution-designer');
+  assert.ok(!ACTIONS['revise-design'].review);
+  const { runner, ended } = setup();
+  const info = runner.start({ key: 'ABC-106', title: 'x', action: 'revise-design' });
+  await ended;
+  const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-106', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /Skill input: ABC-106 mode=revise source=design-review\.md/);
+  assert.match(prompt, /name: solution-designer/);
 });
 
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
