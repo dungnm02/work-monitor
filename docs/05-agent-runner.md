@@ -7,7 +7,7 @@ Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho �
 | Repo | Một repo FE duy nhất (`RUNNER_REPO`) |
 | Nhánh | Board tạo `feature/<KEY>-<slug>` khi bắt đầu task |
 | Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
-| Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini` |
+| Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini`. Chỉnh riêng từng agent trong **⚙ Agents** (mục 2b) |
 | Review chéo | `self-review`, `design-check`, `plan-critique`. Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
 | Quyền headless | Sửa file + `npm run verify` (chỉ với `implement` và `fix`) + 5 tool **đọc** MCP Atlassian `getJiraIssue` / `listJiraIssueComments` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (với `analyze` và các bước design / plan: `options`, `design`, `design-check`, `revise-design`, `plan-ui`, `plan-full`, `plan-critique` — để đọc câu trả lời của BA trong comment Jira; Claude — đã thử headless đọc được Jira). Prompt của các hành động này ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
 
@@ -51,6 +51,32 @@ Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có th�
 
 Chưa làm: `pr-manager` (commit / push / mở PR) — khó hoàn tác, giữ làm tay.
 
+## 2b. Agent = skill: cấu hình và sửa trên board
+
+Một **agent** là một skill (`.agents/skills/<name>/SKILL.md`). Một **hành động** là skill + mode, nên một agent có thể có nhiều nút (plan-writer có 3). Menu "⋯ Chạy agent" nhóm hành động theo agent; rê chuột lên nút ▶ thấy tên agent.
+
+Nút **⚙ Agents** trên header liệt kê mọi skill (mô tả, các hành động; `api-integrator`, `pr-manager` ghi "Chưa có nút trên board"):
+
+| Cài đặt | Ý nghĩa |
+|---|---|
+| Harness | "Mặc định" = `RUNNER_HARNESS` (hoặc `RUNNER_REVIEW_HARNESS` cho agent review), hoặc chọn hẳn `claude` / `gemini` |
+| Model | Trống = mặc định của CLI. Claude `--model <m>`, Gemini `-m <m>` (**chưa kiểm chứng**). Chỉ nhận chữ, số, `. : [ ] / -` |
+| Bật | Tắt → nút của agent biến mất khỏi menu và gợi ý ▶; runner từ chối nếu vẫn nhận lệnh |
+
+Lưu theo máy ở `~/.work-monitor/agents.json` (`RUNNER_AGENTS_FILE`), nên nhà và công ty cấu hình độc lập. Phiên Claude chỉ tiếp tục khi agent đó đang dùng harness `claude`.
+
+**✎ Sửa skill** mở form sửa SKILL.md mà giữ nguyên khuôn:
+
+| Phần | Sửa được? | Lý do |
+|---|---|---|
+| `name`, tiêu đề `# name` | 🔒 | Tên thư mục; runner tìm skill theo tên |
+| `description` | ✏️ một dòng, ≤ 1024 ký tự; có `: ` thì tự đặt trong nháy kép | |
+| Đoạn dặn chung, nội dung từng mục `##` | ✏️ | |
+| Tên / thứ tự mục | 🔒 | Tên mode gắn với nút trên board |
+| `## Report status (Work Monitor)` | 🔒 cả mục | Board đọc `status.jsonl` theo mục này |
+
+Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối code, khối ``` chưa đóng, file đã đổi từ lúc mở form (409 — chữ đang gõ vẫn giữ). Ghi thẳng vào file trong repo (giữ CRLF), lần chạy sau dùng bản mới; xem / hoàn tác bằng git. Form **không** kiểm tra tên file output trong nội dung (đổi `PLAN.md` thì board không thấy file). Thêm agent / mode mới vẫn làm bằng code (`ACTIONS` trong `monitor/lib/runner.js`).
+
 ## 3. Cách chạy
 
 - **Nội dung SKILL.md được đưa thẳng vào prompt** → không cần cài skill vào repo FE hay global; harness nào cũng chạy được.
@@ -86,6 +112,7 @@ Board **tự ghi sự kiện** cho mỗi lượt chạy → không phụ thuộc
 - **Chống CSRF**: mọi POST phải có header `Origin` đúng của board **và** token ngẫu nhiên sinh lúc khởi động, nhúng trong trang. Trang web lạ không gọi được `/api/run`.
 - **Diff / Editor**: server chỉ đọc worktree của đúng mã task (tra từ `git worktree list`). `RUNNER_EDITOR` chỉ lấy từ `.env`, không bao giờ từ request; thư mục là một tham số riêng. Windows chạy qua `cmd.exe` (editor thường là shim `.cmd`), nên đường dẫn có `"` hoặc `%` bị từ chối. Đã thử: `node <script>` nhận đúng đường dẫn; Zed / Sublime Merge trên Windows **chưa kiểm chứng**.
 - Mã task phải khớp `^[A-Z][A-Z0-9]+-\d+$`, hành động phải nằm trong danh sách cho phép, git chạy bằng `execFile` (không qua shell).
+- **⚙ Agents / ✎ Sửa skill**: tên agent phải là một thư mục skill có thật (không đi được ra ngoài `RUNNER_SKILLS_DIR`); harness chỉ `claude` / `gemini`; model qua regex trước khi vào dòng lệnh; file ghi bằng tmp + rename.
 
 ## 6. Cấu hình (`monitor/.env`)
 
@@ -95,6 +122,7 @@ RUNNER_BASE_BRANCH=main
 # RUNNER_WORKTREE_ROOT=C:/work/fe-app-worktrees
 RUNNER_HARNESS=claude            # công ty: gemini
 # RUNNER_REVIEW_HARNESS=claude    # mặc định = RUNNER_HARNESS
+# RUNNER_AGENTS_FILE=...           # cài đặt ⚙ Agents; mặc định ~/.work-monitor/agents.json
 # RUNNER_EDITOR=code --profile review   # nút 📝 Editor; mặc định: code (smerge, zed… chưa kiểm chứng trên Windows)
 ```
 

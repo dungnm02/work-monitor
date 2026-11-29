@@ -69,10 +69,12 @@ RUNNER_REPO=C:/work/fe-app        # repo FE duy nhất
 RUNNER_BASE_BRANCH=main
 RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty: gemini
 # RUNNER_REVIEW_HARNESS=...       # mặc định = harness chính, phiên mới
+# RUNNER_AGENTS_FILE=...          # cài đặt ⚙ Agents, mặc định ~/.work-monitor/agents.json
 # RUNNER_EDITOR=code --profile review   # nút 📝 Editor, mặc định: code
 ```
 
-- Thẻ có nút **▶** cho bước gợi ý và menu **⋯ Chạy agent**. Mỗi lần bấm có thể kèm ghi chú (link tài liệu BA, phương án đã chọn...).
+- Thẻ có nút **▶** cho bước gợi ý và menu **⋯ Chạy agent** (nhóm theo agent = skill). Mỗi lần bấm có thể kèm ghi chú (link tài liệu BA, phương án đã chọn...).
+- **⚙ Agents** (header): chọn harness / model / bật-tắt cho từng agent, lưu theo máy. **✎ Sửa skill**: form sửa SKILL.md, khoá tên, tên mục và mục Report status. Chi tiết: [docs/05 mục 2b](../docs/05-agent-runner.md#2b-agent--skill-cấu-hình-và-sửa-trên-board).
 - Lần đầu chạy một task: board tạo **worktree** `<repo>-worktrees/<KEY>` trên nhánh `feature/<KEY>-<slug>` — repo chính không bị đổi nhánh. Repo chính đang ở nhánh của task → chạy luôn ở đó.
 - Đang chạy: thẻ ở 🤖, có **⏹ Huỷ** và **📜 Log** (log nằm ở `.agent-work/<KEY>/runs/` trong worktree; restart board vẫn mở được log của lần chạy mới nhất).
 - Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log"; hết quota harness → 🙋 "Hết quota harness — reset <giờ>" (không đỏ; text Gemini chưa kiểm chứng).
