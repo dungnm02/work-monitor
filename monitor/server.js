@@ -63,7 +63,7 @@ function state() {
   if (runner) {
     for (const c of board.cards) {
       c.running = runner.isRunning(c.key);
-      c.hasLog = runner.hasLog(c.key);
+      c.hasLog = runner.hasLog(c.key, c.cwd);
       c.suggest = c.column === 'done' || c.running ? null : suggestAction(c);
     }
   }
@@ -127,7 +127,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && url.pathname === '/api/log') {
-      const text = runner && runner.logTail(url.searchParams.get('key') || '');
+      const key = url.searchParams.get('key') || '';
+      const card = runner && state().cards.find((c) => c.key === key);
+      const text = card ? runner.logTail(key, card.cwd) : null;
       return send(res, text == null ? 404 : 200, text == null ? 'Chưa có log' : text, 'text/plain; charset=utf-8');
     }
 

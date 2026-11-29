@@ -228,8 +228,21 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     else run.child.kill();
   }
 
-  function logTail(key, bytes = 20000) {
-    const file = lastLog.get(key);
+  // Newest *.log in <dir>/.agent-work/<KEY>/runs/ — survives a board restart. Read only: never creates dirs.
+  function latestLog(key, dir) {
+    if (!dir || !KEY_RE.test(key || '')) return null;
+    const runsDir = path.join(dir, '.agent-work', key, 'runs');
+    try {
+      const names = fs.readdirSync(runsDir, { withFileTypes: true }).filter((d) => d.isFile() && d.name.endsWith('.log')).map((d) => d.name).sort();
+      return names.length ? path.join(runsDir, names[names.length - 1]) : null;
+    } catch {
+      return null;
+    }
+  }
+  const logFile = (key, dir) => lastLog.get(key) || latestLog(key, dir);
+
+  function logTail(key, dir, bytes = 20000) {
+    const file = logFile(key, dir);
     if (!file) return null;
     try {
       const buf = fs.readFileSync(file);
@@ -240,7 +253,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
   }
 
   const running = () => [...runs].map(([key, r]) => ({ key, action: r.action, harness: r.harness, startedAt: new Date(r.startedAt).toISOString() }));
-  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key) => lastLog.has(key) };
+  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir) };
 }
 
 function runnerConfigFromEnv(env = process.env) {
