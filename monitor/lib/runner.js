@@ -64,6 +64,11 @@ const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenc
 function harnessCommand(harness, action, platform = process.platform, session = null) {
   if (harness === 'claude') {
     const args = ['-p', QUERY, '--permission-mode', 'acceptEdits'];
+    // Sync runs (agent-jira): only the tools they are given, no session.
+    if (action.sync) {
+      if (action.tools && action.tools.length) args.push('--allowedTools', ...action.tools);
+      return { cmd: 'claude', args };
+    }
     // Before --allowedTools: that flag is variadic.
     if (session) args.push(session.resume ? '--resume' : '--session-id', session.id);
     const allowed = [];
@@ -76,6 +81,7 @@ function harnessCommand(harness, action, platform = process.platform, session = 
   if (harness === 'gemini') {
     const args = ['--approval-mode', 'auto_edit']; // session ignored: Gemini resume flags not implemented (unverified)
     if (action.verify) args.push('--allowed-tools', 'run_shell_command(npm run verify)'); // deprecated flag, unverified
+    if (action.sync && action.tools && action.tools.length) args.push('--allowed-tools', ...action.tools); // unverified, like the flag above
     args.push('-p', QUERY);
     // Headless Gemini refuses untrusted folders (exit 55); the worktree is the user's own repo, created by the board.
     const env = { GEMINI_CLI_TRUST_WORKSPACE: 'true' };

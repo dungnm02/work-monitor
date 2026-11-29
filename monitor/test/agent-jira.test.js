@@ -1,0 +1,124 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { agentAdapter, buildSyncPrompt } = require('../lib/agent-jira');
+const { adapterFromEnv } = require('../lib/jira');
+const { harnessCommand } = require('../lib/runner');
+
+const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-agent-')), 'sprint.json');
+
+// Fake agent: reads the prompt on stdin, then writes a sprint to the file named by WM_SPRINT.
+const FAKE_SYNC = "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{require('fs').writeFileSync(process.env.WM_SPRINT,JSON.stringify({sprint:{name:'S9'},issues:[]}));});";
+
+test('getSprint: missing file, valid file, wrong shape', async () => {
+  const file = tmpFile();
+  const a = agentAdapter({ file, harness: 'claude' });
+  await assert.rejects(a.getSprint(), /Chưa đồng bộ/);
+  fs.writeFileSync(file, JSON.stringify({ sprint: { name: 'S1' }, issues: [{ key: 'ABC-1' }] }));
+  assert.deepEqual(await a.getSprint(), { sprint: { name: 'S1' }, issues: [{ key: 'ABC-1' }] });
+  fs.writeFileSync(file, JSON.stringify({ sprint: null }));
+  await assert.rejects(a.getSprint(), /sai định dạng/);
+});
+
+test('logWork appends to the outbox; pending() counts ids without a done line', async () => {
+  const file = tmpFile();
+  const dir = path.dirname(file);
+  const a = agentAdapter({ file, harness: 'claude' });
+  assert.equal(a.pending(), 0);
+  await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: null });
+  await a.logWork('ABC-2', { minutes: 60, started: '2026-11-30T10:00:00.000+0000', remainingMinutes: 120 });
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1].comment, '');
+  assert.equal(lines[1].remainingMinutes, 120);
+  assert.equal(a.pending(), 2);
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: lines[0].id, ok: true })}\nnot json\n`);
+  assert.equal(a.pending(), 1);
+  assert.equal(a.syncState().pending, 1);
+});
+
+test('sync: runs the fake agent, writes the sprint, reports state; a second sync while running is refused', async () => {
+  const file = tmpFile();
+  let onDone;
+  const finished = new Promise((r) => { onDone = r; });
+  const commandFor = () => ({ cmd: process.execPath, args: ['-e', FAKE_SYNC], env: { WM_SPRINT: file } });
+  const a = agentAdapter({ file, harness: 'claude', commandFor, onDone });
+  assert.equal(a.sync(), true);
+  assert.equal(a.sync(), false);
+  await finished;
+  assert.equal((await a.getSprint()).sprint.name, 'S9');
+  const st = a.syncState();
+  assert.equal(st.syncing, false);
+  assert.equal(st.syncError, null);
+  assert.ok(st.lastSync);
+});
+
+test('sync: non-zero exit -> syncError names the exit code and the log', async () => {
+  const file = tmpFile();
+  let onDone;
+  const finished = new Promise((r) => { onDone = r; });
+  const commandFor = () => ({ cmd: process.execPath, args: ['-e', 'process.stdin.resume();process.stdin.on("end",()=>process.exit(2))'] });
+  const a = agentAdapter({ file, harness: 'claude', commandFor, onDone });
+  a.sync();
+  await finished;
+  assert.match(a.syncState().syncError, /exit 2/);
+  assert.equal(a.syncState().syncing, false);
+});
+
+test('sync: exit 0 without writing the sprint file -> syncError', async () => {
+  const file = tmpFile();
+  let onDone;
+  const finished = new Promise((r) => { onDone = r; });
+  const commandFor = () => ({ cmd: process.execPath, args: ['-e', 'process.stdin.resume();process.stdin.on("end",()=>process.exit(0))'] });
+  const a = agentAdapter({ file, harness: 'claude', commandFor, onDone });
+  a.sync();
+  await finished;
+  assert.match(a.syncState().syncError, /không cập nhật/);
+});
+
+test('sync: a harness that cannot start -> syncError from the spawn error', async () => {
+  const file = tmpFile();
+  let onDone;
+  const finished = new Promise((r) => { onDone = r; });
+  const commandFor = () => ({ cmd: 'wm-no-such-binary-xyz', args: [] });
+  const a = agentAdapter({ file, harness: 'claude', commandFor, onDone });
+  a.sync();
+  await finished;
+  assert.ok(a.syncState().syncError);
+  assert.equal(a.syncState().syncing, false);
+});
+
+test('sync passes harness, tools and skill to the command builder', () => {
+  const file = tmpFile();
+  const seen = [];
+  const commandFor = (h, action, platform) => { seen.push([h, action, platform]); return { cmd: process.execPath, args: ['-e', ''] }; };
+  agentAdapter({ file, harness: 'gemini', commandFor, platform: 'linux', tools: ['Bash'] }).sync();
+  assert.deepEqual(seen, [['gemini', { sync: true, tools: ['Bash'] }, 'linux']]);
+});
+
+test('buildSyncPrompt names the outbox, done file, sprint file and skill', () => {
+  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/worklog-outbox.jsonl', done: '/w/worklog-done.jsonl', skill: 'company-jira' });
+  assert.match(p, /\/w\/worklog-outbox\.jsonl/);
+  assert.match(p, /\/w\/worklog-done\.jsonl/);
+  assert.match(p, /Overwrite \/w\/sprint\.json/);
+  assert.match(p, /named "company-jira"/);
+  assert.doesNotMatch(buildSyncPrompt({ file: 'a', outbox: 'b', done: 'c', skill: null }), /named/);
+});
+
+test('harnessCommand for sync: claude gets --allowedTools and no session; gemini gets --allowed-tools', () => {
+  const c = harnessCommand('claude', { sync: true, tools: ['Bash(foo)'] }, 'linux');
+  assert.equal(c.args[c.args.indexOf('--allowedTools') + 1], 'Bash(foo)');
+  assert.ok(!c.args.includes('--session-id') && !c.args.includes('--resume'));
+  const g = harnessCommand('gemini', { sync: true, tools: ['Bash'] }, 'linux');
+  assert.equal(g.args[g.args.indexOf('--allowed-tools') + 1], 'Bash');
+  assert.ok(!harnessCommand('claude', { sync: true, tools: [] }, 'linux').args.includes('--allowedTools'));
+});
+
+test('adapterFromEnv JIRA_ADAPTER=agent builds the agent adapter', () => {
+  const a = adapterFromEnv({ JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: tmpFile(), JIRA_SYNC_TOOLS: 'Bash Read' });
+  assert.equal(a.name, 'agent');
+  assert.equal(typeof a.sync, 'function');
+});
