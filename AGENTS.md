@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## What this repo is
-A workspace for redesigning a frontend developer's daily task / code-review workflow with AI agents, and (next) **monitoring that workflow** so a human knows when an AI step is done or needs attention. It is mostly documentation plus agent skills — there is no application code yet.
+A workspace for redesigning a frontend developer's daily task / code-review workflow with AI agents, and **monitoring that workflow** so a human knows when an AI step is done or needs attention. It is documentation, agent skills, and the Work Monitor app in `monitor/`.
 
 ## Structure
 - `docs/01-workflow-breakdown.md` — the workflow split into minimal steps (A1…H3, RD1…RI12) with AI-level labels.
@@ -20,7 +20,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 ## Rules
 1. Keep step IDs consistent across docs. Renaming / adding a step in one doc → update every reference (`grep` the ID).
 2. Do not install anything (global skills, plugins, packages) unless the user asks. Upgrade the existing skills instead.
-3. Edit skills only under `.agents/skills/`. Keep the `name:` in frontmatter equal to the folder name.
+3. Edit skills only under `.agents/skills/`. Keep the `name:` in frontmatter equal to the folder name. Keep the section headings and the `## Report status (Work Monitor)` section intact: the board's skill form and status parser rely on them.
 4. Prefer the smallest change; do not add tools or files the current step does not need.
 5. Unverified facts about third-party tools (harness hooks, CLI flags) must be marked as unverified in docs.
 6. Run `npm test` after changing anything under `monitor/`.
