@@ -43,3 +43,10 @@ test('diff2html (vendored): escapes file text and names, parses worktreeDiff unt
   assert.deepEqual([f.newName, f.isNew, f.addedLines], ['n.js', true, 2]);
   assert.deepEqual([bin.newName, bin.isBinary], ['i.bin', true]);
 });
+
+test('agents dialog: header button, dialog and POST route are in the page (⚙ Agents)', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  assert.match(html, /<button id="agentsBtn"/);
+  assert.match(html, /<dialog id="agentsDlg"/);
+  assert.match(html, /post\('\/api\/agents'/, 'the dialog posts to the route');
+});

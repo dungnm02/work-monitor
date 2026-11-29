@@ -2,9 +2,11 @@
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn, execFileSync, execFile } = require('child_process');
 const { taskKeyFromBranch } = require('./board');
+const { agentSettings, readAgents, settingsOf } = require('./agents');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -70,6 +72,7 @@ function harnessCommand(harness, action, platform = process.platform, session = 
       return { cmd: 'claude', args };
     }
     // Before --allowedTools: that flag is variadic.
+    if (action.model) args.push('--model', action.model);
     if (session) args.push(session.resume ? '--resume' : '--session-id', session.id);
     const allowed = [];
     if (action.verify) allowed.push('Bash(npm run verify)');
@@ -80,6 +83,7 @@ function harnessCommand(harness, action, platform = process.platform, session = 
   }
   if (harness === 'gemini') {
     const args = ['--approval-mode', 'auto_edit']; // session ignored: Gemini resume flags not implemented (unverified)
+    if (action.model) args.push('-m', action.model); // unverified
     if (action.verify) args.push('--allowed-tools', 'run_shell_command(npm run verify)'); // deprecated flag, unverified
     if (action.sync && action.tools && action.tools.length) args.push('--allowed-tools', ...action.tools); // unverified, like the flag above
     args.push('-p', QUERY);
@@ -239,6 +243,8 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
     const action = ACTIONS[actionId];
     if (!action) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
+    const agent = agentSettings(config.agentsFile, action.skill, action.review ? config.reviewHarness : config.harness);
+    if (!agent.enabled) throw new Error(`Agent ${action.skill} đang tắt — bật lại trong ⚙ Agents`);
     if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
 
     const { dir } = ensureWorktree({ repo: config.repo, base: config.base, root: config.worktreeRoot, key, title });
@@ -252,7 +258,8 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
 
     const skillDir = path.join(config.skillsDir, action.skill);
     const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase });
-    const harness = action.review ? config.reviewHarness : config.harness;
+    const harness = agent.harness;
+    const runAction = agent.model ? { ...action, model: agent.model } : action;
     // Claude non-review actions keep one session per (task, action); review actions always start fresh (unbiased).
     // Resume re-sends the full skill prompt on stdin, so each re-run grows the conversation by one SKILL.md.
     const sessionful = harness === 'claude' && !action.review;
@@ -280,7 +287,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       try { spawnOnce(s, note); } catch (e) { finish(-1, e.message); }
     };
     const spawnOnce = (s, note) => {
-      const cmd = commandFor(harness, action, process.platform, s);
+      const cmd = commandFor(harness, runAction, process.platform, s);
       out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: { ...process.env, ...cmd.env }, windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       run.child = child;
@@ -356,9 +363,15 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
 
   // Action ids with a saved session for this task — survives a board restart. Read only: never creates dirs.
   function resumable(key, dir) {
-    if (!dir || !KEY_RE.test(key || '') || config.harness !== 'claude') return [];
+    if (!dir || !KEY_RE.test(key || '')) return [];
     const sessions = readSessions(path.join(dir, '.agent-work', key));
-    return Object.keys(ACTIONS).filter((id) => !ACTIONS[id].review && savedSession(sessions, id, config.harness));
+    const agents = readAgents(config.agentsFile);
+    return Object.keys(ACTIONS).filter((id) => {
+      const a = ACTIONS[id];
+      if (a.review) return false;
+      const s = settingsOf(agents, a.skill, config.harness);
+      return s.enabled && s.harness === 'claude' && !!savedSession(sessions, id, 'claude');
+    });
   }
 
   // Task key -> worktree dir; a git error (repo moved / not a repo) hides the buttons instead of breaking the board.
@@ -398,6 +411,8 @@ function runnerConfigFromEnv(env = process.env) {
     // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
     jiraBase: env.JIRA_BASE_URL || null,
     editor: env.RUNNER_EDITOR || 'code',
+    // Per-agent harness / model / enabled, set from the board's ⚙ Agents dialog.
+    agentsFile: path.resolve(env.RUNNER_AGENTS_FILE || path.join(os.homedir(), '.work-monitor', 'agents.json')),
   };
 }
 

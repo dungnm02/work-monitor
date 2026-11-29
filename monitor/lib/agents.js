@@ -1,0 +1,77 @@
+// Per-agent settings (harness / model / enabled) for the runner, kept per machine in a JSON file.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const HARNESSES = ['claude', 'gemini'];
+const MODEL_RE = /^[A-Za-z0-9._:\[\]\/-]{1,80}$/;
+const SKILL_RE = /^[a-z0-9-]+$/;
+
+function readAgents(file) {
+  try {
+    const o = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  } catch {
+    return {};
+  }
+}
+
+// Invalid values in a hand-edited file fall back to the defaults instead of reaching the CLI.
+function settingsOf(agents, skill, defaultHarness) {
+  const e = agents[skill] && typeof agents[skill] === 'object' ? agents[skill] : {};
+  return {
+    harness: HARNESSES.includes(e.harness) ? e.harness : defaultHarness,
+    model: typeof e.model === 'string' && MODEL_RE.test(e.model) ? e.model : null,
+    enabled: e.enabled !== false,
+  };
+}
+
+function agentSettings(file, skill, defaultHarness) {
+  return settingsOf(readAgents(file), skill, defaultHarness);
+}
+
+function saveAgent(file, skill, { harness, model, enabled }) {
+  if (!SKILL_RE.test(skill || '')) throw new Error(`Tên agent không hợp lệ: ${skill}`);
+  const h = harness == null ? '' : String(harness).trim();
+  if (h !== '' && !HARNESSES.includes(h)) throw new Error(`Harness không hỗ trợ: ${h}`);
+  const m = model == null ? '' : String(model).trim();
+  if (m !== '' && !MODEL_RE.test(m)) throw new Error(`Model không hợp lệ: ${m} (chỉ chữ, số, . : [ ] / -, tối đa 80 ký tự)`);
+  if (typeof enabled !== 'boolean') throw new Error('Trạng thái bật/tắt phải là true hoặc false');
+
+  const all = readAgents(file);
+  const entry = all[skill] && typeof all[skill] === 'object' ? { ...all[skill] } : {};
+  delete entry.harness;
+  delete entry.model;
+  delete entry.enabled;
+  if (h) entry.harness = h;
+  if (m) entry.model = m;
+  if (!enabled) entry.enabled = false; // only the off switch is stored: true is the default
+  if (Object.keys(entry).length) all[skill] = entry;
+  else delete all[skill];
+
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // tmp + rename: the runner reads this file on every board refresh.
+  fs.writeFileSync(file + '.tmp', JSON.stringify(all, null, 2) + '\n');
+  fs.renameSync(file + '.tmp', file);
+}
+
+// One row per skill folder (has SKILL.md) — the board's ⚙ Agents dialog.
+function listAgents(skillsDir, actions, file, config) {
+  let names;
+  try {
+    names = fs.readdirSync(skillsDir).filter((n) => fs.existsSync(path.join(skillsDir, n, 'SKILL.md'))).sort();
+  } catch {
+    return [];
+  }
+  const agents = readAgents(file);
+  return names.map((name) => {
+    const text = fs.readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8');
+    const desc = /^description:\s*(.*)$/m.exec(text);
+    const acts = Object.keys(actions).filter((id) => actions[id].skill === name);
+    const review = acts.some((id) => actions[id].review);
+    const defaultHarness = review ? config.reviewHarness : config.harness;
+    return { name, description: desc ? desc[1].trim() : '', actions: acts, review, ...settingsOf(agents, name, defaultHarness), defaultHarness };
+  });
+}
+
+module.exports = { HARNESSES, MODEL_RE, readAgents, settingsOf, agentSettings, saveAgent, listAgents };
