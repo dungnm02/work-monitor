@@ -93,6 +93,16 @@
   #workDlg { width: min(460px, 92vw); }
   #workDlg .actions { padding: 0 16px 12px; justify-content: flex-end; }
   .prompt { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--ai-line); padding: 8px 12px; border-radius: 12px; z-index: 3; }
+  #agentsDlg { width: min(640px, 94vw); }
+  .agents-hint { margin: 0; padding: 10px 16px 0; color: var(--muted); font-size: 12px; }
+  .agents { display: grid; gap: 10px; padding: 12px 16px 16px; max-height: 70vh; overflow: auto; }
+  .agent { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .agent-desc { color: var(--muted); font-size: 12px; }
+  .agent .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .agent-ctl { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; }
+  .agent-ctl label { display: flex; align-items: center; gap: 6px; }
+  .agent-ctl select, .agent-ctl input[type="text"] { font: inherit; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
+  .agent-ctl input[type="text"] { width: 150px; max-width: 100%; }
   .prompt[hidden] { display: none; }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 10px; max-width: min(90vw, 520px); }
   @media (max-width: 700px) { main { grid-template-columns: 1fr; } .col { min-height: auto; } }
@@ -114,6 +124,7 @@
   <span class="spacer"></span>
   <span class="meta"><span class="dot" id="conn"></span><span id="connText">Mất kết nối</span></span>
   <button id="notifyBtn" type="button">🔔 Bật thông báo</button>
+  <button id="agentsBtn" type="button" hidden title="Agent: harness, model, bật/tắt">⚙ Agents</button>
   <button id="reportBtn" type="button" title="Copy báo cáo OE / giờ đã log / % vượt của sprint">📋 Báo cáo</button>
   <button id="refreshBtn" type="button">↻ Tải lại sprint</button>
 </header>
@@ -125,6 +136,11 @@
   <pre id="logPre"></pre>
   <div id="logMd" class="md" hidden></div>
   <div id="logDiff" hidden></div>
+</dialog>
+<dialog id="agentsDlg" aria-labelledby="agentsTitle">
+  <header><b id="agentsTitle">⚙ Agents</b><span class="spacer"></span><button type="button" id="agentsClose">Đóng</button></header>
+  <p class="agents-hint">Lưu theo máy (~/.work-monitor/agents.json). Model để trống = mặc định của CLI.</p>
+  <div id="agentsList" class="agents"></div>
 </dialog>
 <div class="prompt" id="promptToast" role="status" hidden>
   <span id="promptText"></span>
@@ -200,6 +216,7 @@ function render(state) {
   const ri = $('runnerInfo');
   ri.hidden = !state.runner.enabled;
   if (state.runner.enabled) ri.textContent = `▶ Runner: ${state.runner.harness} · review: ${state.runner.reviewHarness}`;
+  $('agentsBtn').hidden = !state.runner.enabled;
   const waiting = state.cards.filter((c) => c.column === 'you').length;
   document.title = waiting ? `(${waiting}) Work Monitor` : 'Work Monitor';
 
@@ -272,13 +289,56 @@ function actionsHtml(c) {
   const wt = c.worktree ? `<button type="button" data-act="diff" data-key="${esc(c.key)}" title="Thay đổi trong worktree so với nhánh gốc">🔀 Diff</button><button type="button" data-act="editor" data-key="${esc(c.key)}" title="Mở worktree bằng RUNNER_EDITOR">📝 Editor</button>` : '';
   if (c.running) return `<button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button>${log}${wt}`;
   const label = (id) => (r.actions.find((a) => a.id === id) || {}).label || id;
+  const skillOf = (id) => (r.actions.find((a) => a.id === id) || {}).skill || '';
   const res = c.resumable || [];
   const cont = c.suggest && res.includes(c.suggest);
-  const primary = c.suggest ? `<button type="button" class="primary" data-act="run" data-key="${esc(c.key)}" data-action="${esc(c.suggest)}"${cont ? ' title="Tiếp tục phiên trước"' : ''}>▶ ${cont ? '↻ ' : ''}${esc(label(c.suggest))}</button>` : '';
+  const primary = c.suggest ? `<button type="button" class="primary" data-act="run" data-key="${esc(c.key)}" data-action="${esc(c.suggest)}" title="${esc(skillOf(c.suggest) + (cont ? ' · Tiếp tục phiên trước' : ''))}">▶ ${cont ? '↻ ' : ''}${esc(label(c.suggest))}</button>` : '';
   const fresh = res.map((id) => `<option value="${esc(id)}|new">${esc(label(id))} · phiên mới</option>`).join('');
-  const menu = `<select data-act="run-menu" data-key="${esc(c.key)}"><option value="">⋯ Chạy agent</option>${r.actions.map((a) => `<option value="${esc(a.id)}">${res.includes(a.id) ? '↻ ' : ''}${esc(a.label)}</option>`).join('')}${fresh}</select>`;
+  // One optgroup per agent (ACTIONS order of first appearance); actions of disabled agents are left out.
+  const off = new Set((r.agents || []).filter((a) => !a.enabled).map((a) => a.name));
+  const groups = new Map();
+  for (const a of r.actions) if (!off.has(a.skill)) groups.set(a.skill, [...(groups.get(a.skill) || []), a]);
+  const opts = [...groups].map(([skill, acts]) => `<optgroup label="${esc(skill)}">${acts.map((a) => `<option value="${esc(a.id)}">${res.includes(a.id) ? '↻ ' : ''}${esc(a.label)}</option>`).join('')}</optgroup>`).join('');
+  const menu = `<select data-act="run-menu" data-key="${esc(c.key)}"><option value="">⋯ Chạy agent</option>${opts}${fresh ? `<optgroup label="Phiên mới">${fresh}</optgroup>` : ''}</select>`;
   return `${primary}${menu}${log}${wt}`;
 }
+
+// ⚙ Agents: rows are drawn on open and after a failed save only, so SSE updates never reset a field being typed in.
+function agentRowHtml(a) {
+  const head = `<div><b>${esc(a.name)}</b></div>${a.description ? `<div class="agent-desc">${esc(a.description)}</div>` : ''}`;
+  if (!a.actions.length) return `<div class="agent">${head}<div class="agent-desc">Chưa có nút trên board</div></div>`;
+  const label = (id) => (current.runner.actions.find((x) => x.id === id) || {}).label || id;
+  const chips = a.actions.map((id) => `<span class="chip">${esc(label(id))}</span>`).join('');
+  const sel = a.harness === a.defaultHarness ? '' : a.harness; // the file stores nothing for the default
+  const harness = [['', `Mặc định (${a.defaultHarness})`], ['claude', 'claude'], ['gemini', 'gemini']]
+    .map(([v, t]) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  return `<div class="agent" data-agent="${esc(a.name)}">${head}<div class="chips">${chips}</div>
+    <div class="agent-ctl">
+      <label>Harness <select>${harness}</select></label>
+      <label>Model <input type="text" value="${esc(a.model || '')}" placeholder="mặc định" maxlength="80"></label>
+      <label><input type="checkbox"${a.enabled ? ' checked' : ''}> Bật</label>
+    </div></div>`;
+}
+function renderAgents() {
+  const list = current.runner.agents || [];
+  $('agentsList').innerHTML = list.length ? list.map(agentRowHtml).join('') : '<div class="agent-desc">Không có skill nào trong thư mục skills.</div>';
+}
+function openAgents() {
+  renderAgents();
+  if (!$('agentsDlg').open) $('agentsDlg').showModal();
+}
+async function saveAgentRow(row) {
+  const body = { name: row.dataset.agent, harness: row.querySelector('select').value, model: row.querySelector('input[type="text"]').value.trim(), enabled: row.querySelector('input[type="checkbox"]').checked };
+  let res = null;
+  try { res = await post('/api/agents', body); } catch { /* toast below */ }
+  if (!res?.ok) {
+    toast((res && (await res.json().catch(() => ({}))).reason) || 'Không lưu được agent');
+    renderAgents(); // put the controls back to what the server has
+  }
+}
+$('agentsBtn').addEventListener('click', openAgents);
+$('agentsClose').addEventListener('click', () => $('agentsDlg').close());
+$('agentsList').addEventListener('change', (e) => { const row = e.target.closest('.agent[data-agent]'); if (row) saveAgentRow(row); });
 
 async function runAction(key, action, session) {
   const note = prompt(`${key} · ${action}${session === 'new' ? ' · phiên mới' : ''}

@@ -187,6 +187,32 @@ test('harness commands: constants only, gemini quoted for cmd.exe on Windows', (
   assert.throws(() => harnessCommand('cursor', ACTIONS.analyze), /không hỗ trợ/);
 });
 
+test('per-agent model flag: claude before the variadic --allowedTools, gemini after the approval mode', () => {
+  const c = harnessCommand('claude', { ...ACTIONS.implement, model: 'sonnet' }, 'linux');
+  assert.deepEqual(c.args.slice(4), ['--model', 'sonnet', '--allowedTools', 'Bash(npm run verify)']);
+  assert.deepEqual(harnessCommand('gemini', { ...ACTIONS.analyze, model: 'sonnet' }, 'linux').args, ['--approval-mode', 'auto_edit', '-m', 'sonnet', '-p', 'Follow the instructions given on stdin exactly.']);
+});
+
+test('agents file: a disabled skill refuses to start; harness and model come from the file', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-agents-run-'));
+  const agentsFile = path.join(dir, 'agents.json');
+  fs.writeFileSync(agentsFile, JSON.stringify({ 'code-implementer': { enabled: false }, 'requirement-analyzer': { harness: 'gemini', model: 'sonnet' } }));
+  const { root, repo } = tempRepo();
+  const seen = [];
+  let resolveEnd;
+  const ended = new Promise((r) => { resolveEnd = r; });
+  const runner = createRunner({
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: null, agentsFile },
+    appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
+    commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
+  });
+  assert.throws(() => runner.start({ key: 'ABC-120', title: 'x', action: 'implement' }), /đang tắt/);
+  const info = runner.start({ key: 'ABC-121', title: 'x', action: 'analyze' });
+  await ended;
+  assert.equal(info.harness, 'gemini');
+  assert.deepEqual(seen, [{ h: 'gemini', model: 'sonnet' }]);
+});
+
 test('prompt carries the Jira site + issue URL only for doc-reading actions with a valid base', () => {
   const p = (action, jiraBase) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', jiraBase });
   const analyze = p(ACTIONS.analyze, 'https://site.atlassian.net/');

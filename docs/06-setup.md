@@ -50,6 +50,12 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 - **Không tự đồng bộ định kỳ** — mỗi lần chạy tốn token. Chỉ chạy khi bạn bấm nút.
 - Agent chạy headless, không ai trả lời câu hỏi. Nếu nó bị chặn quyền (ví dụ không được chạy lệnh shell hay gọi tool), thêm quyền vào `JIRA_SYNC_TOOLS` trong `monitor/.env`, cách nhau bằng dấu cách. Skill công ty cần quyền nào thì **chưa biết**; xem `sync.log` để tìm.
 
+## Chọn harness / model cho từng agent
+
+- Bấm **⚙ Agents** trên header để chọn harness (claude / gemini), model và bật/tắt từng agent (skill). Mỗi thay đổi lưu ngay.
+- File lưu theo máy: `~/.work-monitor/agents.json` (đổi bằng `RUNNER_AGENTS_FILE`). Cài đặt ở đây ưu tiên hơn `RUNNER_HARNESS` / `RUNNER_REVIEW_HARNESS`.
+- Model để trống = mặc định của CLI. Cờ `-m` của gemini **chưa kiểm chứng**.
+
 ## Chưa có
 
 - **Jira công ty qua agent:** chưa thử với skill thật — xem mục "Jira ở công ty" ở trên.

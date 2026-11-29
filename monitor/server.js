@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
+const { listAgents, saveAgent } = require('./lib/agents');
 const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { mdToHtml } = require('./lib/markdown');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
@@ -74,7 +75,10 @@ function state() {
     c.time = timeBadge(c, { today, daysOff, calib });
   }
   board.capacity = capacity(board.cards, { today, daysOff });
+  let agents = [];
   if (runner) {
+    agents = listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig);
+    const off = new Set(agents.filter((a) => !a.enabled).map((a) => a.name));
     const wts = runner.worktreeMap(); // shortcut: one `git worktree list` per state(); cache it if state() gets hot
     for (const c of board.cards) {
       c.worktree = wts.has(c.key);
@@ -82,13 +86,14 @@ function state() {
       c.hasLog = runner.hasLog(c.key, c.cwd);
       c.resumable = runner.resumable(c.key, c.cwd);
       c.suggest = c.column === 'done' || c.running ? null : suggestAction(c);
+      if (c.suggest && off.has(ACTIONS[c.suggest].skill)) c.suggest = null;
     }
   }
   return {
     ...board,
     jira: { adapter: adapter.name, error: jiraError, ...(adapter.syncState ? adapter.syncState() : {}) },
     runner: runner
-      ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label })), running: runner.running() }
+      ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running: runner.running() }
       : { enabled: false },
     generatedAt: new Date().toISOString(),
   };
@@ -281,6 +286,14 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/cancel') {
         if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
         runner.cancel(body.key);
+        return send(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/agents') {
+        if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
+        const b = body || {};
+        if (!listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig).some((a) => a.name === b.name)) return send(res, 404, { ok: false, reason: `Không có agent ${b.name}` });
+        saveAgent(runnerConfig.agentsFile, b.name, { harness: b.harness, model: b.model, enabled: b.enabled });
+        broadcast(true);
         return send(res, 200, { ok: true });
       }
     }
