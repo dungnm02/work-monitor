@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE } = require('../lib/runner');
+const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, editorCommand } = require('../lib/runner');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -475,4 +475,36 @@ test('resumable: only valid non-review entries for the configured harness, read 
   assert.deepEqual(runner.resumable('ABC-402', root), []);
   assert.equal(fs.existsSync(path.join(root, '.agent-work', 'ABC-402')), false, 'read only');
   assert.deepEqual(setup().runner.resumable('ABC-401', root), [], 'gemini config');
+});
+
+test('worktreeDiff: against the merge-base, --stat first, untracked text shown as added, binary skipped (WM-9)', () => {
+  const { root, repo } = tempRepo();
+  const wt = path.join(root, 'wt-ABC-9');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-9-x', wt, 'main');
+  fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(2)\n');
+  fs.writeFileSync(path.join(wt, 'new.js'), 'const a = 1;\n');
+  fs.writeFileSync(path.join(wt, 'img.bin'), Buffer.from([1, 0, 2]));
+  // A later commit on main must not show up as a revert in the task diff.
+  fs.writeFileSync(path.join(repo, 'later.js'), 'x\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'later');
+  const d = worktreeDiff(wt, 'main');
+  assert.match(d, /^app\.js \| 2 \+-/);
+  assert.match(d, /\+const a = 1;$/, 'no extra + line for the final newline');
+  assert.match(d, /^\+console\.log\(2\)$/m);
+  assert.match(d, /^\+const a = 1;$/m);
+  assert.match(d, /img\.bin[\s\S]*binary or large file, not shown/);
+  assert.doesNotMatch(d, /later\.js/);
+  assert.equal(worktrees(repo).get('ABC-9'), path.resolve(wt));
+  assert.equal(worktrees(repo).has('ABC-1'), false);
+});
+
+test('editorCommand: env words + folder as one arg; cmd.exe quoting on Windows; refuses " and % there (WM-9)', () => {
+  assert.deepEqual(editorCommand('code --profile review', '/w/ABC-1', 'linux'), { cmd: 'code', args: ['--profile', 'review', '/w/ABC-1'] });
+  assert.deepEqual(editorCommand('', '/w/ABC-1', 'linux'), { cmd: 'code', args: ['/w/ABC-1'] });
+  const w = editorCommand('code', 'C:\my work\ABC-1', 'win32');
+  assert.equal(w.verbatim, true);
+  assert.deepEqual(w.args.slice(0, 3), ['/d', '/s', '/c']);
+  assert.equal(w.args[3], '"code "C:\my work\ABC-1""');
+  assert.throws(() => editorCommand('code', 'C:\a%PATH%\ABC-1', 'win32'));
 });

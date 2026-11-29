@@ -116,18 +116,25 @@ function buildPrompt({ skillText, skillDir, action, key, title, note, base, jira
   ].filter((l) => l !== '').join('\n');
 }
 
-const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+
+// Task key -> worktree dir, for every worktree on a task branch (the main repo included). Read only.
+function worktrees(repo) {
+  const out = new Map();
+  for (const block of git(repo, ['worktree', 'list', '--porcelain']).split(/\n\n/)) {
+    const p = /^worktree (.+)$/m.exec(block);
+    const b = /^branch refs\/heads\/(.+)$/m.exec(block);
+    const key = p && b && taskKeyFromBranch(b[1]);
+    if (key) out.set(key, path.resolve(p[1]));
+  }
+  return out;
+}
 
 // Where the agent runs for this task: an existing worktree / the main repo if it is on the task branch / a new worktree.
 function ensureWorktree({ repo, base, root, key, title }) {
   if (taskKeyFromBranch(git(repo, ['rev-parse', '--abbrev-ref', 'HEAD'])) === key) return { dir: repo, created: false };
-  let wtPath = null;
-  for (const block of git(repo, ['worktree', 'list', '--porcelain']).split(/\n\n/)) {
-    const p = /^worktree (.+)$/m.exec(block);
-    const b = /^branch refs\/heads\/(.+)$/m.exec(block);
-    if (p && b && taskKeyFromBranch(b[1]) === key) wtPath = p[1];
-  }
-  if (wtPath) return { dir: path.resolve(wtPath), created: false };
+  const wtPath = worktrees(repo).get(key);
+  if (wtPath) return { dir: wtPath, created: false };
   const dir = path.join(root, key);
   const existing = git(repo, ['branch', '--list', `feature/${key}*`, '--format=%(refname:short)']).split('\n').filter(Boolean);
   const branch = existing[0] || `feature/${key}${slugify(title) ? '-' + slugify(title) : ''}`;
@@ -135,6 +142,20 @@ function ensureWorktree({ repo, base, root, key, title }) {
   if (existing[0]) git(repo, ['worktree', 'add', dir, branch]);
   else git(repo, ['worktree', 'add', '-b', branch, dir, base]);
   return { dir, created: true, branch };
+}
+
+const UNTRACKED_MAX = 200000;
+// Worktree changes since it branched off `base` (merge-base, so later commits on base do not show as reverts),
+// with a --stat summary first and untracked text files shown as all-added. Read only.
+function worktreeDiff(dir, base) {
+  const parts = [git(dir, ['diff', '--merge-base', base, '--stat']), git(dir, ['diff', '--merge-base', base])];
+  for (const f of git(dir, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)) {
+    let buf;
+    try { buf = fs.readFileSync(path.join(dir, f)); } catch { continue; }
+    const body = buf.length > UNTRACKED_MAX || buf.includes(0) ? '(binary or large file, not shown)' : buf.toString('utf8').replace(/\r?\n$/, '').split('\n').map((l) => '+' + l).join('\n');
+    parts.push(`diff --git a/${f} b/${f}\nnew file (untracked)\n--- /dev/null\n+++ b/${f}\n${body}`);
+  }
+  return parts.filter(Boolean).join('\n\n');
 }
 
 function readStatus(dir, key, sinceMs) {
@@ -147,6 +168,19 @@ function readStatus(dir, key, sinceMs) {
   } catch {
     return {};
   }
+}
+
+// RUNNER_EDITOR comes from .env only, never from a request. The folder is one argument, no shell on POSIX.
+// shortcut: words split on spaces (no quoted args); add a parser if an editor path contains spaces
+function editorCommand(editor, dir, platform = process.platform) {
+  const words = String(editor || 'code').trim().split(/\s+/);
+  if (platform === 'win32') {
+    // Editors are often .cmd shims (code.cmd) that need cmd.exe; refuse characters cmd.exe would expand inside quotes.
+    if (/["%]/.test(dir)) throw new Error(`Đường dẫn worktree không mở được bằng cmd.exe: ${dir}`);
+    const line = [...words, dir].map((a) => (/[\s()&^|<>]/.test(a) ? `"${a}"` : a)).join(' ');
+    return { cmd: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], verbatim: true };
+  }
+  return { cmd: words[0], args: [...words.slice(1), dir] };
 }
 
 // Claude Code prints e.g. "You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)" (apostrophe may be ' or ’).
@@ -317,8 +351,26 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     return Object.keys(ACTIONS).filter((id) => !ACTIONS[id].review && savedSession(sessions, id, config.harness));
   }
 
+  // Task key -> worktree dir; a git error (repo moved / not a repo) hides the buttons instead of breaking the board.
+  function worktreeMap() {
+    try { return worktrees(config.repo); } catch { return new Map(); }
+  }
+  function diff(key) {
+    const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
+    return dir ? worktreeDiff(dir, config.base) : null;
+  }
+  function openEditor(key) {
+    const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
+    if (!dir) throw new Error(`${key} chưa có worktree`);
+    const cmd = editorCommand(config.editor, dir);
+    const child = spawn(cmd.cmd, cmd.args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: !!cmd.verbatim });
+    child.on('error', (e) => console.error(`[runner] editor: ${e.message}`));
+    child.unref();
+    return { dir };
+  }
+
   const running = () => [...runs].map(([key, r]) => ({ key, action: r.action, harness: r.harness, startedAt: new Date(r.startedAt).toISOString() }));
-  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), resumable };
+  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), resumable, worktreeMap, diff, openEditor };
 }
 
 function runnerConfigFromEnv(env = process.env) {
@@ -335,7 +387,8 @@ function runnerConfigFromEnv(env = process.env) {
     skillsDir: path.resolve(env.RUNNER_SKILLS_DIR || path.join(__dirname, '..', '..', '.agents', 'skills')),
     // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
     jiraBase: env.JIRA_BASE_URL || null,
+    editor: env.RUNNER_EDITOR || 'code',
   };
 }
 
-module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, usageLimit, createRunner, runnerConfigFromEnv };
+module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };
