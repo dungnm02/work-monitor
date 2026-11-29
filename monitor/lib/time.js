@@ -42,7 +42,46 @@ const hoursLeft = (today, due, daysOff) => workingDays(today, due, daysOff) * HO
 
 const DONE_NO_LOG = 'Done chưa log giờ';
 
-function timeBadge(card, { today, daysOff = [] }) {
+const actualOf = (c) => c.loggedTotal ?? c.logged ?? 0;
+
+// Per analyzer size: actual logged hours / OE over Done cards that have both.
+// shortcut: only the cards the board sees (active sprint); persist Done snapshots if older sprints are needed.
+function calibration(cards) {
+  const out = {};
+  for (const c of cards) {
+    if (c.column !== 'done' || !(c.oe > 0) || !(actualOf(c) > 0) || !SIZE_HOURS[c.analyzerSize]) continue;
+    const s = (out[c.analyzerSize] ||= { n: 0, oe: 0, actual: 0 });
+    s.n++; s.oe += c.oe; s.actual += actualOf(c);
+  }
+  for (const s of Object.values(out)) s.ratio = Math.round((s.actual / s.oe) * 10) / 10;
+  return out;
+}
+
+// Plain-text estimate report for the user to paste: one line per task with an OE or logged time, raise reasons, calibration.
+function estimateReport(cards, events, { sprint, today }) {
+  const lines = [`Báo cáo estimate${sprint ? ` — ${sprint}` : ''} (${today})`, ''];
+  for (const c of cards) {
+    const actual = actualOf(c);
+    if (!(c.oe > 0) && !actual) continue;
+    const done = c.column === 'done';
+    // Done: what it took; open: logged + remaining as the forecast.
+    const total = done ? actual : actual + (c.remaining ?? 0);
+    const parts = [c.oe > 0 ? `OE ${round1(c.oe)}h` : 'chưa có OE', `đã log ${round1(actual)}h`];
+    if (!done && c.remaining != null) parts.push(`còn ${round1(c.remaining)}h`);
+    if (c.oe > 0) parts.push(`${total > c.oe ? '+' : ''}${Math.round((total / c.oe) * 100 - 100)}% so với OE`);
+    lines.push(`- ${c.key} ${c.title}${done ? ' [Done]' : ''}: ${parts.join(' · ')}`);
+    for (const ev of events) {
+      if (ev && ev.event === 'worklog' && ev.task === c.key && ev.reason) lines.push(`  · ${ev.date}: tăng remaining lên ${round1(ev.remainingMinutes / 60)}h — ${ev.reason}`);
+    }
+  }
+  if (lines.length === 2) lines.push('(chưa có task nào có OE hoặc giờ đã log)');
+  const cal = calibration(cards);
+  const sizes = Object.keys(SIZE_HOURS).filter((k) => cal[k]);
+  if (sizes.length) lines.push('', 'Thực tế / OE theo size: ' + sizes.map((k) => `${k} ${cal[k].ratio}× (${cal[k].n} task)`).join(' · '));
+  return lines.join('\n');
+}
+
+function timeBadge(card, { today, daysOff = [], calib = {} }) {
   if (card.column === 'done') {
     return (card.loggedTotal ?? card.logged) ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
   }
@@ -64,7 +103,9 @@ function timeBadge(card, { today, daysOff = [] }) {
   if (start != null && start <= today && card.column === 'todo') flags.push({ id: 'should-start', level: 'warn', text: 'lẽ ra đã bắt đầu' });
   if (analyzed && !oe) {
     const hint = SIZE_HOURS[card.analyzerSize];
-    flags.push({ id: 'missing-oe', level: 'info', text: hint ? `thiếu OE (gợi ý ~${hint}h)` : 'thiếu OE' });
+    const cal = calib[card.analyzerSize];
+    const seen = cal ? `; size ${card.analyzerSize} thực tế ${cal.ratio}× OE, ${cal.n} task` : '';
+    flags.push({ id: 'missing-oe', level: 'info', text: hint ? `thiếu OE (gợi ý ~${hint}h${seen})` : 'thiếu OE' });
   }
   if (due != null && (isWeekend(due) || daysOff.includes(due))) flags.push({ id: 'due-off-day', level: 'info', text: 'hạn rơi vào ngày nghỉ' });
 
@@ -159,4 +200,4 @@ function shouldPrompt(hours, dismissedAt) {
   return hours >= 0.25 && (dismissedAt == null || hours >= dismissedAt + 0.25);
 }
 
-module.exports = { HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt };
+module.exports = { HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt };

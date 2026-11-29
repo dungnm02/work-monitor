@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
-const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
+const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
@@ -64,10 +64,11 @@ function state() {
   const board = buildBoard({ ...jira, events, classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
   const today = localDate(new Date());
   const daysOff = daysOffFor(events, weekOf(today));
+  const calib = calibration(board.cards);
   for (const c of board.cards) {
     c.docs = [...c.docs, ...agentDocs(c)];
     c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
-    c.time = timeBadge(c, { today, daysOff });
+    c.time = timeBadge(c, { today, daysOff, calib });
   }
   board.capacity = capacity(board.cards, { today, daysOff });
   if (runner) {
@@ -127,7 +128,11 @@ async function logWork(body) {
   }
   let warning;
   // The time is already in Jira: an error status here would invite a second log.
-  try { appendEvent({ source: 'board', event: 'worklog', task: b.key, date: b.date, minutes }, EVENTS); } catch { warning = WORKLOG_EVENT_WARNING; }
+  // Remaining set above what Jira's auto-decrease would leave = a raise; its comment is the reason for the estimate report.
+  const before = t.card.remaining;
+  const raised = remainingMinutes != null && before != null && remainingMinutes > Math.max(0, Math.round(before * 60) - minutes);
+  const ev = { source: 'board', event: 'worklog', task: b.key, date: b.date, minutes, ...(remainingMinutes != null && { remainingMinutes }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
+  try { appendEvent(ev, EVENTS); } catch { warning = WORKLOG_EVENT_WARNING; }
   await pollJira();
   return [200, warning ? { ok: true, warning } : { ok: true }];
 }
@@ -185,6 +190,10 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, key, date, dates: t.dates, hours, started, oe, logged, loggedTotal, remaining });
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, state());
+    if (req.method === 'GET' && url.pathname === '/api/report') {
+      const s = state();
+      return send(res, 200, estimateReport(s.cards, readEvents(EVENTS), { sprint: s.sprint && s.sprint.name, today: localDate(new Date()) }), 'text/plain; charset=utf-8');
+    }
     if (req.method === 'GET' && url.pathname === '/api/stream') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write(`data: ${JSON.stringify(state())}\n\n`);

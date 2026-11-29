@@ -96,10 +96,11 @@ flowchart LR
 {"ts":"2026-11-29T10:02:11Z","source":"claude-hook","event":"Stop","task":"ABC-123","cwd":"C:/work/fe-app","session":"…"}
 ```
 
-Sự kiện do board ghi: `move` (kéo thẻ) và `days-off` (ngày nghỉ của tuần, không có `task`, dòng mới nhất của tuần thắng):
+Sự kiện do board ghi: `move` (kéo thẻ), `days-off` (ngày nghỉ của tuần, không có `task`, dòng mới nhất của tuần thắng) và `worklog` (sau khi log vào Jira thành công; `remainingMinutes` khi có set remaining, `reason` = comment khi remaining được set cao hơn mức Jira tự trừ — dùng cho báo cáo estimate):
 
 ```json
 {"ts":"2026-11-29T10:05:00Z","source":"board","event":"days-off","week":"2026-11-30","days":["2026-12-01"]}
+{"ts":"2026-11-29T16:00:00Z","source":"board","event":"worklog","task":"WM-21","date":"2026-11-29","minutes":90,"remainingMinutes":240,"reason":"API đổi format"}
 ```
 
 ## 6. Jira adapter

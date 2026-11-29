@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { localDate, weekOf, weekDays, workingDays, timeBadge, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('../lib/time');
+const { localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('../lib/time');
 
 // Week of Mon 2026-11-30 … Fri 2026-12-04. 2026-11-29 is a Sunday.
 const MON = '2026-11-30';
@@ -251,4 +251,46 @@ test('timeBadge: Done with no time logged warns (AC-6)', () => {
   }
   assert.equal(badge({ column: 'done', logged: 2 }), null);
   assert.equal(badge({ column: 'done', logged: 0, loggedTotal: 2 }), null, 'time on subtasks counts');
+});
+
+test('calibration: actual / OE per analyzer size over Done cards only (WM-21)', () => {
+  const cards = [
+    { column: 'done', oe: 8, logged: 10, analyzerSize: 'M' },
+    { column: 'done', oe: 8, loggedTotal: 14, logged: 1, analyzerSize: 'M' }, // subtasks count
+    { column: 'done', oe: 4, logged: 2, analyzerSize: 'S' },
+    { column: 'doing', oe: 8, logged: 20, analyzerSize: 'M' }, // not done
+    { column: 'done', oe: null, logged: 3, analyzerSize: 'L' }, // no OE
+    { column: 'done', oe: 8, logged: 0, analyzerSize: 'L' }, // no log
+    { column: 'done', oe: 8, logged: 5, analyzerSize: null },
+  ];
+  assert.deepEqual(calibration(cards), { M: { n: 2, oe: 16, actual: 24, ratio: 1.5 }, S: { n: 1, oe: 4, actual: 2, ratio: 0.5 } });
+  const b = timeBadge({ column: 'todo', oe: null, remaining: null, due: null, analyzed: true, analyzerSize: 'M' }, { today: '2026-11-25', calib: calibration(cards) });
+  assert.equal(b.flags[0].text, 'thiếu OE (gợi ý ~8h; size M thực tế 1.5× OE, 2 task)');
+  const plain = timeBadge({ column: 'todo', oe: null, remaining: null, due: null, analyzed: true, analyzerSize: 'L' }, { today: '2026-11-25', calib: calibration(cards) });
+  assert.equal(plain.flags[0].text, 'thiếu OE (gợi ý ~16h)');
+});
+
+test('estimateReport: Done uses logged, open adds remaining, raise reasons per task, calibration footer (WM-21)', () => {
+  const cards = [
+    { key: 'A-1', title: 'Login', column: 'done', oe: 8, logged: 10, remaining: 2, analyzerSize: 'M' },
+    { key: 'A-2', title: 'Profile', column: 'doing', oe: 4, logged: 1, remaining: 2 },
+    { key: 'A-3', title: 'No time', column: 'todo', oe: null, logged: null, remaining: null },
+    { key: 'A-4', title: 'No OE', column: 'doing', oe: null, logged: 1.5, remaining: null },
+  ];
+  const events = [
+    { event: 'worklog', task: 'A-1', date: '2026-11-24', minutes: 60, remainingMinutes: 180, reason: 'API thay đổi' },
+    { event: 'worklog', task: 'A-1', date: '2026-11-25', minutes: 60 },
+    null,
+  ];
+  assert.equal(estimateReport(cards, events, { sprint: 'S1', today: '2026-11-25' }), [
+    'Báo cáo estimate — S1 (2026-11-25)',
+    '',
+    '- A-1 Login [Done]: OE 8h · đã log 10h · +25% so với OE',
+    '  · 2026-11-24: tăng remaining lên 3h — API thay đổi',
+    '- A-2 Profile: OE 4h · đã log 1h · còn 2h · -25% so với OE',
+    '- A-4 No OE: chưa có OE · đã log 1.5h',
+    '',
+    'Thực tế / OE theo size: M 1.3× (1 task)',
+  ].join('\n'));
+  assert.match(estimateReport([], [], { today: '2026-11-25' }), /^Báo cáo estimate \(2026-11-25\)\n\n\(chưa có task nào/);
 });
