@@ -32,13 +32,25 @@ Không cần `npm install` — chỉ dùng Node có sẵn (đã thử với Node
 
 ## Thời gian: badge trên thẻ + thanh capacity tuần
 
-Chỉ **đọc** Jira (`timeoriginalestimate`, `timeestimate`, `timespent`, `duedate`, Start date) — không bao giờ ghi lại Jira.
+Đọc Jira (`timeoriginalestimate`, `timeestimate`, `timespent`, `aggregatetimespent`, `duedate`, Start date). Chỉ ghi Jira khi bạn bấm Log trong form "Log giờ" (xem dưới).
 
-- **Badge trên thẻ**: `còn 3h / OE 8h · hạn T5` + lý do quan trọng nhất (rê chuột để xem đủ các lý do). Đỏ: `quá hạn`, `không kịp hạn`. Vàng: `vượt OE +N%`, `còn 0h — chưa Done?`, `lẽ ra đã bắt đầu`. Thường: `thiếu OE (gợi ý ~Nh)` (đã có `analysis.md` mà chưa có OE; số giờ lấy từ size S/M/L của `requirement-analyzer`), `hạn rơi vào ngày nghỉ`. Thẻ Done và thẻ không có OE / remaining / hạn / phân tích thì không có badge.
+- **Badge trên thẻ**: `còn 3h / OE 8h · hạn T5` + lý do quan trọng nhất (rê chuột để xem đủ các lý do). Đỏ: `quá hạn`, `không kịp hạn`. Vàng: `vượt OE +N%`, `còn 0h — chưa Done?`, `lẽ ra đã bắt đầu`. Thường: `thiếu OE (gợi ý ~Nh)` (đã có `analysis.md` mà chưa có OE; số giờ lấy từ size S/M/L của `requirement-analyzer`), `hạn rơi vào ngày nghỉ`. Thẻ Done chỉ có badge vàng `Done chưa log giờ` khi task (kể cả subtask) chưa có giờ log nào. Thẻ không có OE / remaining / hạn / phân tích thì không có badge.
 - **Thanh capacity** ở header: capacity tuần = số ngày làm × 8h × 70% (5,6h/ngày, 28h/tuần). Thanh = OE đã nhận trên số giờ thô (vạch ở 70%); cảnh báo đỏ khi OE đã nhận > capacity hoặc còn lại > capacity còn lại của tuần. Thứ 7 / CN tính sang tuần sau.
 - **Ngày nghỉ**: tick T2…T6 cạnh thanh. Lưu thành sự kiện `days-off` trong `events.jsonl`, chỉ cho tuần hiện tại.
 - **Start date** của Jira là custom field: mặc định `customfield_10015`, đổi bằng `JIRA_START_FIELD`. Mới xác minh trên site cá nhân; **chưa xác minh** với Jira công ty.
 - Ngày trong mock là cố định (tuần 30/11/2026): sau tuần đó các thẻ mock sẽ hiện `quá hạn`.
+
+## Log giờ
+
+- Nút **⏱ Giờ** trên mọi thẻ (cả thẻ Done, cả khi runner tắt) mở form: ngày, số giờ, set remaining, comment. Không có gì được log tự động — luôn phải bấm Log.
+- **Nháp giờ**: lấy các sự kiện của task trong ngày đó (`events.jsonl`), cộng các khoảng ≤ 30 phút giữa hai sự kiện liên tiếp (khoảng dài hơn — chờ quota, nghỉ trưa, làm task khác — bị bỏ), trừ giờ đã log từ board cho task đó ngày đó, làm tròn 0,25h. Giờ log thẳng trên Jira **không** được trừ.
+- **Ngày**: từ thứ Hai tuần này đến hôm nay (Thứ 7 / CN: thứ Hai *trước đó*). Không log cho ngày tương lai. Giờ bắt đầu (`started`) = sự kiện đầu tiên sau lần log trước trong ngày; không có sự kiện thì 09:00 (hôm nay: không muộn hơn giờ hiện tại).
+- **Giới hạn**: > 0 và ≤ 12h mỗi lần. Remaining 0–999h; để trống = Jira tự trừ (`adjustEstimate=auto`). Comment ≤ 4000 ký tự. Form cảnh báo (không chặn) khi đã log + số giờ > 1,5 × OE.
+- **Nhắc log**: khi một bước kết thúc (thẻ rời cột AI sang Chờ bạn / Chờ người khác, hoặc vào Done) và nháp ≥ 0,25h, góc phải dưới hiện `Log Xh cho KEY?`. Không nhắc khi AI xin quyền, khi hết quota harness, khi mới mở / tải lại trang. Bấm ✕ thì không nhắc lại task đó (trong ngày đó) cho tới khi nháp tăng thêm ≥ 0,25h. Bộ nhớ nhắc nằm trong tab, tải lại trang là mất.
+- Log vào **chính issue của thẻ** (task cha có OE), không vào subtask từng bước. Badge `Done chưa log giờ` đọc `aggregatetimespent` (gồm subtask), nếu không có thì `timespent`.
+- **Quyền Jira cần**: "Work on issues" + "Log work". Đã xác minh `adjustEstimate=new` trên site cá nhân; `adjustEstimate=auto`, `aggregatetimespent` trên endpoint agile và Jira công ty (quyền, Tempo) **chưa xác minh**.
+- **Mock**: log được giữ trong bộ nhớ server (không ghi `mock/sprint.json`), restart là mất.
+- Nếu Jira đã nhận log mà board không ghi được sự kiện `worklog`, toast báo "nháp có thể bị trùng" — kiểm tra trước khi log lại.
 
 ## Chạy agent từ board (Agent Runner)
 

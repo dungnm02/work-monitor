@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { localDate, weekOf, weekDays, workingDays, timeBadge, capacity, daysOffFor, validDaysOff } = require('../lib/time');
+const { localDate, weekOf, weekDays, workingDays, timeBadge, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('../lib/time');
 
 // Week of Mon 2026-11-30 … Fri 2026-12-04. 2026-11-29 is a Sunday.
 const MON = '2026-11-30';
@@ -30,8 +30,8 @@ test('localDate: local YYYY-MM-DD', () => {
   assert.equal(localDate(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
 });
 
-test('timeBadge: null for Done and for no data; remaining alone shows (H1)', () => {
-  assert.equal(badge({ column: 'done', oe: 8, due: TODAY }), null);
+test('timeBadge: null for a logged Done card and for no data; remaining alone shows (H1)', () => {
+  assert.equal(badge({ column: 'done', oe: 8, due: TODAY, logged: 2 }), null);
   assert.equal(badge({}), null);
   assert.deepEqual(badge({ remaining: 3 }), { text: 'còn 3h', label: 'còn 3h', level: 'plain', flags: [] });
 });
@@ -150,4 +150,105 @@ test('validDaysOff: accepts [] and this week, rejects the rest', () => {
   assert.equal(validDaysOff([20261201], MON), null, 'not a string');
   assert.equal(validDaysOff(['2026-12-1'], MON), null, 'bad format');
   assert.equal(validDaysOff(undefined, MON), null);
+});
+
+// ---- WM-20: log work ----
+
+test('mondayOnOrBefore: Sat/Sun → the Monday before, Mon → itself, Wed → that Monday', () => {
+  assert.equal(mondayOnOrBefore('2026-11-28'), '2026-11-23');
+  assert.equal(mondayOnOrBefore('2026-11-29'), '2026-11-23');
+  assert.equal(mondayOnOrBefore('2026-11-23'), '2026-11-23');
+  assert.equal(mondayOnOrBefore('2026-11-25'), '2026-11-23');
+});
+
+test('logDates: Monday … today inclusive', () => {
+  const d = logDates('2026-11-29');
+  assert.equal(d.length, 7);
+  assert.equal(d[0], '2026-11-23');
+  assert.equal(d[6], '2026-11-29');
+  assert.deepEqual(logDates('2026-11-30'), ['2026-11-30']);
+});
+
+// Local times, so the test passes in any timezone.
+const at = (h, min, s = 0, day = 25) => new Date(2026, 10, day, h, min, s).toISOString();
+const ev = (task, ts, event = 'Stop') => ({ ts, task, event });
+const DAY = '2026-11-25';
+
+test('draftHours: gaps > 30 min cut, other task / date ignored, no events → 0 / null', () => {
+  assert.deepEqual(draftHours([], 'A-1', DAY), { hours: 0, started: null });
+  const evs = [at(9, 0), at(9, 20), at(9, 40), at(11, 0), at(11, 10)].map((ts) => ev('A-1', ts));
+  evs.push(ev('B-1', at(9, 10)), ev('A-1', at(9, 50, 0, 24)), { task: 'A-1', event: 'Stop', ts: 'garbage' }, null);
+  assert.deepEqual(draftHours(evs.reverse(), 'A-1', DAY), { hours: 0.75, started: at(9, 0) });
+});
+
+test('draftHours: a gap of exactly 30 min counts, 30 min + 1 s is cut', () => {
+  assert.equal(draftHours([ev('A-1', at(9, 0)), ev('A-1', at(9, 30))], 'A-1', DAY).hours, 0.5);
+  assert.equal(draftHours([ev('A-1', at(9, 0)), ev('A-1', at(9, 30, 1))], 'A-1', DAY).hours, 0);
+});
+
+test('draftHours: board worklogs are subtracted, not counted, floor at 0; started after the last worklog', () => {
+  const base = [ev('A-1', at(9, 0)), ev('A-1', at(9, 30)), ev('A-1', at(10, 0))]; // 1h
+  const log = (ts, minutes, date = DAY) => ({ ts, task: 'A-1', event: 'worklog', date, minutes });
+  assert.deepEqual(draftHours([...base, log(at(10, 5), 30)], 'A-1', DAY), { hours: 0.5, started: at(10, 5) }, 'no event after the worklog → its ts');
+  assert.equal(draftHours([...base, log(at(10, 5), 120)], 'A-1', DAY).hours, 0);
+  assert.equal(draftHours([...base, log(at(10, 5), 30, '2026-11-24')], 'A-1', DAY).hours, 1, 'a worklog for another date is ignored');
+  const more = [...base, log(at(9, 40), 30), ev('A-1', at(10, 20))];
+  assert.equal(draftHours(more, 'A-1', DAY).started, at(10, 0), 'first counted event after the last worklog');
+  const late = [...base, log(at(10, 0, 0, 27), 30)];
+  assert.equal(draftHours(late, 'A-1', DAY).started, at(9, 0), 'a past-date log made later keeps started on its date');
+  assert.equal(draftHours([log(at(10, 0, 0, 27), 30)], 'A-1', DAY).started, null, 'no events that day → null (server uses 09:00)');
+});
+
+test('jiraStarted: local time + ±hhmm offset, round-trips', () => {
+  const d = new Date(2026, 10, 25, 9, 5, 7);
+  const out = jiraStarted(d);
+  assert.match(out, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000[+-]\d{4}$/);
+  assert.ok(out.startsWith('2026-11-25T09:05:07.000'));
+  assert.equal(new Date(out.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')).getTime(), d.getTime());
+  // Sign flipped, zero padded, half-hour zones.
+  const fake = (off) => Object.assign(new Date(2026, 0, 2, 3, 4, 5), { getTimezoneOffset: () => off });
+  assert.ok(jiraStarted(fake(-420)).endsWith('+0700'));
+  assert.ok(jiraStarted(fake(-330)).endsWith('+0530'));
+  assert.ok(jiraStarted(fake(300)).endsWith('-0500'));
+  assert.ok(jiraStarted(fake(0)).endsWith('+0000'));
+});
+
+test('stepEnded: only real step ends prompt', () => {
+  const c = (column, more = {}) => ({ key: 'A-1', since: 'T1', column, urgent: false, reason: null, ...more });
+  assert.equal(stepEnded('ai', c('you')), 'A-1|T1');
+  assert.equal(stepEnded('ai', c('others')), 'A-1|T1');
+  assert.equal(stepEnded('ai', c('you', { urgent: true })), null, 'permission wait');
+  assert.equal(stepEnded('ai', c('you', { reason: 'Hết quota harness — reset 3pm' })), null, 'usage limit');
+  assert.equal(stepEnded('ai', c('you', { reason: 'Đã huỷ analyze' })), 'A-1|T1', 'a cancel prompts');
+  assert.equal(stepEnded('ai', c('you', { reason: 'Agent lỗi (exit 1) — xem log', blocked: true })), 'A-1|T1', 'an agent error prompts');
+  assert.equal(stepEnded('you', c('ai')), null);
+  assert.equal(stepEnded('todo', c('doing')), null);
+  assert.equal(stepEnded('doing', c('done')), 'A-1|T1');
+  assert.equal(stepEnded('done', c('done')), null);
+  assert.equal(stepEnded(undefined, c('you')), null);
+});
+
+test('shouldPrompt: ≥ 0.25h, and ≥ 0.25h more than the dismissed draft', () => {
+  assert.equal(shouldPrompt(0.2), false);
+  assert.equal(shouldPrompt(0.25), true);
+  assert.equal(shouldPrompt(1.1, 1.0), false);
+  assert.equal(shouldPrompt(1.25, 1.0), true);
+});
+
+test('stepEnded / shouldPrompt run from their source alone (they are injected into the page)', () => {
+  const [se, sp] = new Function(`${stepEnded}\n${shouldPrompt}\nreturn [stepEnded, shouldPrompt]`)();
+  assert.equal(se('ai', { key: 'A-1', since: 'T', column: 'you', reason: 'Hết quota harness — x' }), null);
+  assert.equal(se('ai', { key: 'A-1', since: 'T', column: 'you' }), 'A-1|T');
+  assert.equal(sp(0.5, null), true);
+});
+
+test('timeBadge: Done with no time logged warns (AC-6)', () => {
+  for (const logged of [0, null]) {
+    const b = badge({ column: 'done', logged });
+    assert.deepEqual(ids(b), ['done-no-log']);
+    assert.equal(b.level, 'warn');
+    assert.equal(b.label, 'Done chưa log giờ');
+  }
+  assert.equal(badge({ column: 'done', logged: 2 }), null);
+  assert.equal(badge({ column: 'done', logged: 0, loggedTotal: 2 }), null, 'time on subtasks counts');
 });

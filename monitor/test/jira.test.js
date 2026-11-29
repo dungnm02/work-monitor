@@ -1,7 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { restAdapter, adapterFromEnv } = require('../lib/jira');
+const fs = require('fs');
+const path = require('path');
+const { restAdapter, mockAdapter, adapterFromEnv, toRaw } = require('../lib/jira');
 const { classify } = require('../lib/board');
 
 const cfg = { base: 'https://acme.atlassian.net/', email: 'me@acme.com', token: 't0k', boardId: '42' };
@@ -32,7 +34,7 @@ test('rest adapter: active sprint, paginated issues, raw mapping, basic auth', a
   assert.equal(sprint.name, 'Sprint 48');
   assert.equal(issues.length, 101);
   const review = issues.find((i) => i.key === 'ABC-200');
-  assert.deepEqual(review, { key: 'ABC-200', summary: 'Review Implement — ABC-9', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-1', url: 'https://acme.atlassian.net/browse/ABC-200', description: null, oe: null, remaining: null, logged: null, due: null, start: null });
+  assert.deepEqual(review, { key: 'ABC-200', summary: 'Review Implement — ABC-9', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-1', url: 'https://acme.atlassian.net/browse/ABC-200', description: null, oe: null, remaining: null, logged: null, loggedTotal: null, due: null, start: null });
   assert.equal(classify(review), 'review');
   assert.equal(calls[0].opts.headers.Authorization, 'Basic ' + Buffer.from('me@acme.com:t0k').toString('base64'));
   assert.match(calls[1].url, /jql=assignee%20%3D%20currentUser\(\)/);
@@ -50,7 +52,8 @@ test('rest adapter: time fields fetched and mapped, custom start field', async (
   let calls = stubFetch(routes('customfield_10015'));
   let { issues } = await restAdapter(cfg).getSprint();
   assert.deepEqual([issues[0].oe, issues[0].remaining, issues[0].logged, issues[0].due, issues[0].start], [28800, 0, 3600, '2026-12-03', '2026-11-30'], 'timeestimate 0 stays 0');
-  for (const f of ['timeoriginalestimate', 'timeestimate', 'timespent', 'duedate', 'customfield_10015']) assert.match(calls[1].url, new RegExp(`[,=]${f}[,&]`));
+  assert.equal(issues[0].loggedTotal, 3600, 'no aggregatetimespent → timespent');
+  for (const f of ['timeoriginalestimate', 'timeestimate', 'timespent', 'aggregatetimespent', 'duedate', 'customfield_10015']) assert.match(calls[1].url, new RegExp(`[,=]${f}[,&]`));
 
   calls = stubFetch(routes('customfield_99'));
   ({ issues } = await restAdapter({ ...cfg, startField: 'customfield_99' }).getSprint());
@@ -69,6 +72,62 @@ test('rest adapter: no active sprint and HTTP errors', async () => {
   assert.deepEqual(await restAdapter(cfg).getSprint(), { sprint: null, issues: [] });
   stubFetch([]);
   await assert.rejects(restAdapter(cfg).getSprint(), /Jira 404/);
+});
+
+test('toRaw: loggedTotal = aggregatetimespent (incl. subtasks), else timespent (WM-20)', () => {
+  assert.equal(toRaw({ key: 'A-1', fields: { timespent: 0, aggregatetimespent: 7200 } }, '').loggedTotal, 7200);
+  assert.equal(toRaw({ key: 'A-1', fields: { timespent: 3600 } }, '').loggedTotal, 3600);
+  assert.equal(toRaw({ key: 'A-1', fields: {} }, '').loggedTotal, null);
+});
+
+test('rest logWork: URL, method, headers, body, ADF comment, errors (WM-20, stubbed fetch)', async () => {
+  const calls = [];
+  let reply = { ok: true, status: 201, json: async () => ({}) };
+  global.fetch = async (url, opts) => { calls.push({ url, opts }); return reply; };
+  const jira = restAdapter(cfg);
+  const started = '2026-11-25T09:00:00.000+0700';
+
+  await jira.logWork('ABC-1', { minutes: 90, started, comment: 'did it', remainingMinutes: 0 });
+  assert.equal(calls[0].url, 'https://acme.atlassian.net/rest/api/3/issue/ABC-1/worklog?adjustEstimate=new&newEstimate=0m');
+  assert.equal(calls[0].opts.method, 'POST');
+  assert.equal(calls[0].opts.headers['Content-Type'], 'application/json');
+  assert.match(calls[0].opts.headers.Authorization, /^Basic /);
+  assert.deepEqual(JSON.parse(calls[0].opts.body), {
+    timeSpent: '90m', started,
+    comment: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'did it' }] }] },
+  });
+
+  await jira.logWork('ABC-1', { minutes: 30, started, comment: '', remainingMinutes: null });
+  assert.match(calls[1].url, /\/worklog\?adjustEstimate=auto$/);
+  assert.equal('comment' in JSON.parse(calls[1].opts.body), false, 'empty comment → no comment key');
+
+  reply = { ok: false, status: 400, statusText: 'Bad Request', json: async () => ({ errorMessages: ['Worklog must not be null'], errors: {} }) };
+  await assert.rejects(jira.logWork('ABC-1', { minutes: 30, started }), /Jira 400 Bad Request — Worklog must not be null/);
+  reply = { ok: false, status: 400, statusText: 'Bad Request', json: async () => ({ errorMessages: [], errors: { timeLogged: 'Invalid time' } }) };
+  await assert.rejects(jira.logWork('ABC-1', { minutes: 30, started }), /Invalid time/);
+  reply = { ok: false, status: 403, statusText: 'Forbidden', json: async () => { throw new Error('not json'); } };
+  await assert.rejects(jira.logWork('ABC-1', { minutes: 30, started }), /Jira 403 Forbidden — \/rest\/api\/3\/issue\/ABC-1\/worklog/);
+});
+
+test('mock logWork: in-memory overlay, new / auto, sprint.json untouched (WM-20)', async () => {
+  const file = path.join(__dirname, '..', 'mock', 'sprint.json');
+  const before = fs.readFileSync(file);
+  const jira = mockAdapter();
+  const get = async (key) => (await jira.getSprint()).issues.find((i) => i.key === key);
+
+  await jira.logWork('ABC-101', { minutes: 60, remainingMinutes: null }); // auto: 10800 − 3600
+  assert.deepEqual([(await get('ABC-101')).logged, (await get('ABC-101')).remaining], [21600 + 3600, 7200]);
+  await jira.logWork('ABC-101', { minutes: 30, remainingMinutes: 240 }); // new
+  await jira.logWork('ABC-101', { minutes: 30, remainingMinutes: null }); // auto after new
+  assert.deepEqual([(await get('ABC-101')).logged, (await get('ABC-101')).remaining], [21600 + 7200, 240 * 60 - 1800]);
+
+  await jira.logWork('ABC-105', { minutes: 90, remainingMinutes: null });
+  assert.deepEqual([(await get('ABC-105')).logged, (await get('ABC-105')).remaining], [5400, 0], 'auto floors at 0');
+  await jira.logWork('ABC-110', { minutes: 15, remainingMinutes: null });
+  assert.deepEqual([(await get('ABC-110')).logged, (await get('ABC-110')).remaining], [900, null], 'auto keeps null');
+
+  assert.equal((await mockAdapter().getSprint()).issues.find((i) => i.key === 'ABC-101').logged, 21600, 'another adapter has no overlay');
+  assert.ok(fs.readFileSync(file).equals(before), 'sprint.json bytes unchanged');
 });
 
 test('adapter selection and missing config', () => {
