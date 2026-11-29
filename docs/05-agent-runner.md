@@ -9,7 +9,7 @@ Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho �
 | Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
 | Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini` |
 | Review chéo | `self-review`, `design-check`, `plan-critique`. Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
-| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement` và `fix`) + 5 tool **đọc** MCP Atlassian `getJiraIssue` / `listJiraIssueComments` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (chỉ với `analyze`, Claude — đã thử headless đọc được Jira). Prompt của `analyze` ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
+| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement` và `fix`) + 5 tool **đọc** MCP Atlassian `getJiraIssue` / `listJiraIssueComments` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (với `analyze` và các bước design / plan: `options`, `design`, `design-check`, `revise-design`, `plan-ui`, `plan-full`, `plan-critique` — để đọc câu trả lời của BA trong comment Jira; Claude — đã thử headless đọc được Jira). Prompt của các hành động này ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
 
 ## 1. Vì sao worktree, không `git switch`
 

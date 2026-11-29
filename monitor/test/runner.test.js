@@ -176,6 +176,9 @@ test('harness commands: constants only, gemini quoted for cmd.exe on Windows', (
   const c = harnessCommand('claude', ACTIONS.implement);
   assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze).args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments']);
+  const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k].docs);
+  assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'design-check', 'revise-design', 'plan-ui', 'plan-full', 'plan-critique'], 'design / plan agents read Jira comments too (WM-23)');
+  assert.ok(!harnessCommand('claude', ACTIONS.implement).args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
   const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
   assert.equal(g.verbatim, true);
   assert.equal(g.env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
@@ -190,7 +193,8 @@ test('prompt carries the Jira site + issue URL only for doc-reading actions with
   assert.match(analyze, /^Jira site \(use as cloudId\): site\.atlassian\.net$/m);
   assert.match(analyze, /^Jira issue: https:\/\/site\.atlassian\.net\/browse\/ABC-1$/m);
   assert.doesNotMatch(p(ACTIONS.analyze, null), /Jira site/);
-  assert.doesNotMatch(p(ACTIONS['plan-full'], 'https://site.atlassian.net'), /Jira site/);
+  assert.doesNotMatch(p(ACTIONS.implement, 'https://site.atlassian.net'), /Jira site/);
+  assert.match(p(ACTIONS['plan-full'], 'https://site.atlassian.net'), /^Jira issue: /m, 'plan agents get the issue link too (WM-23)');
   assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira/);
 });
 
@@ -328,7 +332,7 @@ test('claude session flags go right after acceptEdits, before the variadic --all
   const tools = harnessCommand('claude', ACTIONS.analyze).args.slice(4);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.options, 'linux', null).args, base);
+  assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args, base);
   for (const p of ['win32', 'linux']) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
 });
 
