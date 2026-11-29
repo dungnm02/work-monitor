@@ -152,8 +152,12 @@ function worktreeDiff(dir, base) {
   for (const f of git(dir, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)) {
     let buf;
     try { buf = fs.readFileSync(path.join(dir, f)); } catch { continue; }
-    const body = buf.length > UNTRACKED_MAX || buf.includes(0) ? '(binary or large file, not shown)' : buf.toString('utf8').replace(/\r?\n$/, '').split('\n').map((l) => '+' + l).join('\n');
-    parts.push(`diff --git a/${f} b/${f}\nnew file (untracked)\n--- /dev/null\n+++ b/${f}\n${body}`);
+    // Real git headers (hunk / "Binary files") so diff2html on the board parses untracked files like tracked ones.
+    const lines = buf.toString('utf8').replace(/\r?\n$/, '').split('\n');
+    const body = buf.length > UNTRACKED_MAX || buf.includes(0)
+      ? `Binary files /dev/null and b/${f} differ (binary or large file, not shown)`
+      : `--- /dev/null\n+++ b/${f}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => '+' + l).join('\n')}`;
+    parts.push(`diff --git a/${f} b/${f}\nnew file mode 100644 (untracked)\n${body}`);
   }
   return parts.filter(Boolean).join('\n\n');
 }

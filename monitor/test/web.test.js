@@ -34,3 +34,12 @@ test('checkPage: catches broken scripts', () => {
   assert.doesNotThrow(() => checkPage('<script>const a = 1;</script>'));
   assert.equal(checkPage('<script src="a.js"></script><script>1</script>'), 1, 'external scripts are skipped');
 });
+
+test('diff2html (vendored): escapes file text and names, parses worktreeDiff untracked files (WM-25)', () => {
+  const D = require('../web/vendor/diff2html.min.js');
+  const html = D.html('diff --git a/x"><img b/x"><img\n--- a/x"><img\n+++ b/x"><img\n@@ -1 +1 @@\n-<img src=x onerror=alert(1)>\n+<script>a</script>', { outputFormat: 'side-by-side', drawFileList: true });
+  assert.doesNotMatch(html, /<img|<script/);
+  const [f, bin] = D.parse('diff --git a/n.js b/n.js\nnew file mode 100644 (untracked)\n--- /dev/null\n+++ b/n.js\n@@ -0,0 +1,2 @@\n+a\n+b\ndiff --git a/i.bin b/i.bin\nnew file mode 100644 (untracked)\nBinary files /dev/null and b/i.bin differ (binary or large file, not shown)');
+  assert.deepEqual([f.newName, f.isNew, f.addedLines], ['n.js', true, 2]);
+  assert.deepEqual([bin.newName, bin.isBinary], ['i.bin', true]);
+});

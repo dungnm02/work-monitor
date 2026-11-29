@@ -492,7 +492,7 @@ test('worktreeDiff: against the merge-base, --stat first, untracked text shown a
   assert.match(d, /^app\.js \| 2 \+-/);
   assert.match(d, /\+const a = 1;$/, 'no extra + line for the final newline');
   assert.match(d, /^\+console\.log\(2\)$/m);
-  assert.match(d, /^\+const a = 1;$/m);
+  assert.match(d, /^@@ -0,0 \+1,1 @@\n\+const a = 1;$/m, 'untracked files get a real hunk header');
   assert.match(d, /img\.bin[\s\S]*binary or large file, not shown/);
   assert.doesNotMatch(d, /later\.js/);
   assert.equal(worktrees(repo).get('ABC-9'), path.resolve(wt));

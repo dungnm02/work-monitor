@@ -70,7 +70,7 @@ RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty
 - Đang chạy: thẻ ở 🤖, có **⏹ Huỷ** và **📜 Log** (log nằm ở `.agent-work/<KEY>/runs/` trong worktree; restart board vẫn mở được log của lần chạy mới nhất).
 - Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log"; hết quota harness → 🙋 "Hết quota harness — reset <giờ>" (không đỏ; text Gemini chưa kiểm chứng).
 - **Phiên (chỉ Claude)**: chạy lại một hành động mặc định **tiếp tục phiên trước** — nút / mục menu có **↻**. Muốn bắt đầu lại: chọn **"<hành động> · phiên mới"** trong menu ⋯. Hành động review luôn phiên mới; Gemini luôn phiên mới. Phiên cũ mất → tự chạy lại với phiên mới (log ghi `[runner] resume failed`). Id lưu ở `.agent-work/<KEY>/sessions.json`. Chi tiết: [docs/05](../docs/05-agent-runner.md#phiên-session--chỉ-claude).
-- Task đã có worktree: thẻ có **🔀 Diff** (thay đổi so với điểm tách nhánh khỏi `RUNNER_BASE_BRANCH`, gồm cả file chưa track, chỉ đọc, có màu) và **📝 Editor** (mở thư mục worktree bằng `RUNNER_EDITOR`). Đang chạy agent thì diff ghi "đang chạy". Diff > 1 triệu ký tự bị cắt — mở editor để xem hết.
+- Task đã có worktree: thẻ có **🔀 Diff** (thay đổi so với điểm tách nhánh khỏi `RUNNER_BASE_BRANCH`, gồm cả file chưa track, chỉ đọc; hiển thị 2 cột kiểu GitHub hoặc 1 cột, board nhớ lựa chọn. Dùng diff2html 3.4.56 (MIT) để sẵn trong `web/vendor/`, không tải từ CDN) và **📝 Editor** (mở thư mục worktree bằng `RUNNER_EDITOR`). Đang chạy agent thì diff ghi "đang chạy". Diff > 1 triệu ký tự bị cắt — mở editor để xem hết.
 - Không commit, không push, không mở PR — vẫn làm tay.
 - Worktree mới **chưa có `node_modules`**: trước khi bấm "Code" (`implement`) lần đầu, chạy `npm install` trong worktree.
 
