@@ -11,13 +11,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const ACTIONS = {
   analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true },
-  options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án' },
-  design: { skill: 'solution-designer', input: 'mode=write', label: 'Viết design' },
-  'design-check': { skill: 'design-reviewer', input: 'mode=pre-check', label: 'Soát design', review: true },
-  'revise-design': { skill: 'solution-designer', input: 'mode=revise source=design-review.md', label: 'Sửa design' },
-  'plan-ui': { skill: 'plan-writer', input: 'mode=write scope=ui', label: 'Plan UI' },
-  'plan-full': { skill: 'plan-writer', input: 'mode=write scope=full', label: 'Plan full' },
-  'plan-critique': { skill: 'plan-writer', input: 'mode=critique', label: 'Phản biện plan', review: true },
+  options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án', docs: true },
+  design: { skill: 'solution-designer', input: 'mode=write', label: 'Viết design', docs: true },
+  'design-check': { skill: 'design-reviewer', input: 'mode=pre-check', label: 'Soát design', review: true, docs: true },
+  'revise-design': { skill: 'solution-designer', input: 'mode=revise source=design-review.md', label: 'Sửa design', docs: true },
+  'plan-ui': { skill: 'plan-writer', input: 'mode=write scope=ui', label: 'Plan UI', docs: true },
+  'plan-full': { skill: 'plan-writer', input: 'mode=write scope=full', label: 'Plan full', docs: true },
+  'plan-critique': { skill: 'plan-writer', input: 'mode=critique', label: 'Phản biện plan', review: true, docs: true },
   implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true },
   'self-review': { skill: 'code-reviewer', input: 'mode=self', label: 'Review chéo', review: true, diff: true },
   fix: { skill: 'code-implementer', input: 'mode=fix source=review-findings.md', label: 'Sửa theo review', verify: true },
@@ -68,7 +68,7 @@ function harnessCommand(harness, action, platform = process.platform, session = 
     if (session) args.push(session.resume ? '--resume' : '--session-id', session.id);
     const allowed = [];
     if (action.verify) allowed.push('Bash(npm run verify)');
-    // Read-only Atlassian MCP tools so the analyzer can open the Jira issue and its Confluence pages headless.
+    // Read-only Atlassian MCP tools so analyze / design / plan agents can open the Jira issue, its comments (BA answers) and Confluence pages headless.
     if (action.docs) allowed.push(...DOC_TOOLS);
     if (allowed.length) args.push('--allowedTools', ...allowed);
     return { cmd: 'claude', args };
