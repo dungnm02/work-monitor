@@ -30,6 +30,16 @@ Không cần `npm install` — chỉ dùng Node có sẵn (đã thử với Node
 
 **WIP:** tối đa 2 thẻ trong 🤖 + 🙋 + 👤, tối đa 1 review. Kéo thẻ thứ 3 vào → bị chặn kèm lý do. Thẻ tự nhảy vào do Claude chạy thì không chặn được, nhưng đồng hồ slot sẽ chuyển đỏ.
 
+## Thời gian: badge trên thẻ + thanh capacity tuần
+
+Chỉ **đọc** Jira (`timeoriginalestimate`, `timeestimate`, `timespent`, `duedate`, Start date) — không bao giờ ghi lại Jira.
+
+- **Badge trên thẻ**: `còn 3h / OE 8h · hạn T5` + lý do quan trọng nhất (rê chuột để xem đủ các lý do). Đỏ: `quá hạn`, `không kịp hạn`. Vàng: `vượt OE +N%`, `còn 0h — chưa Done?`, `lẽ ra đã bắt đầu`. Thường: `thiếu OE (gợi ý ~Nh)` (đã có `analysis.md` mà chưa có OE; số giờ lấy từ size S/M/L của `requirement-analyzer`), `hạn rơi vào ngày nghỉ`. Thẻ Done và thẻ không có OE / remaining / hạn / phân tích thì không có badge.
+- **Thanh capacity** ở header: capacity tuần = số ngày làm × 8h × 70% (5,6h/ngày, 28h/tuần). Thanh = OE đã nhận trên số giờ thô (vạch ở 70%); cảnh báo đỏ khi OE đã nhận > capacity hoặc còn lại > capacity còn lại của tuần. Thứ 7 / CN tính sang tuần sau.
+- **Ngày nghỉ**: tick T2…T6 cạnh thanh. Lưu thành sự kiện `days-off` trong `events.jsonl`, chỉ cho tuần hiện tại.
+- **Start date** của Jira là custom field: mặc định `customfield_10015`, đổi bằng `JIRA_START_FIELD`. Mới xác minh trên site cá nhân; **chưa xác minh** với Jira công ty.
+- Ngày trong mock là cố định (tuần 30/11/2026): sau tuần đó các thẻ mock sẽ hiện `quá hạn`.
+
 ## Chạy agent từ board (Agent Runner)
 
 Thiết kế: [docs/05-agent-runner.md](../docs/05-agent-runner.md). Bật bằng cách thêm vào `monitor/.env`:
@@ -94,9 +104,10 @@ Board lấy: sprint **active** của board đó · issue **giao cho bạn** · t
 
 ```
 monitor/
-  server.js            web server + SSE + API (/api/state, /api/stream, /api/move, /api/refresh)
+  server.js            web server + SSE + API (/api/state, /api/stream, /api/move, /api/days-off, /api/refresh)
   web/index.html       giao diện kanban (1 file, không framework)
   lib/board.js         logic thuần: cột, WIP, ưu tiên — có test
+  lib/time.js          logic thuần: ngày làm việc, badge thời gian, capacity tuần — có test
   lib/events.js        đọc / ghi events.jsonl
   lib/jira.js          adapter mock + Jira Cloud REST
   hooks/claude-hook.js hook Claude Code

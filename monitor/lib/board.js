@@ -6,7 +6,8 @@ const WIP_COLUMNS = new Set(['ai', 'you', 'doing']);
 
 const DEFAULT_CLASSIFY = { reviewRegex: /review/i, parentReviewRegex: /^review/i, excludeRegex: /fix/i };
 
-// Raw issue: { key, summary, subtask, statusCategory: 'new'|'indeterminate'|'done', parentKey?, url? }
+// Raw issue: { key, summary, subtask, statusCategory: 'new'|'indeterminate'|'done', parentKey?, url?, description?,
+//   oe?, remaining?, logged? (seconds), due?, start? ('YYYY-MM-DD') }
 // -> 'task' | 'review' | null (not shown on the board)
 function classify(issue, opts = DEFAULT_CLASSIFY) {
   const excluded = opts.excludeRegex.test(issue.summary);
@@ -74,6 +75,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const lastPrompt = new Map();
   const lastCwd = new Map();
   const lastStatus = new Map(); // task -> { fields, mtime }: newest status line seen, for Stops / run-ends without one
+  // shortcut: events carry only the last status line of a run, so a chained run can miss the size; upgrade by reading status.jsonl.
+  const analyzerSize = new Map(); // task -> { size, mtime }: from requirement-analyzer, kept after later skills
   for (let ev of events) {
     if (!ev || !ev.task || !ev.ts) continue;
     if (ev.root || ev.cwd) lastCwd.set(ev.task, ev.root || ev.cwd); // repo root holds .agent-work; old hook events only have cwd
@@ -85,6 +88,12 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       const mtime = ev.statusMtime || ev.ts;
       const known = lastStatus.get(ev.task);
       if (!known || mtime >= known.mtime) lastStatus.set(ev.task, { fields: statusFields(ev.status), mtime });
+    }
+    // Before the stale-status nulling below: an analyzer line from an earlier run still holds the size.
+    if (ends && ev.status && ev.status.skill === 'requirement-analyzer' && ev.status.mode !== 'diff-docs' && ev.status.size) {
+      const mtime = ev.statusMtime || ev.ts;
+      const known = analyzerSize.get(ev.task);
+      if (!known || mtime >= known.mtime) analyzerSize.set(ev.task, { size: ev.status.size, mtime });
     }
     // A status line written before the current prompt belongs to an earlier run — ignore it.
     if (ends && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
@@ -103,6 +112,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (!prev || ev.ts >= prev.ts) lastByTask.set(ev.task, { ...implied, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
   }
 
+  const hours = (s) => (s == null ? null : s / 3600);
   const cards = [];
   for (const issue of issues) {
     const type = classify(issue, classifyOpts);
@@ -132,6 +142,12 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       url: issue.url || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${issue.key}` : null),
       docs: baLinks(issue.description),
       cwd: lastCwd.get(issue.key) || null,
+      oe: hours(issue.oe),
+      remaining: hours(issue.remaining),
+      logged: hours(issue.logged),
+      due: issue.due || null,
+      start: issue.start || null,
+      analyzerSize: (analyzerSize.get(issue.key) || {}).size || null,
     });
   }
 

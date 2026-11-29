@@ -155,6 +155,37 @@ test('size from the status line reaches the card and survives a Stop without sta
   assert.equal(suggestAction(c), 'plan-full');
 });
 
+test('time fields: seconds → hours, dates passed through (WM-19)', () => {
+  const issues = [
+    { key: 'X-1', summary: 'T', subtask: false, statusCategory: 'new', oe: 28800, remaining: 10800, logged: 0, due: '2026-12-03', start: '2026-11-30' },
+    { key: 'X-2', summary: 'U', subtask: false, statusCategory: 'new' },
+  ];
+  const [a, b] = board([], issues).cards;
+  assert.deepEqual([a.oe, a.remaining, a.logged, a.due, a.start], [8, 3, 0, '2026-12-03', '2026-11-30']);
+  assert.deepEqual([b.oe, b.remaining, b.logged, b.due, b.start, b.analyzerSize], [null, null, null, null, null, null]);
+});
+
+test('analyzerSize: kept after later skills and stale status, diff-docs ignored (WM-19)', () => {
+  const analyzer = (task, size, mode = 'analyze') => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode, size } });
+  const designer = { ts: '2026-11-29T11:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T10:59:00Z', status: { status: 'needs-human', step: 'P3', skill: 'solution-designer', mode: 'options' } };
+  let c = board([analyzer('ABC-101', 'M'), designer]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.analyzerSize, 'M');
+  assert.equal(c.size, null, 'card.size follows the newest status line');
+
+  c = board([analyzer('ABC-101', 'M'), analyzer('ABC-101', 'L', 'diff-docs')]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.analyzerSize, 'M', 'a diff-docs line does not set it');
+
+  // The analyzer line is older than the current prompt: the status is ignored, the size is not.
+  const prompt = { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'UserPromptSubmit' };
+  const staleStop = { ...analyzer('ABC-102', 'S'), ts: '2026-11-29T10:10:00Z' };
+  c = board([prompt, staleStop]).cards.find((x) => x.key === 'ABC-102');
+  assert.equal(c.analyzerSize, 'S');
+});
+
+test('a days-off event (no task) changes nothing (WM-19)', () => {
+  assert.deepEqual(board([{ ts: '2026-11-29T10:00:00Z', source: 'board', event: 'days-off', week: '2026-11-30', days: ['2026-12-01'] }]), board());
+});
+
 test('run-end without status keeps the previous step and its own reason / blocked (AC-4)', () => {
   const stop = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P5', skill: 'plan-writer', mode: 'critique' } });
   const start = (task) => ({ ts: '2026-11-29T10:01:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });

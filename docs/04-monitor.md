@@ -45,7 +45,9 @@ Chia theo **ai đang giữ việc**, không chia theo phase.
 
 Task cha có tiêu đề **bắt đầu bằng** "Review" (không có "fix") là task chứa Task Review → ẩn. Task cha chỉ nhắc "review" ở giữa tiêu đề vẫn là thẻ Task.
 
-Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1–R5 nếu có) · thời gian ở cột hiện tại · badge (⛔, 🔥 xin quyền).
+Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1–R5 nếu có) · thời gian ở cột hiện tại · badge (⛔, 🔥 xin quyền) · badge thời gian.
+
+**Badge thời gian** (WM-19, chỉ đọc Jira): `còn <remaining>h / OE <oe>h · hạn <thứ>` + lý do quan trọng nhất; rê chuột xem mọi lý do. Theo thứ tự ưu tiên: `quá hạn`, `không kịp hạn` (đỏ) · `vượt OE +N%`, `còn 0h — chưa Done?`, `lẽ ra đã bắt đầu` (vàng) · `thiếu OE (gợi ý ~Nh)`, `hạn rơi vào ngày nghỉ` (thường). Giờ làm/ngày = 8h × 70% = 5,6h. Header có **thanh capacity tuần** (OE đã nhận / capacity, đã log, còn lại / còn lại tuần, cảnh báo khi vượt) và 5 ô tick **ngày nghỉ** T2–T6 của tuần hiện tại. Logic thuần trong `monitor/lib/time.js`.
 
 Link tài liệu dưới tiêu đề thẻ: `📘 BA` / `BA 1`, `BA 2`… là trang Confluence lấy từ description Jira (mở tab mới); `📄 <file>.md` là file trong `.agent-work/<KEY>/` của repo nơi task chạy gần nhất, bấm để xem chỉ đọc ngay trên board.
 
@@ -94,9 +96,17 @@ flowchart LR
 {"ts":"2026-11-29T10:02:11Z","source":"claude-hook","event":"Stop","task":"ABC-123","cwd":"C:/work/fe-app","session":"…"}
 ```
 
+Sự kiện do board ghi: `move` (kéo thẻ) và `days-off` (ngày nghỉ của tuần, không có `task`, dòng mới nhất của tuần thắng):
+
+```json
+{"ts":"2026-11-29T10:05:00Z","source":"board","event":"days-off","week":"2026-11-30","days":["2026-12-01"]}
+```
+
 ## 6. Jira adapter
 
 Một interface chung: `getSprint() → { sprint: {name, start, end}, issues: [{key, title, type, status, parent?}] }`.
+
+Từ WM-19, adapter REST lấy thêm (chỉ đọc) `timeoriginalestimate`, `timeestimate`, `timespent` (giây), `duedate` và Start date (`customfield_10015`, đổi bằng `JIRA_START_FIELD`; **chưa xác minh** id này trên Jira công ty). Mỗi issue thô có thêm `oe`, `remaining`, `logged`, `due`, `start`.
 
 | Adapter | Khi nào | Ghi chú |
 |---|---|---|
