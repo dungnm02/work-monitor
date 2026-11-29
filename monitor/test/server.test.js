@@ -239,3 +239,16 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
   assert.equal(state.runner.enabled, true);
   assert.deepEqual(state.cards.find((c) => c.key === 'ABC-101').resumable, ['analyze']);
 });
+
+test('vendor: only the listed diff2html files are served (WM-25)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const { base } = await startMock(t, path.join(tmp, 'events.jsonl'));
+  const js = await fetch(base + '/vendor/diff2html.min.js');
+  assert.equal(js.status, 200);
+  assert.match(js.headers.get('content-type'), /javascript/);
+  assert.match(await js.text(), /Diff2Html/);
+  assert.equal((await fetch(base + '/vendor/diff2html.min.css')).status, 200);
+  for (const p of ['/vendor/diff2html.LICENSE.md', '/vendor/../server.js', '/vendor/%2e%2e/server.js', '/vendor/__proto__']) {
+    assert.equal((await fetch(base + p)).status, 404, p);
+  }
+});

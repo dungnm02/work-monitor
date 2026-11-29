@@ -40,6 +40,8 @@ const DOC_ORDER = ['analysis.md', 'design.md', 'PLAN.md', 'implement-report.md',
 const DOC_FILE_RE = /^[\w-][\w.-]*\.md$/;
 const DOC_MAX = 200000;
 const DIFF_MAX = 1000000;
+// Vendored third-party files (no CDN: the page holds the POST token). Fixed list, so no path from the URL reaches the disk.
+const VENDOR = { '/vendor/diff2html.min.js': 'text/javascript; charset=utf-8', '/vendor/diff2html.min.css': 'text/css; charset=utf-8' };
 function docsDir(card) {
   return card.cwd && KEY_RE.test(card.key) ? path.join(card.cwd, '.agent-work', card.key) : null;
 }
@@ -213,9 +215,13 @@ const server = http.createServer(async (req, res) => {
       const key = url.searchParams.get('key') || '';
       const text = runner ? runner.diff(key) : null;
       if (text == null) return send(res, 404, 'Task chưa có worktree', 'text/plain; charset=utf-8');
-      const head = runner.isRunning(key) ? '(agent đang chạy — diff chưa xong)\n\n' : '';
-      const body = text.length > DIFF_MAX ? `${text.slice(0, DIFF_MAX)}\n\n… (cắt bớt, diff dài ${text.length} ký tự — mở editor để xem hết)` : text || '(không có thay đổi)';
-      return send(res, 200, head + body, 'text/plain; charset=utf-8');
+      // Notes go first: the board hands everything from the first "diff --git" to diff2html, which drops stray lines.
+      const head = (runner.isRunning(key) ? '(agent đang chạy — diff chưa xong)\n\n' : '')
+        + (text.length > DIFF_MAX ? `… (cắt bớt, diff dài ${text.length} ký tự — mở editor để xem hết)\n\n` : '');
+      return send(res, 200, head + (text.slice(0, DIFF_MAX) || '(không có thay đổi)'), 'text/plain; charset=utf-8');
+    }
+    if (req.method === 'GET' && Object.hasOwn(VENDOR, url.pathname)) {
+      return send(res, 200, fs.readFileSync(path.join(__dirname, 'web', url.pathname), 'utf8'), VENDOR[url.pathname]);
     }
     if (req.method === 'GET' && url.pathname === '/api/doc') {
       const text = readDoc(url.searchParams.get('key') || '', url.searchParams.get('file') || '');
