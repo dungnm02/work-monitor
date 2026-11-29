@@ -6,7 +6,12 @@ Web kanban cá nhân: task trong Jira sprint tự lên board, thẻ **tự chuy�
 
 ```bash
 npm start            # từ thư mục gốc work-monitor
+npm run start:home   # profile nhà (monitor/profiles/home.env)
+npm run start:company # profile công ty (monitor/profiles/company.env)
+npm run doctor       # kiểm tra máy đã đủ Node, Jira, runner, harness, hook (hoặc doctor:home / doctor:company)
 ```
+
+Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
