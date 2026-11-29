@@ -9,6 +9,7 @@ const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
 const { listAgents, saveAgent } = require('./lib/agents');
+const { parseSkill, applyEdits } = require('./lib/skill-form');
 const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { mdToHtml } = require('./lib/markdown');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
@@ -146,6 +147,13 @@ async function logWork(body) {
   return [200, warning ? { ok: true, warning } : { ok: true }];
 }
 
+// Skill editor: only a listed agent folder name reaches the disk, so the URL cannot pick another path.
+const SKILL_NAME_RE = /^[a-z0-9-]+$/;
+function skillFile(name) {
+  if (typeof name !== 'string' || !SKILL_NAME_RE.test(name) || !listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig).some((a) => a.name === name)) return null;
+  return path.join(runnerConfig.skillsDir, name, 'SKILL.md');
+}
+
 function broadcast(force = false) {
   const s = state();
   const json = JSON.stringify({ ...s, generatedAt: undefined });
@@ -229,6 +237,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && Object.hasOwn(VENDOR, url.pathname)) {
       return send(res, 200, fs.readFileSync(path.join(__dirname, 'web', url.pathname), 'utf8'), VENDOR[url.pathname]);
     }
+    if (req.method === 'GET' && url.pathname === '/api/skill') {
+      if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
+      const name = url.searchParams.get('name') || '';
+      const file = skillFile(name);
+      if (!file) return send(res, 404, { ok: false, reason: `Không có agent ${name}` });
+      const { eol, frontmatter, ...skill } = parseSkill(fs.readFileSync(file, 'utf8'));
+      return send(res, 200, { ok: true, name, ...skill });
+    }
     if (req.method === 'GET' && url.pathname === '/api/doc') {
       const text = readDoc(url.searchParams.get('key') || '', url.searchParams.get('file') || '');
       return send(res, text == null ? 404 : 200, text == null ? 'Không có file này' : text, 'text/plain; charset=utf-8');
@@ -295,6 +311,23 @@ const server = http.createServer(async (req, res) => {
         saveAgent(runnerConfig.agentsFile, b.name, { harness: b.harness, model: b.model, enabled: b.enabled });
         broadcast(true);
         return send(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/skill') {
+        if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
+        const b = body || {};
+        const file = skillFile(b.name);
+        if (!file) return send(res, 404, { ok: false, reason: `Không có agent ${b.name}` });
+        let text;
+        try {
+          text = applyEdits(fs.readFileSync(file, 'utf8'), b);
+        } catch (e) {
+          return send(res, e.code === 409 ? 409 : 400, { ok: false, reason: e.message });
+        }
+        // tmp + rename: a half-written SKILL.md would reach the next agent run.
+        fs.writeFileSync(file + '.tmp', text);
+        fs.renameSync(file + '.tmp', file);
+        broadcast(true);
+        return send(res, 200, { ok: true, version: parseSkill(text).version });
       }
     }
     send(res, 404, { error: 'not found' });

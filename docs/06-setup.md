@@ -55,6 +55,8 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 - Bấm **⚙ Agents** trên header để chọn harness (claude / gemini), model và bật/tắt từng agent (skill). Mỗi thay đổi lưu ngay.
 - File lưu theo máy: `~/.work-monitor/agents.json` (đổi bằng `RUNNER_AGENTS_FILE`). Cài đặt ở đây ưu tiên hơn `RUNNER_HARNESS` / `RUNNER_REVIEW_HARNESS`.
 - Model để trống = mặc định của CLI. Cờ `-m` của gemini **chưa kiểm chứng**.
+- Bấm **✎ Sửa skill** trong từng dòng để sửa `.agents/skills/<name>/SKILL.md`: được sửa description, lời dặn chung và nội dung các mục; mục `## Report status` (🔒) và tên/thứ tự các mục thì khoá vì board đọc các phần đó.
+- Lưu thẳng vào file trong repo, lần chạy sau dùng bản mới. Muốn xem hoặc hoàn tác thì dùng `git diff` / `git checkout` trên file đó.
 
 ## Chưa có
 

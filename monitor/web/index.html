@@ -105,6 +105,16 @@
   .agent-ctl input[type="text"] { width: 150px; max-width: 100%; }
   .prompt[hidden] { display: none; }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 10px; max-width: min(90vw, 520px); }
+  .toast.ok { background: var(--ok); }
+  #skillDlg { width: min(900px, 96vw); }
+  .skill-err { margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 13px; }
+  .skill-body { display: grid; gap: 10px; padding: 12px 16px 16px; max-height: 75vh; overflow: auto; }
+  .skill-sec { display: grid; gap: 4px; }
+  .skill-sec textarea, .skill-body textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); resize: vertical; }
+  .skill-sec textarea[data-sec] { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+  .skill-sec code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; color: var(--muted); }
+  .skill-lock summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .skill-lock pre { margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
   @media (max-width: 700px) { main { grid-template-columns: 1fr; } .col { min-height: auto; } }
   @media (prefers-color-scheme: dark) {
     .chip.review { background: #3B0764; color: #E9D5FF; }
@@ -141,6 +151,12 @@
   <header><b id="agentsTitle">⚙ Agents</b><span class="spacer"></span><button type="button" id="agentsClose">Đóng</button></header>
   <p class="agents-hint">Lưu theo máy (~/.work-monitor/agents.json). Model để trống = mặc định của CLI.</p>
   <div id="agentsList" class="agents"></div>
+</dialog>
+<dialog id="skillDlg" aria-labelledby="skillTitle">
+  <header><b id="skillTitle">✎ Sửa skill</b><span class="spacer"></span><button type="button" id="skillCancel">Huỷ</button><button type="button" class="primary" id="skillSave">Lưu</button></header>
+  <p class="agents-hint" id="skillHint"></p>
+  <p class="skill-err" id="skillErr" role="alert" hidden></p>
+  <div id="skillBody" class="skill-body"></div>
 </dialog>
 <div class="prompt" id="promptToast" role="status" hidden>
   <span id="promptText"></span>
@@ -305,7 +321,7 @@ function actionsHtml(c) {
 
 // ⚙ Agents: rows are drawn on open and after a failed save only, so SSE updates never reset a field being typed in.
 function agentRowHtml(a) {
-  const head = `<div><b>${esc(a.name)}</b></div>${a.description ? `<div class="agent-desc">${esc(a.description)}</div>` : ''}`;
+  const head = `<div><b>${esc(a.name)}</b></div>${a.description ? `<div class="agent-desc">${esc(a.description)}</div>` : ''}<div><button type="button" data-edit="${esc(a.name)}">✎ Sửa skill</button></div>`;
   if (!a.actions.length) return `<div class="agent">${head}<div class="agent-desc">Chưa có nút trên board</div></div>`;
   const label = (id) => (current.runner.actions.find((x) => x.id === id) || {}).label || id;
   const chips = a.actions.map((id) => `<span class="chip">${esc(label(id))}</span>`).join('');
@@ -339,6 +355,42 @@ async function saveAgentRow(row) {
 $('agentsBtn').addEventListener('click', openAgents);
 $('agentsClose').addEventListener('click', () => $('agentsDlg').close());
 $('agentsList').addEventListener('change', (e) => { const row = e.target.closest('.agent[data-agent]'); if (row) saveAgentRow(row); });
+
+// ✎ Sửa skill: the form keeps SKILL.md's structure. Locked sections are shown read-only and never sent back.
+const rowsFor = (text) => Math.min(20, text.split('\n').length + 1);
+const skillHead = (heading) => esc(heading.replace(/^##\s*/, ''));
+let skill = null; // the GET /api/skill answer for the open form
+async function openSkill(name) {
+  let data = null;
+  try { data = await (await fetch(`/api/skill?name=${encodeURIComponent(name)}`)).json(); } catch { /* toast below */ }
+  if (!data?.ok) { toast(data?.reason || 'Không đọc được skill'); return; }
+  skill = data;
+  const secs = data.sections.map((sec, i) => sec.locked
+    ? `<details class="skill-lock"><summary>🔒 ${skillHead(sec.heading)} — board đọc phần này, không sửa được</summary><pre>${esc(sec.body)}</pre></details>`
+    : `<label class="skill-sec"><code>${skillHead(sec.heading)}</code><textarea data-sec="${i}" rows="${rowsFor(sec.body)}">${esc(sec.body)}</textarea></label>`).join('');
+  $('skillTitle').textContent = `✎ ${data.name}`;
+  $('skillHint').textContent = `Lưu thẳng vào .agents/skills/${data.name}/SKILL.md — lần chạy sau dùng bản mới. Xem / hoàn tác bằng git.`;
+  $('skillBody').innerHTML = `<div class="skill-sec">Tên <code>🔒 ${esc(data.name)}</code></div>
+    <label class="skill-sec"><span>Description</span><textarea id="skillDesc" rows="3" maxlength="1024">${esc(data.description)}</textarea><span class="agent-desc">Một dòng — agent dùng để biết khi nào gọi skill. Nên viết tiếng Anh.</span></label>
+    <label class="skill-sec"><span>Lời dặn chung</span><textarea id="skillPre" rows="${rowsFor(data.preamble)}">${esc(data.preamble)}</textarea></label>
+    ${secs}`;
+  $('skillErr').hidden = true;
+  if (!$('skillDlg').open) $('skillDlg').showModal();
+}
+async function saveSkill() {
+  const sections = skill.sections.map((sec, i) => ({ heading: sec.heading, body: sec.locked ? sec.body : $('skillBody').querySelector(`[data-sec="${i}"]`).value }));
+  const body = { name: skill.name, version: skill.version, description: $('skillDesc').value, preamble: $('skillPre').value, sections };
+  let res = null;
+  try { res = await post('/api/skill', body); } catch { /* toast below */ }
+  if (res?.ok) { toast(`Đã lưu ${skill.name}`, true); $('skillDlg').close(); return; }
+  // 409 (file changed) or a validation error: keep the dialog and its text so nothing typed is lost.
+  // Shown inside the dialog: the modal sits above the page toast.
+  $('skillErr').textContent = (res && (await res.json().catch(() => ({}))).reason) || 'Không lưu được skill';
+  $('skillErr').hidden = false;
+}
+$('agentsList').addEventListener('click', (e) => { const b = e.target.closest('button[data-edit]'); if (b) openSkill(b.dataset.edit); });
+$('skillCancel').addEventListener('click', () => $('skillDlg').close());
+$('skillSave').addEventListener('click', saveSkill);
 
 async function runAction(key, action, session) {
   const note = prompt(`${key} · ${action}${session === 'new' ? ' · phiên mới' : ''}
@@ -550,9 +602,10 @@ function notifyChanges(state) {
   prevColumn = now;
 }
 
-function toast(msg) {
+function toast(msg, ok = false) {
   const t = $('toast');
   t.textContent = msg;
+  t.classList.toggle('ok', ok);
   t.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { t.hidden = true; }, 5000);
