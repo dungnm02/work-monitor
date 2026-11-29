@@ -40,8 +40,12 @@ function workingDays(from, to, daysOff = []) {
 // shortcut: only the current week's days off are known, so a due date in a later week only skips weekends; upgrade if days off are stored for more weeks.
 const hoursLeft = (today, due, daysOff) => workingDays(today, due, daysOff) * HOURS_PER_DAY;
 
+const DONE_NO_LOG = 'Done chưa log giờ';
+
 function timeBadge(card, { today, daysOff = [] }) {
-  if (card.column === 'done') return null;
+  if (card.column === 'done') {
+    return (card.loggedTotal ?? card.logged) ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
+  }
   const { oe, remaining, logged, due, start, analyzed } = card;
   if (oe == null && remaining == null && due == null && !analyzed) return null;
 
@@ -100,4 +104,59 @@ function validDaysOff(days, monday) {
   return [...new Set(days)].sort();
 }
 
-module.exports = { HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, capacity, daysOffFor, validDaysOff };
+// Monday of the week containing `today`; Sat/Sun → the Monday before (unlike weekOf).
+const mondayOnOrBefore = (today) => addDays(today, -((dow(today) + 6) % 7));
+
+// Dates a worklog may be logged for: Monday of this week … today.
+function logDates(today) {
+  const out = [];
+  for (let d = mondayOnOrBefore(today); d <= today; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+const GAP_MS = 30 * 60e3; // shortcut: fixed 30-min gap, make it configurable if users complain
+
+// Draft hours for (key, date): sum of event gaps ≤ 30 min, minus what the board already logged that day.
+function draftHours(events, key, date) {
+  const onDay = (ev) => ev && ev.task === key && Number.isFinite(Date.parse(ev.ts)) && localDate(new Date(ev.ts)) === date;
+  const counted = events.filter((ev) => onDay(ev) && ev.event !== 'worklog').sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  const logs = events.filter((ev) => ev && ev.event === 'worklog' && ev.task === key && ev.date === date);
+  let worked = 0;
+  for (let i = 1; i < counted.length; i++) {
+    const d = Date.parse(counted[i].ts) - Date.parse(counted[i - 1].ts);
+    if (d <= GAP_MS) worked += d;
+  }
+  const already = logs.reduce((a, ev) => a + (Number(ev.minutes) || 0), 0);
+  const hours = Math.round(Math.max(0, worked / 3.6e6 - already / 60) * 4) / 4;
+  const lastLog = logs.filter((ev) => Number.isFinite(Date.parse(ev.ts))).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).pop();
+  let started = counted.length ? counted[0].ts : null;
+  if (lastLog) {
+    const after = counted.find((ev) => Date.parse(ev.ts) > Date.parse(lastLog.ts));
+    // a log made on a later day than its `date` must not move `started` to that later day
+    started = after ? after.ts : localDate(new Date(lastLog.ts)) === date ? lastLog.ts : started;
+  }
+  return { hours, started };
+}
+
+// Jira worklog `started`: local time with a ±hhmm offset, e.g. 2026-11-29T09:00:00.000+0700.
+function jiraStarted(d) {
+  const off = -d.getTimezoneOffset();
+  const a = Math.abs(off);
+  return `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.000${off >= 0 ? '+' : '-'}${pad(Math.floor(a / 60))}${pad(a % 60)}`;
+}
+
+// stepEnded / shouldPrompt are injected into the page as source: keep them self-contained (no outer constants or helpers).
+// shortcut: detects the usage limit by the reason text from board.columnFromEvent; add a card field if that text changes
+function stepEnded(prevColumn, card) {
+  if (prevColumn == null) return null;
+  const id = `${card.key}|${card.since}`;
+  if (prevColumn === 'ai' && (card.column === 'you' || card.column === 'others') && !card.urgent && !String(card.reason || '').startsWith('Hết quota')) return id;
+  if (prevColumn !== 'done' && card.column === 'done') return id;
+  return null;
+}
+
+function shouldPrompt(hours, dismissedAt) {
+  return hours >= 0.25 && (dismissedAt == null || hours >= dismissedAt + 0.25);
+}
+
+module.exports = { HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt };

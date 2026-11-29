@@ -4,10 +4,23 @@ const fs = require('fs');
 const path = require('path');
 
 function mockAdapter(file = path.join(__dirname, '..', 'mock', 'sprint.json')) {
+  const logs = new Map(); // key -> [{ sec, remainingSec }]; in memory only, sprint.json is never written
   return {
     name: 'mock',
     async getSprint() {
-      return JSON.parse(fs.readFileSync(file, 'utf8'));
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      for (const it of data.issues || []) {
+        for (const { sec, remainingSec } of logs.get(it.key) || []) {
+          it.logged = (it.logged ?? 0) + sec;
+          // adjustEstimate=new sets it; auto subtracts, floors at 0, keeps null
+          it.remaining = remainingSec != null ? remainingSec : it.remaining == null ? null : Math.max(0, it.remaining - sec);
+        }
+      }
+      return data;
+    },
+    async logWork(key, { minutes, remainingMinutes }) {
+      if (!logs.has(key)) logs.set(key, []);
+      logs.get(key).push({ sec: minutes * 60, remainingSec: remainingMinutes == null ? null : remainingMinutes * 60 });
     },
   };
 }
@@ -25,9 +38,25 @@ function restAdapter({ base, email, token, boardId, startField = 'customfield_10
     if (!res.ok) throw new Error(`Jira ${res.status} ${res.statusText} — ${url}`);
     return res.json();
   };
+  const post = async (url, body) => {
+    const res = await fetch(root + url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) {
+      let j = {};
+      try { j = (await res.json()) || {}; } catch { /* no JSON body */ }
+      const msg = (j.errorMessages && j.errorMessages[0]) ?? Object.values(j.errors || {})[0] ?? url;
+      throw new Error(`Jira ${res.status} ${res.statusText} — ${msg}`);
+    }
+  };
 
   return {
     name: 'rest',
+    // adjustEstimate=new and auto both verified on the home site (2026-11-29).
+    async logWork(key, { minutes, started, comment, remainingMinutes }) {
+      const adjust = remainingMinutes != null ? `adjustEstimate=new&newEstimate=${remainingMinutes}m` : 'adjustEstimate=auto';
+      const body = { timeSpent: `${minutes}m`, started };
+      if (comment) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: comment }] }] };
+      await post(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?${adjust}`, body);
+    },
     async getSprint() {
       const sprints = await get(`/rest/agile/1.0/board/${boardId}/sprint?state=active`);
       const s = sprints.values && sprints.values[0];
@@ -35,7 +64,7 @@ function restAdapter({ base, email, token, boardId, startField = 'customfield_10
       const issues = [];
       const jql = encodeURIComponent('assignee = currentUser()');
       for (let startAt = 0; ; startAt += 100) {
-        const page = await get(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description,timeoriginalestimate,timeestimate,timespent,duedate,${startField}&maxResults=100&startAt=${startAt}`);
+        const page = await get(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}&maxResults=100&startAt=${startAt}`);
         for (const it of page.issues || []) issues.push(toRaw(it, root, startField));
         if (startAt + 100 >= (page.total || 0)) break;
       }
@@ -58,6 +87,7 @@ function toRaw(it, root, startField = 'customfield_10015') {
     oe: f.timeoriginalestimate ?? null,
     remaining: f.timeestimate ?? null,
     logged: f.timespent ?? null,
+    loggedTotal: f.aggregatetimespent ?? f.timespent ?? null, // includes subtasks; verified on the agile endpoint
     due: f.duedate || null,
     start: f[startField] || null,
   };

@@ -145,6 +145,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       oe: hours(issue.oe),
       remaining: hours(issue.remaining),
       logged: hours(issue.logged),
+      loggedTotal: hours(issue.loggedTotal),
       due: issue.due || null,
       start: issue.start || null,
       analyzerSize: (analyzerSize.get(issue.key) || {}).size || null,

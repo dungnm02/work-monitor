@@ -66,6 +66,13 @@
   dialog { width: min(900px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; }
   dialog header { position: static; }
   dialog pre { margin: 0; padding: 12px 16px; max-height: 70vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .form { display: grid; gap: 8px; padding: 12px 16px; }
+  .form label { display: grid; gap: 2px; }
+  .form input, .form select, .form textarea { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
+  #workDlg { width: min(460px, 92vw); }
+  #workDlg .actions { padding: 0 16px 12px; justify-content: flex-end; }
+  .prompt { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--ai-line); padding: 8px 12px; border-radius: 8px; z-index: 3; }
+  .prompt[hidden] { display: none; }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 8px; max-width: min(90vw, 520px); }
   @media (max-width: 700px) { main { grid-template-columns: 1fr; } .col { min-height: auto; } }
 </style>
@@ -89,8 +96,28 @@
   <header><b id="logTitle">Log</b><span class="spacer"></span><button type="button" id="logClose">Đóng</button></header>
   <pre id="logPre"></pre>
 </dialog>
+<div class="prompt" id="promptToast" role="status" hidden>
+  <span id="promptText"></span>
+  <button type="button" id="promptLog">Log</button>
+  <button type="button" id="promptClose" aria-label="Bỏ qua" title="Bỏ qua">✕</button>
+</div>
+<dialog id="workDlg" aria-labelledby="workTitle">
+  <form method="dialog" id="workForm">
+    <header><b id="workTitle">⏱ Log giờ</b></header>
+    <div class="form">
+      <label>Ngày <select id="wDate" required></select></label>
+      <label>Số giờ <input id="wHours" type="number" step="0.25" min="0.25" max="12" required></label>
+      <label>Set remaining (giờ) <input id="wRemaining" type="number" step="0.25" min="0" max="999" placeholder="trống = auto"></label>
+      <label>Comment <textarea id="wComment" maxlength="4000" rows="3"></textarea></label>
+      <div class="meta" id="wInfo"></div>
+      <div class="cap-warn" id="wOver" hidden>⚠ Vượt 1.5× OE</div>
+    </div>
+    <div class="actions"><button type="button" id="wCancel">Huỷ</button><button type="submit" class="primary" id="wSubmit">Log</button></div>
+  </form>
+</dialog>
 
 <script>
+/*__WM_PROMPT__*/
 const COLS = {
   todo:   { name: '📋 Todo', hint: 'Task trong sprint, chưa bắt đầu' },
   ai:     { name: '🤖 AI đang chạy', hint: 'Tính vào slot' },
@@ -185,7 +212,7 @@ function cardHtml(c) {
     ${docsHtml(c)}
     ${c.reason ? `<div class="sub"><span>${esc(c.reason)}</span></div>` : ''}
     <div class="sub"><span>${esc(c.repo || c.skill || '')}</span><span data-since="${esc(c.since || '')}">${ago(c.since)}</span></div>
-    ${actionsHtml(c)}
+    <div class="actions">${actionsHtml(c)}<button type="button" data-act="worklog" data-key="${esc(c.key)}" title="Log giờ làm vào Jira">⏱ Giờ</button></div>
   </article>`;
 }
 
@@ -200,18 +227,19 @@ function docsHtml(c) {
   return links ? `<div class="docs">${links}</div>` : '';
 }
 
+// Inner buttons of the card's actions row ('' when the runner is off or the card is Done).
 function actionsHtml(c) {
   const r = current && current.runner;
   if (!r || !r.enabled || c.column === 'done') return '';
   const log = c.hasLog ? `<button type="button" data-act="log" data-key="${esc(c.key)}">📜 Log</button>` : '';
-  if (c.running) return `<div class="actions"><button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button>${log}</div>`;
+  if (c.running) return `<button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button>${log}`;
   const label = (id) => (r.actions.find((a) => a.id === id) || {}).label || id;
   const res = c.resumable || [];
   const cont = c.suggest && res.includes(c.suggest);
   const primary = c.suggest ? `<button type="button" class="primary" data-act="run" data-key="${esc(c.key)}" data-action="${esc(c.suggest)}"${cont ? ' title="Tiếp tục phiên trước"' : ''}>▶ ${cont ? '↻ ' : ''}${esc(label(c.suggest))}</button>` : '';
   const fresh = res.map((id) => `<option value="${esc(id)}|new">${esc(label(id))} · phiên mới</option>`).join('');
   const menu = `<select data-act="run-menu" data-key="${esc(c.key)}"><option value="">⋯ Chạy agent</option>${r.actions.map((a) => `<option value="${esc(a.id)}">${res.includes(a.id) ? '↻ ' : ''}${esc(a.label)}</option>`).join('')}${fresh}</select>`;
-  return `<div class="actions">${primary}${menu}${log}</div>`;
+  return `${primary}${menu}${log}`;
 }
 
 async function runAction(key, action, session) {
@@ -264,6 +292,7 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.act === 'run') runAction(b.dataset.key, b.dataset.action);
   if (b.dataset.act === 'log') showLog(b.dataset.key);
   if (b.dataset.act === 'doc') showDoc(b.dataset.key, b.dataset.file);
+  if (b.dataset.act === 'worklog') openWorklog(b.dataset.key);
   if (b.dataset.act === 'cancel') {
     const res = await post('/api/cancel', { key: b.dataset.key });
     if (!res.ok) toast((await res.json()).reason || 'Không huỷ được');
@@ -285,8 +314,80 @@ document.addEventListener('change', async (e) => {
   if (s && s.value) { const [action, session] = s.value.split('|'); s.value = ''; runAction(s.dataset.key, action, session); }
 });
 
+// Log work (WM-20)
+let work = null; // the draft the form shows
+let workReq = 0; // a late draft for an older open is dropped
+let workBusy = false; // one POST at a time: a double submit would make two Jira worklogs
+const fmtH = (h) => (h == null ? '—' : `${+(+h).toFixed(2)}h`);
+function updateOver() {
+  const h = Number($('wHours').value) || 0;
+  $('wOver').hidden = !(work && work.oe && (work.loggedTotal ?? work.logged ?? 0) + h > 1.5 * work.oe);
+}
+// date given = the date select changed: keep what the user typed in remaining / comment.
+async function openWorklog(key, date) {
+  const req = ++workReq;
+  let d = null;
+  try { d = await (await fetch(`/api/worklog-draft?key=${encodeURIComponent(key)}${date ? `&date=${encodeURIComponent(date)}` : ''}`)).json(); } catch { /* toast below */ }
+  if (req !== workReq) return;
+  if (!d || !d.ok) return toast((d && d.reason) || 'Không tải được nháp giờ');
+  work = d;
+  $('workTitle').textContent = `⏱ Log giờ · ${key}`;
+  $('wDate').innerHTML = d.dates.map((x) => `<option value="${esc(x)}"${x === d.date ? ' selected' : ''}>${esc(x)}</option>`).join('');
+  $('wHours').value = d.hours || '';
+  if (!date) { $('wRemaining').value = ''; $('wComment').value = ''; }
+  $('wInfo').textContent = `Nháp ${fmtH(d.hours)} · đã log ${fmtH(d.loggedTotal ?? d.logged)} · OE ${fmtH(d.oe)} · còn ${fmtH(d.remaining)}`;
+  updateOver();
+  if (!$('workDlg').open) $('workDlg').showModal();
+}
+$('wDate').addEventListener('change', () => work && openWorklog(work.key, $('wDate').value));
+$('wHours').addEventListener('input', updateOver);
+$('wCancel').addEventListener('click', () => $('workDlg').close());
+// On the form's submit (Enter or the Log button), not a click: method="dialog" would otherwise close without logging.
+$('workForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (workBusy || !work) return;
+  workBusy = true;
+  $('wSubmit').disabled = true;
+  const key = work.key;
+  const date = $('wDate').value;
+  const hours = Number($('wHours').value);
+  const r = $('wRemaining').value;
+  try {
+    const res = await post('/api/worklog', { key, date, hours, remaining: r === '' ? null : Number(r), comment: $('wComment').value });
+    const out = await res.json().catch(() => ({}));
+    if (res.ok && out.ok) {
+      dismissed.delete(`${key}|${date}`);
+      toast(out.warning || `Đã log ${hours}h cho ${key}`);
+      $('workDlg').close();
+    } else toast(out.reason || 'Không log được giờ');
+  } catch { toast('Không log được giờ'); }
+  workBusy = false;
+  $('wSubmit').disabled = false;
+});
+
+// Step-end prompt: in page memory only, a reload clears it (the first update after a load never prompts).
+const prompted = new Set(); // key|since already handled
+const dismissed = new Map(); // key|date -> draft hours shown at the dismiss
+async function maybePrompt(key) {
+  let d;
+  try { d = await (await fetch(`/api/worklog-draft?key=${encodeURIComponent(key)}`)).json(); } catch { return; }
+  if (!d.ok || !shouldPrompt(d.hours, dismissed.get(`${key}|${d.date}`))) return;
+  const p = $('promptToast');
+  Object.assign(p.dataset, { key, date: d.date, hours: d.hours });
+  $('promptText').textContent = `Log ${fmtH(d.hours)} cho ${key}?`;
+  p.hidden = false;
+}
+$('promptLog').addEventListener('click', () => { const p = $('promptToast'); p.hidden = true; openWorklog(p.dataset.key); });
+$('promptClose').addEventListener('click', () => { const p = $('promptToast'); p.hidden = true; dismissed.set(`${p.dataset.key}|${p.dataset.date}`, Number(p.dataset.hours)); });
+
 function notifyChanges(state) {
   const now = new Map(state.cards.map((c) => [c.key, c.column]));
+  if (prevColumn) {
+    for (const c of state.cards) {
+      const id = stepEnded(prevColumn.get(c.key), c);
+      if (id && !prompted.has(id)) { prompted.add(id); maybePrompt(c.key); }
+    }
+  }
   if (prevColumn && 'Notification' in window && Notification.permission === 'granted') {
     for (const c of state.cards) {
       if (c.column === 'you' && prevColumn.get(c.key) !== 'you') {

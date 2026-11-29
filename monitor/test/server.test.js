@@ -107,6 +107,105 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
   assert.deepEqual(state.capacity.daysOff, []);
 });
 
+// WM-20 helpers: spawn a mock-Jira server (never the real Jira), wait for it, read the page token.
+async function startMock(t, events) {
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const base = `http://127.0.0.1:${port}`;
+  let state;
+  for (let i = 0; i < 50 && !state; i++) {
+    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  assert.ok(state, 'server started');
+  const html = await (await fetch(base + '/')).text();
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(html)[1];
+  const post = (p, body, headers = { 'X-WM-Token': token }) => new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    http.request({ host: '127.0.0.1', port, method: 'POST', path: p, headers: { 'Content-Type': 'application/json', Origin: base, 'Content-Length': Buffer.byteLength(data), ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve([res.statusCode, JSON.parse(text)]));
+    }).on('error', reject).end(data);
+  });
+  const card = async (key) => (await (await fetch(`${base}/api/state`)).json()).cards.find((c) => c.key === key);
+  return { base, html, post, card };
+}
+
+// shortcut: these date cases can flake if the run crosses midnight.
+test('log work: guard, validation, mock log, event, draft, page injection (WM-20)', async (t) => {
+  const { localDate, logDates } = require('../lib/time');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, '');
+  const { base, html, post, card } = await startMock(t, events);
+
+  assert.match(html, /function stepEnded/);
+  assert.match(html, /function shouldPrompt/);
+  assert.ok(!html.includes('/*__WM_PROMPT__*/'), 'placeholder replaced');
+
+  const today = localDate(new Date());
+  const shift = (day, n) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return localDate(d); };
+  const tomorrow = shift(today, 1);
+  const beforeMonday = shift(logDates(today)[0], -1);
+  const ok = { key: 'ABC-105', date: today, hours: 1.5, remaining: 2, comment: 'x' };
+
+  assert.equal((await post('/api/worklog', ok, {}))[0], 403, 'no token');
+  for (const [name, body] of [
+    ['bad key', { ...ok, key: 'abc' }], ['not a card', { ...ok, key: 'ZZZ-1' }],
+    ['hours 0', { ...ok, hours: 0 }], ['hours 13', { ...ok, hours: 13 }], ['hours string', { ...ok, hours: '1' }],
+    ['tomorrow', { ...ok, date: tomorrow }], ['Monday − 1', { ...ok, date: beforeMonday }],
+    ['remaining −1', { ...ok, remaining: -1 }], ['remaining 1000', { ...ok, remaining: 1000 }],
+    ['comment not a string', { ...ok, comment: 5 }], ['comment > 4000', { ...ok, comment: 'x'.repeat(4001) }],
+    ['null body', null],
+  ]) {
+    const [code, out] = await post('/api/worklog', body);
+    assert.equal(code, 400, name);
+    assert.equal(out.ok, false, name);
+    assert.ok(out.reason, name);
+  }
+  assert.equal(fs.readFileSync(events, 'utf8'), '', 'no event for a rejected log');
+
+  assert.deepEqual(await post('/api/worklog', ok), [200, { ok: true }]);
+  let c = await card('ABC-105');
+  assert.deepEqual([c.logged, c.remaining], [1.5, 2], 'adjustEstimate=new');
+  const lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map(({ source, event, task, date, minutes }) => ({ source, event, task, date, minutes })), [{ source: 'board', event: 'worklog', task: 'ABC-105', date: today, minutes: 90 }]);
+
+  const { remaining, ...noRemaining } = ok;
+  assert.deepEqual(await post('/api/worklog', { ...noRemaining, hours: 0.5 }), [200, { ok: true }], 'no remaining key → auto');
+  c = await card('ABC-105');
+  assert.deepEqual([c.logged, c.remaining], [2, 1.5]);
+  assert.deepEqual(await post('/api/worklog', { ...ok, hours: 0.25, remaining: '', comment: undefined }), [200, { ok: true }], "remaining '' → auto");
+
+  const draft = await (await fetch(`${base}/api/worklog-draft?key=ABC-105`)).json();
+  assert.equal(draft.ok, true);
+  assert.deepEqual(draft.dates, logDates(today));
+  assert.equal(draft.date, today);
+  assert.equal(typeof draft.hours, 'number');
+  assert.equal(draft.oe, 8);
+  for (const q of ['key=abc', 'key=ZZZ-1', `key=ABC-105&date=${tomorrow}`, `key=ABC-105&date=${beforeMonday}`]) {
+    const res = await fetch(`${base}/api/worklog-draft?${q}`);
+    assert.equal(res.status, 400, q);
+    assert.ok((await res.json()).reason, q);
+  }
+  assert.equal((await card('ABC-104')).time, null, 'logged Done card has no badge');
+});
+
+test('log work: the Jira write succeeded but the event cannot be written → 200 + warning (WM-20)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events-dir');
+  fs.mkdirSync(events); // readEvents → [], appendEvent throws
+  const { post, card } = await startMock(t, events);
+  const { localDate } = require('../lib/time');
+  const [code, out] = await post('/api/worklog', { key: 'ABC-105', date: localDate(new Date()), hours: 1 });
+  assert.equal(code, 200);
+  assert.equal(out.ok, true);
+  assert.match(out.warning, /nháp có thể bị trùng/);
+  assert.equal((await card('ABC-105')).logged, 1, 'the log still reached the (mock) Jira');
+});
+
 test('runner on: cards carry resumable action ids from sessions.json', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');

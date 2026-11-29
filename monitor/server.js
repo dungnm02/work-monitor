@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
-const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity } = require('./lib/time');
+const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
@@ -87,6 +87,48 @@ function state() {
   };
 }
 
+// Shared by the worklog draft and the worklog POST: { card, dates } or { reason }.
+function worklogTarget(key, date) {
+  const dates = logDates(localDate(new Date()));
+  if (typeof key !== 'string' || !KEY_RE.test(key)) return { reason: 'Mã task không hợp lệ' };
+  const card = state().cards.find((c) => c.key === key);
+  if (!card) return { reason: `Không có thẻ ${key}` };
+  if (!dates.includes(date)) return { reason: 'Ngày phải từ thứ Hai tuần này đến hôm nay' };
+  return { card, dates };
+}
+
+const WORKLOG_EVENT_WARNING = 'Đã log vào Jira, nhưng không ghi được event — nháp có thể bị trùng';
+async function logWork(body) {
+  const b = body || {};
+  const t = worklogTarget(b.key, b.date);
+  if (t.reason) return [400, { ok: false, reason: t.reason }];
+  const hours = b.hours;
+  const minutes = Math.round(hours * 60);
+  if (typeof hours !== 'number' || !Number.isFinite(hours) || hours <= 0 || hours > 12 || minutes < 1) return [400, { ok: false, reason: 'Số giờ phải > 0 và ≤ 12' }];
+  let remainingMinutes = null;
+  if (b.remaining != null && b.remaining !== '') {
+    if (typeof b.remaining !== 'number' || !Number.isFinite(b.remaining) || b.remaining < 0 || b.remaining > 999) return [400, { ok: false, reason: 'Remaining phải từ 0 đến 999 giờ' }];
+    remainingMinutes = Math.round(b.remaining * 60);
+  }
+  if (b.comment != null && typeof b.comment !== 'string') return [400, { ok: false, reason: 'Comment không hợp lệ' }];
+  const comment = (b.comment || '').trim();
+  if (comment.length > 4000) return [400, { ok: false, reason: 'Comment dài quá 4000 ký tự' }];
+
+  const draft = draftHours(readEvents(EVENTS), b.key, b.date);
+  // No events: 09:00 that day, but never in the future (Jira's handling of a future start is unverified).
+  const started = jiraStarted(draft.started ? new Date(draft.started) : new Date(Math.min(new Date(`${b.date}T09:00:00`), Date.now())));
+  try {
+    await adapter.logWork(b.key, { minutes, started, comment, remainingMinutes });
+  } catch (e) {
+    return [502, { ok: false, reason: e.message }]; // no retry, no event
+  }
+  let warning;
+  // The time is already in Jira: an error status here would invite a second log.
+  try { appendEvent({ source: 'board', event: 'worklog', task: b.key, date: b.date, minutes }, EVENTS); } catch { warning = WORKLOG_EVENT_WARNING; }
+  await pollJira();
+  return [200, warning ? { ok: true, warning } : { ok: true }];
+}
+
 function broadcast(force = false) {
   const s = state();
   const json = JSON.stringify({ ...s, generatedAt: undefined });
@@ -126,7 +168,18 @@ const server = http.createServer(async (req, res) => {
   if (!ORIGINS.has(`http://${req.headers.host}`)) return send(res, 403, { ok: false, reason: 'Forbidden' });
   try {
     if (req.method === 'GET' && url.pathname === '/') {
-      return send(res, 200, fs.readFileSync(INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN), 'text/html; charset=utf-8');
+      // shortcut: source injection needs self-contained functions; add a /lib route if more code must be shared
+      const html = fs.readFileSync(INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN).replace('/*__WM_PROMPT__*/', () => `${stepEnded}\n${shouldPrompt}`);
+      return send(res, 200, html, 'text/html; charset=utf-8');
+    }
+    if (req.method === 'GET' && url.pathname === '/api/worklog-draft') {
+      const key = url.searchParams.get('key') || '';
+      const date = url.searchParams.get('date') || localDate(new Date());
+      const t = worklogTarget(key, date);
+      if (t.reason) return send(res, 400, { ok: false, reason: t.reason });
+      const { hours, started } = draftHours(readEvents(EVENTS), key, date);
+      const { oe, logged, loggedTotal, remaining } = t.card;
+      return send(res, 200, { ok: true, key, date, dates: t.dates, hours, started, oe, logged, loggedTotal, remaining });
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, state());
     if (req.method === 'GET' && url.pathname === '/api/stream') {
@@ -166,6 +219,10 @@ const server = http.createServer(async (req, res) => {
         appendEvent({ source: 'board', event: 'days-off', week: monday, days }, EVENTS);
         broadcast();
         return send(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/worklog') {
+        const [code, out] = await logWork(body);
+        return send(res, code, out);
       }
       if (url.pathname === '/api/refresh') {
         await pollJira();

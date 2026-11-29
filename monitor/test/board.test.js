@@ -157,12 +157,18 @@ test('size from the status line reaches the card and survives a Stop without sta
 
 test('time fields: seconds → hours, dates passed through (WM-19)', () => {
   const issues = [
-    { key: 'X-1', summary: 'T', subtask: false, statusCategory: 'new', oe: 28800, remaining: 10800, logged: 0, due: '2026-12-03', start: '2026-11-30' },
+    { key: 'X-1', summary: 'T', subtask: false, statusCategory: 'new', oe: 28800, remaining: 10800, logged: 0, loggedTotal: 7200, due: '2026-12-03', start: '2026-11-30' },
     { key: 'X-2', summary: 'U', subtask: false, statusCategory: 'new' },
   ];
   const [a, b] = board([], issues).cards;
-  assert.deepEqual([a.oe, a.remaining, a.logged, a.due, a.start], [8, 3, 0, '2026-12-03', '2026-11-30']);
-  assert.deepEqual([b.oe, b.remaining, b.logged, b.due, b.start, b.analyzerSize], [null, null, null, null, null, null]);
+  assert.deepEqual([a.oe, a.remaining, a.logged, a.loggedTotal, a.due, a.start], [8, 3, 0, 2, '2026-12-03', '2026-11-30']);
+  assert.deepEqual([b.oe, b.remaining, b.logged, b.loggedTotal, b.due, b.start, b.analyzerSize], [null, null, null, null, null, null, null]);
+});
+
+test('a worklog event after a move leaves the column and since unchanged (WM-20)', () => {
+  const move = { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'move', column: 'doing' };
+  const worklog = { ts: '2026-11-29T11:00:00Z', source: 'board', event: 'worklog', task: 'ABC-102', date: '2026-11-29', minutes: 60 };
+  assert.deepEqual(board([move, worklog]), board([move]));
 });
 
 test('analyzerSize: kept after later skills and stale status, diff-docs ignored (WM-19)', () => {
