@@ -53,3 +53,27 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   assert.equal(await status('POST', 'evil.example:' + port), 403);
   assert.equal(await status('GET', `localhost:${port}`), 200);
 });
+
+test('runner on: cards carry resumable action ids from sessions.json', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  const work = path.join(repo, '.agent-work', 'ABC-101');
+  fs.mkdirSync(work, { recursive: true });
+  const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id }, 'self-review': { harness: 'claude', id } }));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
+
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  // Harness pinned: a shell with RUNNER_HARNESS=gemini (company laptop) must not change the result.
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
+  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  let state;
+  for (let i = 0; i < 50 && !state; i++) {
+    try { state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  assert.ok(state, 'server started');
+  assert.equal(state.runner.enabled, true);
+  assert.deepEqual(state.cards.find((c) => c.key === 'ABC-101').resumable, ['analyze']);
+});

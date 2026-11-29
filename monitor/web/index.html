@@ -172,16 +172,19 @@ function actionsHtml(c) {
   const log = c.hasLog ? `<button type="button" data-act="log" data-key="${esc(c.key)}">📜 Log</button>` : '';
   if (c.running) return `<div class="actions"><button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button>${log}</div>`;
   const label = (id) => (r.actions.find((a) => a.id === id) || {}).label || id;
-  const primary = c.suggest ? `<button type="button" class="primary" data-act="run" data-key="${esc(c.key)}" data-action="${esc(c.suggest)}">▶ ${esc(label(c.suggest))}</button>` : '';
-  const menu = `<select data-act="run-menu" data-key="${esc(c.key)}"><option value="">⋯ Chạy agent</option>${r.actions.map((a) => `<option value="${esc(a.id)}">${esc(a.label)}</option>`).join('')}</select>`;
+  const res = c.resumable || [];
+  const cont = c.suggest && res.includes(c.suggest);
+  const primary = c.suggest ? `<button type="button" class="primary" data-act="run" data-key="${esc(c.key)}" data-action="${esc(c.suggest)}"${cont ? ' title="Tiếp tục phiên trước"' : ''}>▶ ${cont ? '↻ ' : ''}${esc(label(c.suggest))}</button>` : '';
+  const fresh = res.map((id) => `<option value="${esc(id)}|new">${esc(label(id))} · phiên mới</option>`).join('');
+  const menu = `<select data-act="run-menu" data-key="${esc(c.key)}"><option value="">⋯ Chạy agent</option>${r.actions.map((a) => `<option value="${esc(a.id)}">${res.includes(a.id) ? '↻ ' : ''}${esc(a.label)}</option>`).join('')}${fresh}</select>`;
   return `<div class="actions">${primary}${menu}${log}</div>`;
 }
 
-async function runAction(key, action) {
-  const note = prompt(`${key} · ${action}
+async function runAction(key, action, session) {
+  const note = prompt(`${key} · ${action}${session === 'new' ? ' · phiên mới' : ''}
 Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể bỏ trống:`, '');
   if (note === null) return;
-  const res = await post('/api/run', { key, action, note });
+  const res = await post('/api/run', { key, action, note, session });
   if (!res.ok) toast((await res.json()).reason || 'Không chạy được agent');
 }
 
@@ -234,7 +237,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('change', (e) => {
   const s = e.target.closest('select[data-act="run-menu"]');
-  if (s && s.value) { const action = s.value; s.value = ''; runAction(s.dataset.key, action); }
+  if (s && s.value) { const [action, session] = s.value.split('|'); s.value = ''; runAction(s.dataset.key, action, session); }
 });
 
 function notifyChanges(state) {

@@ -64,6 +64,7 @@ function state() {
     for (const c of board.cards) {
       c.running = runner.isRunning(c.key);
       c.hasLog = runner.hasLog(c.key, c.cwd);
+      c.resumable = runner.resumable(c.key, c.cwd);
       c.suggest = c.column === 'done' || c.running ? null : suggestAction(c);
     }
   }
@@ -163,7 +164,7 @@ const server = http.createServer(async (req, res) => {
           if (!check.ok) return send(res, 409, check);
         }
         const note = typeof body.note === 'string' ? body.note.slice(0, 4000) : '';
-        const info = runner.start({ key: card.key, title: card.title, action: body.action, note });
+        const info = runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue' });
         return send(res, 200, { ok: true, ...info });
       }
       if (url.pathname === '/api/cancel') {
