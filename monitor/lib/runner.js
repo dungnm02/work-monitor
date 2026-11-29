@@ -141,6 +141,19 @@ function readStatus(dir, key, sinceMs) {
   }
 }
 
+// Claude Code prints e.g. "You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)" (apostrophe may be ' or ’).
+// Gemini text is UNVERIFIED (not seen at home): loose match on 429 / quota / RESOURCE_EXHAUSTED, Gemini only —
+// a Claude run whose output merely mentions "429" must still show as a plain failure.
+function usageLimit(text, harness) {
+  const s = String(text || '');
+  const claude = /hit your [^\n]*?limit\b([^\n]*)/i.exec(s);
+  if (claude) {
+    const resets = /resets ([^\n]+)/i.exec(claude[1]);
+    return { resets: resets ? resets[1].trim() : null };
+  }
+  return harness === 'gemini' && /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(s) ? { resets: null } : null;
+}
+
 function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand }) {
   const runs = new Map(); // key -> { child, action, harness, startedAt, log, canceled }
   const lastLog = new Map(); // key -> log path of the latest run
@@ -179,6 +192,12 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     runs.set(key, run);
     child.stdout.pipe(out, { end: false });
     child.stderr.pipe(out, { end: false });
+    // In-memory tail: the log stream is still flushing when 'close' fires, so reading the file would race.
+    // shortcut: only the last 4000 chars are scanned; a limit line followed by >4KB of output is missed — raise if seen.
+    let tail = '';
+    const keep = (chunk) => { tail = (tail + chunk).slice(-4000); };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
     child.stdin.on('error', () => {}); // harness may exit before reading stdin
     child.stdin.end(prompt);
 
@@ -188,7 +207,10 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       finished = true;
       runs.delete(key);
       out.end(error ? `\n[runner] ${error}\n` : `\n[runner] exit ${exitCode}\n`);
-      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, error: error || undefined, ...readStatus(dir, key, startedAt) });
+      const st = readStatus(dir, key, startedAt);
+      // A real status line wins over a matched limit text.
+      const limit = exitCode !== 0 && !run.canceled && !st.status ? usageLimit(tail, harness) || undefined : undefined;
+      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, error: error || undefined, limit, ...st });
       onChange();
     };
     child.on('error', (e) => finish(-1, e.message));
@@ -238,4 +260,4 @@ function runnerConfigFromEnv(env = process.env) {
   };
 }
 
-module.exports = { ACTIONS, KEY_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, createRunner, runnerConfigFromEnv };
+module.exports = { ACTIONS, KEY_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, usageLimit, createRunner, runnerConfigFromEnv };

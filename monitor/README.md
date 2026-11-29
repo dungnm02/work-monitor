@@ -44,7 +44,7 @@ RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty
 - Thẻ có nút **▶** cho bước gợi ý và menu **⋯ Chạy agent**. Mỗi lần bấm có thể kèm ghi chú (link tài liệu BA, phương án đã chọn...).
 - Lần đầu chạy một task: board tạo **worktree** `<repo>-worktrees/<KEY>` trên nhánh `feature/<KEY>-<slug>` — repo chính không bị đổi nhánh. Repo chính đang ở nhánh của task → chạy luôn ở đó.
 - Đang chạy: thẻ ở 🤖, có **⏹ Huỷ** và **📜 Log** (log nằm ở `.agent-work/<KEY>/runs/` trong worktree).
-- Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log".
+- Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log"; hết quota harness → 🙋 "Hết quota harness — reset <giờ>" (không đỏ; text Gemini chưa kiểm chứng).
 - Không commit, không push, không mở PR — vẫn làm tay.
 - Worktree mới **chưa có `node_modules`**: trước khi bấm "Code" (`implement`) lần đầu, chạy `npm install` trong worktree.
 

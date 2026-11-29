@@ -38,6 +38,7 @@ function columnFromEvent(ev) {
       if (ev.status && ev.status.status) return fromStatus(ev);
       if (ev.canceled) return { column: 'you', reason: `Đã huỷ ${ev.action}` };
       if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem log` };
+      if (ev.limit) return { column: 'you', reason: `Hết quota harness — ${ev.limit.resets ? `reset ${ev.limit.resets}` : 'thử lại sau'}` };
       return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem log`, blocked: true };
     case 'move':
       return { column: ev.column, reason: 'Bạn chuyển tay' };
