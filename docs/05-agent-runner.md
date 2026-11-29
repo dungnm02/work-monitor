@@ -84,6 +84,7 @@ Board **tự ghi sự kiện** cho mỗi lượt chạy → không phụ thuộc
 
 - Server chỉ nghe `127.0.0.1`.
 - **Chống CSRF**: mọi POST phải có header `Origin` đúng của board **và** token ngẫu nhiên sinh lúc khởi động, nhúng trong trang. Trang web lạ không gọi được `/api/run`.
+- **Diff / Editor**: server chỉ đọc worktree của đúng mã task (tra từ `git worktree list`). `RUNNER_EDITOR` chỉ lấy từ `.env`, không bao giờ từ request; thư mục là một tham số riêng. Windows chạy qua `cmd.exe` (editor thường là shim `.cmd`), nên đường dẫn có `"` hoặc `%` bị từ chối. Đã thử: `node <script>` nhận đúng đường dẫn; Zed / Sublime Merge trên Windows **chưa kiểm chứng**.
 - Mã task phải khớp `^[A-Z][A-Z0-9]+-\d+$`, hành động phải nằm trong danh sách cho phép, git chạy bằng `execFile` (không qua shell).
 
 ## 6. Cấu hình (`monitor/.env`)
@@ -94,6 +95,7 @@ RUNNER_BASE_BRANCH=main
 # RUNNER_WORKTREE_ROOT=C:/work/fe-app-worktrees
 RUNNER_HARNESS=claude            # công ty: gemini
 # RUNNER_REVIEW_HARNESS=claude    # mặc định = RUNNER_HARNESS
+# RUNNER_EDITOR=code --profile review   # nút 📝 Editor; mặc định: code (smerge, zed… chưa kiểm chứng trên Windows)
 ```
 
 Không có `RUNNER_REPO` → board ẩn các nút chạy, chỉ còn monitor như cũ.

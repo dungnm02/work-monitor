@@ -38,6 +38,7 @@ const runner = runnerConfig && createRunner({ config: runnerConfig, appendEvent:
 const DOC_ORDER = ['analysis.md', 'design.md', 'PLAN.md', 'implement-report.md', 'review-findings.md', 'test-checklist.md', 'test-results.md'];
 const DOC_FILE_RE = /^[\w-][\w.-]*\.md$/;
 const DOC_MAX = 200000;
+const DIFF_MAX = 1000000;
 function docsDir(card) {
   return card.cwd && KEY_RE.test(card.key) ? path.join(card.cwd, '.agent-work', card.key) : null;
 }
@@ -70,7 +71,9 @@ function state() {
   }
   board.capacity = capacity(board.cards, { today, daysOff });
   if (runner) {
+    const wts = runner.worktreeMap(); // shortcut: one `git worktree list` per state(); cache it if state() gets hot
     for (const c of board.cards) {
+      c.worktree = wts.has(c.key);
       c.running = runner.isRunning(c.key);
       c.hasLog = runner.hasLog(c.key, c.cwd);
       c.resumable = runner.resumable(c.key, c.cwd);
@@ -196,6 +199,14 @@ const server = http.createServer(async (req, res) => {
       return send(res, text == null ? 404 : 200, text == null ? 'Chưa có log' : text, 'text/plain; charset=utf-8');
     }
 
+    if (req.method === 'GET' && url.pathname === '/api/diff') {
+      const key = url.searchParams.get('key') || '';
+      const text = runner ? runner.diff(key) : null;
+      if (text == null) return send(res, 404, 'Task chưa có worktree', 'text/plain; charset=utf-8');
+      const head = runner.isRunning(key) ? '(agent đang chạy — diff chưa xong)\n\n' : '';
+      const body = text.length > DIFF_MAX ? `${text.slice(0, DIFF_MAX)}\n\n… (cắt bớt, diff dài ${text.length} ký tự — mở editor để xem hết)` : text || '(không có thay đổi)';
+      return send(res, 200, head + body, 'text/plain; charset=utf-8');
+    }
     if (req.method === 'GET' && url.pathname === '/api/doc') {
       const text = readDoc(url.searchParams.get('key') || '', url.searchParams.get('file') || '');
       return send(res, text == null ? 404 : 200, text == null ? 'Không có file này' : text, 'text/plain; charset=utf-8');
@@ -240,6 +251,10 @@ const server = http.createServer(async (req, res) => {
         const note = typeof body.note === 'string' ? body.note.slice(0, 4000) : '';
         const info = runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue' });
         return send(res, 200, { ok: true, ...info });
+      }
+      if (url.pathname === '/api/open-editor') {
+        if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
+        return send(res, 200, { ok: true, ...runner.openEditor(body && body.key) });
       }
       if (url.pathname === '/api/cancel') {
         if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
