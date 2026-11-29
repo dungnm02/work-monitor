@@ -159,6 +159,23 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   assert.equal(runner.isRunning('ABC-101'), false);
 });
 
+test('log fallback: newest *.log on disk after a restart, read only, no traversal', () => {
+  const { root, runner } = setup(); // never started -> lastLog empty, like after a restart
+  const runs = path.join(root, '.agent-work', 'ABC-201', 'runs');
+  fs.mkdirSync(path.join(runs, 'x.log'), { recursive: true });
+  fs.writeFileSync(path.join(runs, '2026-01-01T00-00-00-000Z-analyze.log'), 'old');
+  fs.writeFileSync(path.join(runs, '2026-01-02T00-00-00-000Z-plan-full.log'), 'new');
+  fs.writeFileSync(path.join(runs, 'notes.txt'), 'nope');
+  assert.equal(runner.hasLog('ABC-201', root), true);
+  assert.equal(runner.logTail('ABC-201', root), 'new');
+  assert.equal(runner.hasLog('ABC-201'), false);
+  assert.equal(runner.logTail('ABC-201'), null);
+  assert.equal(runner.hasLog('ABC-202', root), false);
+  assert.equal(fs.existsSync(path.join(root, '.agent-work', 'ABC-202')), false, 'read only');
+  assert.equal(runner.hasLog('../ABC-201', root), false);
+  assert.equal(runner.hasLog('abc-201', root), false);
+});
+
 test('second run reuses the worktree; self-review writes diff.patch and uses the review harness', async () => {
   const { events, runner, root } = setup();
   runner.start({ key: 'ABC-102', title: 'Filter', action: 'analyze' });
