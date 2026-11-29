@@ -33,8 +33,9 @@ fe-app-worktrees/ABC-124/       nhánh feature/ABC-124-filter
 | `options` | solution-designer `options` | P2 (trừ khi `size` = S) | mặc định |
 | `design` | solution-designer `write` | P3 | mặc định |
 | `design-check` | design-reviewer `pre-check` | P4 sau solution-designer `write` (hoặc không rõ mode) | `RUNNER_REVIEW_HARNESS` |
-| `plan-ui` | plan-writer `write`, scope `ui` | P4 sau design-reviewer `pre-check` | mặc định |
-| `plan-full` | plan-writer `write`, scope `full` | P6 · P2 khi dòng status của requirement-analyzer có `size` = S (làn nhanh, bỏ qua P3–P6) | mặc định |
+| `revise-design` | solution-designer `revise`, nguồn `design-review.md` | P4 sau design-reviewer `pre-check` có lỗi Blocker / Major (hoặc thiếu `findings`) | mặc định |
+| `plan-ui` | plan-writer `write`, scope `ui` | — (chỉ trong menu "⋯") | mặc định |
+| `plan-full` | plan-writer `write`, scope `full` | P6 · P2 khi dòng status của requirement-analyzer có `size` = S (làn nhanh, bỏ qua P3–P6) · P4 sau design-reviewer `pre-check` sạch (Blocker = Major = 0) | mặc định |
 | `plan-critique` | plan-writer `critique` | P5 · P7 sau plan-writer `write` (hoặc không rõ mode) | `RUNNER_REVIEW_HARNESS` |
 | `implement` | code-implementer `implement` | P5 · P7 sau plan-writer `critique` | mặc định |
 | `self-review` | code-reviewer `self` | P8 sau code-implementer (`implement` / `fix` / không rõ mode) | `RUNNER_REVIEW_HARNESS` (mặc định = harness chính, phiên mới) |
@@ -43,6 +44,7 @@ fe-app-worktrees/ABC-124/       nhánh feature/ABC-124-filter
 
 Ở P4 · P5 · P7 · P8 gợi ý dựa vào **skill + từ đầu tiên của `mode`** trong dòng status cuối, không chỉ `step`. Mode lạ hoặc thiếu → gợi ý bước kiểm tra sớm nhất còn thiếu (`design-check` / `plan-critique` / `self-review`).
 Sau `self-review`, nút ▶ gợi ý `test-checklist` nếu dòng status có `findings` với blocker = major = minor = 0, ngược lại gợi ý `fix`.
+Sau `design-check`, nút ▶ gợi ý `plan-full` nếu `findings` có blocker = major = 0 (Minor / Nit không chặn), ngược lại gợi ý `revise-design`. Sau `revise-design` (P6) gợi ý `plan-full`; muốn soát lại thì chọn `design-check` trong menu "⋯".
 Ở P2, nếu requirement-analyzer chấm mọi phần Complexity là S (`"size":"S"`), nút ▶ gợi ý `plan-full`; các bước design vẫn chọn được trong menu "⋯".
 
 Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có thể kèm **ghi chú** (link tài liệu BA, phương án đã chọn...) — ghi chú đi vào prompt, không bao giờ vào dòng lệnh.
