@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
+const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity } = require('./lib/time');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
@@ -58,8 +59,16 @@ function readDoc(key, file) {
 }
 
 function state() {
-  const board = buildBoard({ ...jira, events: readEvents(EVENTS), classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
-  for (const c of board.cards) c.docs = [...c.docs, ...agentDocs(c)];
+  const events = readEvents(EVENTS);
+  const board = buildBoard({ ...jira, events, classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
+  const today = localDate(new Date());
+  const daysOff = daysOffFor(events, weekOf(today));
+  for (const c of board.cards) {
+    c.docs = [...c.docs, ...agentDocs(c)];
+    c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
+    c.time = timeBadge(c, { today, daysOff });
+  }
+  board.capacity = capacity(board.cards, { today, daysOff });
   if (runner) {
     for (const c of board.cards) {
       c.running = runner.isRunning(c.key);
@@ -147,6 +156,14 @@ const server = http.createServer(async (req, res) => {
         const check = canMove(state(), body.key, body.column);
         if (!check.ok) return send(res, 409, check);
         appendEvent({ source: 'board', event: 'move', task: body.key, column: body.column }, EVENTS);
+        broadcast();
+        return send(res, 200, { ok: true });
+      }
+      if (url.pathname === '/api/days-off') {
+        const monday = weekOf(localDate(new Date()));
+        const days = validDaysOff(body && body.days, monday);
+        if (!days) return send(res, 400, { ok: false, reason: 'Ngày nghỉ không hợp lệ (T2–T6 của tuần này)' });
+        appendEvent({ source: 'board', event: 'days-off', week: monday, days }, EVENTS);
         broadcast();
         return send(res, 200, { ok: true });
       }

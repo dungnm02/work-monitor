@@ -46,6 +46,15 @@
   .chip { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip); }
   .chip.review { background: #7b5cd6; color: #fff; }
   .chip.step { background: var(--ai-line); color: #fff; }
+  .chip.time-danger { background: var(--danger); color: #fff; }
+  .chip.time-warn { background: var(--you-line); color: #222; }
+  .cap { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+  .cap-bar { position: relative; width: 160px; height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; }
+  .cap-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); }
+  .cap.warn .cap-fill { background: var(--danger); }
+  .cap-line { position: absolute; left: 70%; top: 0; bottom: 0; width: 1px; background: var(--text); }
+  .cap-warn { color: var(--danger); font-weight: 600; }
+  #daysOff { display: inline-flex; gap: 6px; font-size: 12px; }
   .title { margin: 4px 0; }
   .docs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
   .card .docs .doc { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 4px; background: var(--chip); border: 1px solid var(--line); color: inherit; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-decoration: none; }
@@ -66,6 +75,7 @@
   <h1>Work Monitor</h1>
   <span class="meta" id="sprint">—</span>
   <span class="wip" id="wip">Slot —</span>
+  <span class="cap" id="cap"></span><span id="daysOff"></span>
   <span class="meta" id="runnerInfo" hidden></span>
   <span class="spacer"></span>
   <span class="meta"><span class="dot" id="conn"></span><span id="connText">Mất kết nối</span></span>
@@ -119,6 +129,7 @@ function render(state) {
   const wip = $('wip');
   wip.textContent = `Slot ${w.slots}/${w.limit} · Review ${w.reviews}/${w.reviewLimit}${w.over ? ' — VƯỢT GIỚI HẠN' : ''}`;
   wip.className = 'wip' + (w.over ? ' over' : w.slots >= w.limit ? ' full' : '');
+  renderCapacity(state.capacity);
   const banner = $('banner');
   banner.hidden = !state.jira.error;
   banner.textContent = state.jira.error ? `Không tải được Jira (${state.jira.adapter}): ${state.jira.error}` : '';
@@ -138,6 +149,28 @@ function render(state) {
   }).join('');
 }
 
+let daysOffKey = null; // re-render the checkboxes only when they change, so an SSE update between two clicks keeps the tick
+function renderCapacity(cap) {
+  if (!cap) return;
+  const raw = (5 - cap.daysOff.length) * 8;
+  const fill = raw ? Math.min(100, (cap.committed / raw) * 100) : 0;
+  const el = $('cap');
+  el.className = 'cap' + (cap.warnings.length ? ' warn' : '');
+  el.innerHTML = `<span class="cap-bar" aria-hidden="true"><span class="cap-fill" style="width:${fill}%"></span><span class="cap-line"></span></span>
+    <span>${esc(`OE ${cap.committed}h / ${cap.hours}h · đã log ${cap.logged}h · còn ${cap.remaining}h / còn lại tuần ${cap.left}h`)}</span>
+    ${cap.warnings.map((w) => `<span class="cap-warn">⚠ ${esc(w)}</span>`).join('')}`;
+  const key = cap.week + '|' + cap.daysOff.join(',');
+  if (key === daysOffKey) return;
+  daysOffKey = key;
+  const [y, m, d] = cap.week.split('-').map(Number);
+  $('daysOff').innerHTML = '<span>Ngày nghỉ:</span>' + ['T2', 'T3', 'T4', 'T5', 'T6'].map((wd, i) => {
+    const day = new Date(Date.UTC(y, m - 1, d + i));
+    const iso = day.toISOString().slice(0, 10);
+    const dm = `${String(day.getUTCDate()).padStart(2, '0')}/${String(day.getUTCMonth() + 1).padStart(2, '0')}`;
+    return `<label title="Ngày nghỉ"><input type="checkbox" data-act="day-off" value="${esc(iso)}"${cap.daysOff.includes(iso) ? ' checked' : ''}> ${wd} ${dm}</label>`;
+  }).join('');
+}
+
 function cardHtml(c) {
   const key = c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.key)}</a>` : `<b>${esc(c.key)}</b>`;
   return `<article class="card${c.blocked ? ' blocked' : ''}" draggable="true" data-key="${esc(c.key)}">
@@ -146,6 +179,7 @@ function cardHtml(c) {
       ${c.step ? `<span class="chip step">${esc(c.step)}</span>` : ''}
       ${c.blocked ? '<span class="chip">⛔ Kẹt</span>' : ''}
       ${c.urgent ? '<span class="chip">🔥 Xin quyền</span>' : ''}
+      ${c.time ? `<span class="chip time-${esc(c.time.level)}" title="${esc(c.time.flags.map((f) => f.text).join('\n'))}">${esc(c.time.label)}</span>` : ''}
     </div>
     <div class="title">${esc(c.title)}</div>
     ${docsHtml(c)}
@@ -235,7 +269,18 @@ document.addEventListener('click', async (e) => {
     if (!res.ok) toast((await res.json()).reason || 'Không huỷ được');
   }
 });
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
+  if (e.target.matches('input[data-act="day-off"]')) {
+    const days = [...document.querySelectorAll('input[data-act="day-off"]:checked')].map((i) => i.value);
+    let res = null;
+    try { res = await post('/api/days-off', { days }); } catch { /* network error: toast below */ }
+    if (!res?.ok) {
+      toast((res && (await res.json().catch(() => ({}))).reason) || 'Không lưu được ngày nghỉ');
+      daysOffKey = null; // put the boxes back to what the server has
+      renderCapacity(current?.capacity);
+    }
+    return;
+  }
   const s = e.target.closest('select[data-act="run-menu"]');
   if (s && s.value) { const [action, session] = s.value.split('|'); s.value = ''; runAction(s.dataset.key, action, session); }
 });

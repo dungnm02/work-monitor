@@ -54,6 +54,59 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   assert.equal(await status('GET', `localhost:${port}`), 200);
 });
 
+test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(path.join(repo, '.agent-work', 'ABC-101'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.agent-work', 'ABC-101', 'analysis.md'), 'analysis');
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
+
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
+  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const base = `http://127.0.0.1:${port}`;
+  const getState = async () => (await fetch(`${base}/api/state`)).json();
+  let state;
+  for (let i = 0; i < 50 && !state; i++) {
+    try { state = await getState(); } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  assert.ok(state, 'server started');
+
+  const card = (key) => state.cards.find((c) => c.key === key);
+  assert.equal(card('ABC-101').analyzed, true);
+  assert.equal(card('ABC-102').analyzed, false);
+  assert.equal(card('ABC-104').time, null, 'Done card has no badge');
+  assert.ok(card('ABC-101').time, 'card with OE has a badge');
+  for (const k of ['week', 'hours', 'warnings']) assert.ok(k in state.capacity, k);
+
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/')).text())[1];
+  // http.request: sets Origin by hand, like the page's own origin.
+  const post = (body, headers = {}) => new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/days-off', headers: { 'Content-Type': 'application/json', Origin: base, 'Content-Length': Buffer.byteLength(data), ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve([res.statusCode, JSON.parse(text)]));
+    }).on('error', reject).end(data);
+  });
+  const monday = state.capacity.week;
+  assert.equal((await post({ days: [monday] }))[0], 403, 'no token');
+  const bad = await post({ days: ['2020-01-01'] }, { 'X-WM-Token': token });
+  assert.equal(bad[0], 400);
+  assert.match(bad[1].reason, /Ngày nghỉ không hợp lệ/);
+  assert.equal((await post(null, { 'X-WM-Token': token }))[0], 400, 'null body → clean 400');
+
+  assert.deepEqual(await post({ days: [monday] }, { 'X-WM-Token': token }), [200, { ok: true }]);
+  state = await getState();
+  assert.deepEqual(state.capacity.daysOff, [monday]);
+  assert.equal(state.capacity.hours, 22.4);
+  assert.deepEqual(await post({ days: [] }, { 'X-WM-Token': token }), [200, { ok: true }]);
+  state = await getState();
+  assert.deepEqual(state.capacity.daysOff, []);
+});
+
 test('runner on: cards carry resumable action ids from sessions.json', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');
