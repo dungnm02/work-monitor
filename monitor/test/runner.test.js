@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, ACTIONS } = require('../lib/runner');
+const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS } = require('../lib/runner');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -30,6 +30,8 @@ const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
   fs.mkdirSync('.agent-work/'+key,{recursive:true});
   fs.writeFileSync('.agent-work/'+key+'/prompt.txt',d);
   if(process.env.FAKE_FAIL){process.exit(3)}
+  if(process.env.FAKE_LIMIT_STATUS){fs.appendFileSync('.agent-work/'+key+'/status.jsonl',JSON.stringify({skill:'x',status:'blocked',step:'P5'})+'\\n')}
+  if(process.env.FAKE_LIMIT){console.error("You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)");process.exit(1)}
   fs.appendFileSync('.agent-work/'+key+'/status.jsonl',JSON.stringify({skill:'x',status:'needs-human',step:'P5'})+'\\n');
   console.log('fake agent done');
 });`;
@@ -189,8 +191,50 @@ test('rejects bad keys, unknown actions and concurrent runs; failed agent ends w
     const end = await ended;
     assert.equal(end.exitCode, 3);
     assert.equal(end.status, undefined);
+    assert.equal(end.limit, undefined, 'plain failure is not a usage limit');
   } finally {
     delete process.env.FAKE_FAIL;
+  }
+});
+
+test('usageLimit matches Claude / Gemini limit text, not plain errors', () => {
+  assert.deepEqual(usageLimit("You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)"), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
+  assert.deepEqual(usageLimit('log\nYou’ve hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)\n'), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
+  assert.deepEqual(usageLimit('You’ve hit your weekly limit'), { resets: null });
+  for (const s of ['429 Too Many Requests', 'RESOURCE_EXHAUSTED', 'Quota exceeded']) {
+    assert.deepEqual(usageLimit(s, 'gemini'), { resets: null }, s);
+    assert.equal(usageLimit(s, 'claude'), null, `claude: ${s} is not a limit`);
+  }
+  assert.equal(usageLimit('TypeError: x is undefined', 'gemini'), null);
+});
+
+test('a real status line wins over limit text', async () => {
+  const { runner, ended } = setup();
+  process.env.FAKE_LIMIT = '1';
+  process.env.FAKE_LIMIT_STATUS = '1';
+  try {
+    runner.start({ key: 'ABC-107', title: 'x', action: 'analyze' });
+    const end = await ended;
+    assert.equal(end.exitCode, 1);
+    assert.equal(end.limit, undefined);
+    assert.equal(end.status.status, 'blocked');
+  } finally {
+    delete process.env.FAKE_LIMIT;
+    delete process.env.FAKE_LIMIT_STATUS;
+  }
+});
+
+test('agent that exits on a usage limit -> run-end carries the reset text', async () => {
+  const { runner, ended } = setup();
+  process.env.FAKE_LIMIT = '1';
+  try {
+    runner.start({ key: 'ABC-106', title: 'x', action: 'analyze' });
+    const end = await ended;
+    assert.equal(end.exitCode, 1);
+    assert.deepEqual(end.limit, { resets: '2:30am (Asia/Ho_Chi_Minh)' });
+    assert.equal(end.status, undefined);
+  } finally {
+    delete process.env.FAKE_LIMIT;
   }
 });
 

@@ -202,6 +202,17 @@ test('runner events: start -> AI column, end -> status / error / canceled', () =
   assert.deepEqual([c['ABC-105'].column, c['ABC-105'].reason], ['ai', '▶ plan-ui · gemini']);
 });
 
+test('usage-limit run-end -> you, not blocked, reset text verbatim', () => {
+  const start = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });
+  const b = board([
+    start('ABC-101'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'run-end', exitCode: 1, limit: { resets: '2:30am (Asia/Ho_Chi_Minh)' } },
+    start('ABC-102'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-end', exitCode: 1, limit: { resets: null } },
+  ]);
+  const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
+  assert.deepEqual([c['ABC-101'].column, c['ABC-101'].blocked, c['ABC-101'].reason], ['you', false, 'Hết quota harness — reset 2:30am (Asia/Ho_Chi_Minh)']);
+  assert.deepEqual([c['ABC-102'].blocked, c['ABC-102'].reason], [false, 'Hết quota harness — thử lại sau']);
+});
+
 test('local events promote a Jira To Do task (Jira lags behind)', () => {
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'move', column: 'doing' }]);
   assert.equal(col(b, 'ABC-102'), 'doing');
