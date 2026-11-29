@@ -9,6 +9,7 @@ const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
 const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
+const { mdToHtml } = require('./lib/markdown');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
@@ -177,7 +178,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && url.pathname === '/') {
       // shortcut: source injection needs self-contained functions; add a /lib route if more code must be shared
-      const html = fs.readFileSync(INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN).replace('/*__WM_PROMPT__*/', () => `${stepEnded}\n${shouldPrompt}`);
+      const html = fs.readFileSync(INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN).replace('/*__WM_PROMPT__*/', () => `${stepEnded}\n${shouldPrompt}\n${mdToHtml}`);
       return send(res, 200, html, 'text/html; charset=utf-8');
     }
     if (req.method === 'GET' && url.pathname === '/api/worklog-draft') {

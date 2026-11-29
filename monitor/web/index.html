@@ -66,6 +66,11 @@
   .actions .primary { background: var(--ai-line); color: #fff; border-color: var(--ai-line); }
   dialog { width: min(900px, 92vw); border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 0; }
   dialog header { position: static; }
+  .md { padding: 4px 20px 16px; max-height: 70vh; overflow: auto; font-size: 14px; line-height: 1.5; }
+  .md h1, .md h2, .md h3 { margin: 16px 0 8px; border-bottom: 1px solid var(--line); padding-bottom: 4px; } .md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; border: 0; }
+  .md code { background: var(--line); padding: 1px 4px; border-radius: 4px; font-size: 12px; } .md pre { background: var(--line); padding: 10px; border-radius: 6px; overflow: auto; } .md pre code { background: none; padding: 0; }
+  .md table { border-collapse: collapse; margin: 8px 0; display: block; overflow-x: auto; } .md th, .md td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+  .md blockquote { margin: 8px 0; padding: 0 12px; border-left: 3px solid var(--line); color: var(--muted); } .md a { color: inherit; text-decoration: underline; } .md hr { border: 0; border-top: 1px solid var(--line); }
   dialog pre { margin: 0; padding: 12px 16px; max-height: 70vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
   .form { display: grid; gap: 8px; padding: 12px 16px; }
   .form label { display: grid; gap: 2px; }
@@ -97,6 +102,7 @@
 <dialog id="logDlg">
   <header><b id="logTitle">Log</b><span class="spacer"></span><button type="button" id="logClose">Đóng</button></header>
   <pre id="logPre"></pre>
+  <div id="logMd" class="md" hidden></div>
 </dialog>
 <div class="prompt" id="promptToast" role="status" hidden>
   <span id="promptText"></span>
@@ -280,11 +286,15 @@ async function showDoc(key, file) {
   const pre = $('logPre');
   pre.textContent = 'Đang tải…';
   if (!$('logDlg').open) $('logDlg').showModal();
-  let text;
-  try { text = await (await fetch(`/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}`)).text(); } catch { text = 'Không tải được file'; }
+  let text, ok = false;
+  try { const r = await fetch(`/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}`); ok = r.ok; text = await r.text(); } catch { text = 'Không tải được file'; }
   if (req !== dlgReq) return;
-  pre.textContent = text;
-  pre.scrollTop = 0;
+  const md = ok && /\.md$/i.test(file);
+  pre.hidden = md;
+  $('logMd').hidden = !md;
+  // mdToHtml escapes all file text itself (lib/markdown.js), so innerHTML only gets its own tags
+  if (md) { $('logMd').innerHTML = mdToHtml(text); $('logMd').scrollTop = 0; }
+  else { pre.textContent = text; pre.scrollTop = 0; }
 }
 // Diff is rendered line by line through esc(): file text never becomes markup.
 function diffHtml(text) {
@@ -307,7 +317,7 @@ async function showDiff(key) {
   pre.scrollTop = 0;
 }
 $('logClose').addEventListener('click', () => $('logDlg').close());
-$('logDlg').addEventListener('close', () => clearInterval(logTimer));
+$('logDlg').addEventListener('close', () => { clearInterval(logTimer); $('logPre').hidden = false; $('logMd').hidden = true; });
 
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-act]');
