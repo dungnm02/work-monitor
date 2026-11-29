@@ -7,3 +7,6 @@
 
 # Local monitor config (Jira token)
 monitor/.env
+
+# Playwright MCP logs / snapshots
+.playwright-mcp/
