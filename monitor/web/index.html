@@ -203,6 +203,7 @@
   <form method="dialog" id="workForm">
     <header><b id="workTitle">⏱ Log giờ</b></header>
     <div class="form">
+      <label>Log vào <select id="wTarget"></select></label>
       <label>Ngày <select id="wDate" required></select></label>
       <label>Số giờ <input id="wHours" type="number" step="0.25" min="0.25" max="12" required></label>
       <label>Set remaining (giờ) <input id="wRemaining" type="number" step="0.25" min="0" max="999" placeholder="trống = auto"></label>
@@ -734,6 +735,16 @@ let workReq = 0; // bumped on every open, submit, cancel and close: a late draft
 let workInfo = ''; // the draft line of #wInfo (the pending note is added on top)
 const worklogPending = new Set(); // `${key}|${date}` of worklog POSTs in flight
 const fmtH = (h) => (h == null ? '—' : `${+(+h).toFixed(2)}h`);
+const TARGET_MARK = { done: '✓', indeterminate: '●', new: '○' };
+// Option text of #wTarget: phases get a status marker; the card itself (key = parent key) does not.
+const targetText = (t, parentKey) => (t.key === parentKey ? `${t.label} · ${t.key}` : `${TARGET_MARK[t.statusCategory] || ''} ${t.label} · ${t.key}`);
+// The target the select shows (the card when nothing matches).
+function selTarget() { return work && (work.targets.find((x) => x.key === $('wTarget').value) || work.targets[0]); }
+// #wInfo's base line: the draft is per card per day; the numbers are the selected target's.
+function infoLine() {
+  const t = selTarget();
+  return `Nháp hôm đó ${fmtH(work.hours)} · ${t.key} đã log ${fmtH(t.logged)} · OE ${fmtH(t.oe)} · còn ${fmtH(t.remaining)}`;
+}
 // Shows the draft line and disables Log while a POST for the selected key|date is still in flight.
 function refreshWorkPending() {
   if (!work || !$('workDlg').open) return;
@@ -743,10 +754,11 @@ function refreshWorkPending() {
 }
 function updateOver() {
   const h = Number($('wHours').value) || 0;
-  $('wOver').hidden = !(work && work.oe && (work.loggedTotal ?? work.logged ?? 0) + h > 1.5 * work.oe);
+  const t = selTarget();
+  $('wOver').hidden = !(t && t.oe && (t.logged ?? 0) + h > 1.5 * t.oe);
 }
 function setWorkFormDisabled(off) {
-  for (const id of ['wDate', 'wHours', 'wRemaining', 'wComment', 'wSubmit']) $(id).disabled = off;
+  for (const id of ['wTarget', 'wDate', 'wHours', 'wRemaining', 'wComment', 'wSubmit']) $(id).disabled = off;
 }
 // date given = the date select changed: keep what the user typed in remaining / comment.
 // No date = a fresh open: the dialog shows at once with the form disabled until the draft arrives.
@@ -756,6 +768,7 @@ async function openWorklog(key, date) {
     work = null;
     workInfo = '';
     $('workTitle').textContent = `⏱ Log giờ · ${key}`;
+    $('wTarget').innerHTML = '';
     $('wDate').innerHTML = '';
     $('wHours').value = ''; $('wRemaining').value = ''; $('wComment').value = '';
     $('wInfo').textContent = 'Đang tải nháp…';
@@ -772,18 +785,22 @@ async function openWorklog(key, date) {
     if (!date) $('workDlg').close(); // nothing to log: the empty dialog goes
     return toast((d && d.reason) || failed || 'Không tải được nháp giờ');
   }
+  const keep = date ? $('wTarget').value : null; // a date change keeps the chosen target while it still exists
   work = d;
   setWorkFormDisabled(false);
   $('workTitle').textContent = `⏱ Log giờ · ${key}`;
+  $('wTarget').innerHTML = d.targets.map((t) => `<option value="${esc(t.key)}">${esc(targetText(t, d.key))}</option>`).join('');
+  $('wTarget').value = d.targets.some((t) => t.key === keep) ? keep : d.target;
   $('wDate').innerHTML = d.dates.map((x) => `<option value="${esc(x)}"${x === d.date ? ' selected' : ''}>${esc(x)}</option>`).join('');
   $('wHours').value = d.hours || '';
   if (!date) { $('wRemaining').value = ''; $('wComment').value = ''; }
-  workInfo = `Nháp ${fmtH(d.hours)} · đã log ${fmtH(d.loggedTotal ?? d.logged)} · OE ${fmtH(d.oe)} · còn ${fmtH(d.remaining)}`;
+  workInfo = infoLine();
   refreshWorkPending();
   updateOver();
   if (!date) { if (!$('workDlg').open) $('workDlg').showModal(); } // fresh open only; a date change never shows the dialog
 }
 $('wDate').addEventListener('change', () => work && openWorklog(work.key, $('wDate').value));
+$('wTarget').addEventListener('change', () => { if (!work) return; workInfo = infoLine(); refreshWorkPending(); updateOver(); });
 $('wHours').addEventListener('input', updateOver);
 // Cancel and any close bump workReq so a draft still loading for this open is dropped.
 // (A close fired after a reopen has the dialog open again, so it does not bump.)
@@ -800,7 +817,7 @@ $('workForm').addEventListener('submit', (e) => {
     return; // the dialog stays open with the pending note
   }
   const r = $('wRemaining').value;
-  const body = { key: work.key, date, hours: Number($('wHours').value), remaining: r === '' ? null : Number(r), comment: $('wComment').value };
+  const body = { key: work.key, target: $('wTarget').value, date, hours: Number($('wHours').value), remaining: r === '' ? null : Number(r), comment: $('wComment').value };
   workReq++; // a draft still loading for this open must not reopen the dialog
   $('workDlg').close();
   sendWorklog(body);
@@ -809,10 +826,11 @@ async function sendWorklog(body) {
   const pendKey = `${body.key}|${body.date}`;
   worklogPending.add(pendKey);
   refreshWorkPending();
-  toast(`Đang log ${body.hours}h cho ${body.key}…`, false, true);
+  const label = `${body.target}${body.target !== body.key ? ` (${body.key})` : ''}`;
+  toast(`Đang log ${body.hours}h cho ${label}…`, false, true);
   let out;
   try {
-    out = await track(`Log ${body.hours}h · ${body.key} · ${body.date}`, async () => {
+    out = await track(`Log ${body.hours}h · ${label} · ${body.date}`, async () => {
       let res;
       // No answer (timeout / dropped) = the server may still have logged it: no retry button, or Jira could get it twice.
       try { res = await post('/api/worklog', body); } catch (err) { return { ok: false, noRetry: true, detail: `${err.message} — có thể đã log, kiểm tra Jira trước khi log lại` }; }
@@ -824,7 +842,7 @@ async function sendWorklog(body) {
       if (!(res.ok && data.ok)) return { ok: false, detail: data.reason || 'Không log được giờ' };
       const msg = data.queued
         ? ['Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới', data.warning].filter(Boolean).join(' · ')
-        : (data.warning || `Đã log ${body.hours}h cho ${body.key}`);
+        : (data.warning || `Đã log ${body.hours}h cho ${label}`);
       return { ok: true, detail: msg };
     }, () => sendWorklog(body));
   } finally {

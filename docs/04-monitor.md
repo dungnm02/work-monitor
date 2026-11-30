@@ -57,6 +57,7 @@ Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement*
 
 - ✓ đã Done · ● đang In Progress · ○ chưa bắt đầu. Chip bấm được mở sub-task trên Jira.
 - Chip của **pha hiện tại** được tô nổi (viền và màu accent). Dòng `Bước: <tên ngắn> (P5)` nằm ngay dưới dải.
+- Nút ⏱ log giờ có ô **Log vào** để chọn Task cha hoặc một sub-task pha; mặc định là sub-task của pha hiện tại. Giờ vẫn ghi vào sub-task đã chọn trên Jira khi bạn bấm Log (mỗi lần log một lần bấm, board không tự ghi Jira).
 - ⚠ nếu pha hiện tại chưa In Progress, hoặc một pha trước chưa Done (chỉ để nhắc, không đổi cột).
 - Sub-task không khớp pha nào, hoặc chứa "fix", bị bỏ qua. Sub-task Review vẫn là thẻ Review như cũ.
 

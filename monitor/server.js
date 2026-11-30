@@ -126,11 +126,23 @@ function worklogTarget(key, date) {
   return { card, dates };
 }
 
+// Log targets of a card: the card itself (Task cha), then its phase sub-tasks. The default is the current phase's sub-task.
+function worklogTargets(card) {
+  const parent = { key: card.key, label: 'Task (cha)', statusCategory: card.column === 'done' ? 'done' : card.column === 'todo' ? 'new' : 'indeterminate', oe: card.oe, logged: card.logged, remaining: card.remaining };
+  const phases = (card.phases || []).map((p) => ({ key: p.key, label: p.label, statusCategory: p.statusCategory, oe: p.oe, logged: p.logged, remaining: p.remaining }));
+  const current = (card.phases || []).find((p) => p.id === card.phase);
+  return { targets: [parent, ...phases], target: current ? current.key : card.key };
+}
+
 const WORKLOG_EVENT_WARNING = 'Đã log vào Jira, nhưng không ghi được event — nháp có thể bị trùng';
 async function logWork(body) {
   const b = body || {};
   const t = worklogTarget(b.key, b.date);
   if (t.reason) return [400, { ok: false, reason: t.reason }];
+  const targets = worklogTargets(t.card).targets;
+  const target = b.target == null ? t.card.key : b.target;
+  const chosen = typeof target === 'string' && targets.find((x) => x.key === target);
+  if (!chosen) return [400, { ok: false, reason: 'Sub-task không thuộc thẻ này' }];
   const hours = b.hours;
   const minutes = Math.round(hours * 60);
   if (typeof hours !== 'number' || !Number.isFinite(hours) || hours <= 0 || hours > 12 || minutes < 1) return [400, { ok: false, reason: 'Số giờ phải > 0 và ≤ 12' }];
@@ -147,16 +159,16 @@ async function logWork(body) {
   // No events: 09:00 that day, but never in the future (Jira's handling of a future start is unverified).
   const started = jiraStarted(draft.started ? new Date(draft.started) : new Date(Math.min(new Date(`${b.date}T09:00:00`), Date.now())));
   try {
-    await adapter.logWork(b.key, { minutes, started, comment, remainingMinutes });
+    await adapter.logWork(target, { minutes, started, comment, remainingMinutes });
   } catch (e) {
     return [502, { ok: false, reason: e.message }]; // no retry, no event
   }
   let warning;
   // The time is already in Jira: an error status here would invite a second log.
   // Remaining set above what Jira's auto-decrease would leave = a raise; its comment is the reason for the estimate report.
-  const before = t.card.remaining;
+  const before = chosen.remaining;
   const raised = remainingMinutes != null && before != null && remainingMinutes > Math.max(0, Math.round(before * 60) - minutes);
-  const ev = { source: 'board', event: 'worklog', task: b.key, date: b.date, minutes, ...(remainingMinutes != null && { remainingMinutes }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
+  const ev = { source: 'board', event: 'worklog', task: b.key, ...(target !== b.key && { issue: target }), date: b.date, minutes, ...(remainingMinutes != null && { remainingMinutes }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
   try { appendEvent(ev, EVENTS); } catch { warning = WORKLOG_EVENT_WARNING; }
   // Not awaited: the reply does not wait for Jira paging; the SSE update carries the refresh.
   pollJira().catch((e) => console.error('pollJira failed:', e));
@@ -225,7 +237,8 @@ const server = http.createServer(async (req, res) => {
       if (t.reason) return send(res, 400, { ok: false, reason: t.reason });
       const { hours, started } = draftHours(readEvents(EVENTS), key, date);
       const { oe, logged, loggedTotal, remaining } = t.card;
-      return send(res, 200, { ok: true, key, date, dates: t.dates, hours, started, oe, logged, loggedTotal, remaining });
+      const { targets, target } = worklogTargets(t.card);
+      return send(res, 200, { ok: true, key, date, dates: t.dates, hours, started, oe, logged, loggedTotal, remaining, targets, target });
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, state());
     if (req.method === 'GET' && url.pathname === '/api/report') {
