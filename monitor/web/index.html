@@ -74,6 +74,15 @@
   .card .phases .phase-chip.current { border-color: var(--accent); color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px var(--accent); }
   .step-line { font-size: 12px; font-weight: 500; margin-bottom: 2px; }
   .phase-hint { font-size: 12px; color: var(--warn); font-weight: 600; margin-bottom: 4px; }
+  .proposal { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12px; color: var(--accent); font-weight: 600; margin-bottom: 4px; }
+  .proposal button { font-size: 12px; min-height: 26px; padding: 0 8px; }
+  .proposal.queued { color: var(--muted); }
+  #transDlg { width: min(460px, 92vw); }
+  #transDlg .actions { padding: 0 16px 12px; justify-content: flex-end; }
+  .trans-note { margin: 0; padding: 10px 16px 0; color: var(--muted); font-size: 12px; }
+  .trans-list { display: grid; gap: 8px; padding: 12px 16px; }
+  .trans-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; overflow-wrap: anywhere; }
+  .trans-row input { margin-top: 3px; }
   .card-warn { font-size: 12px; color: var(--danger); font-weight: 600; margin-bottom: 4px; }
   .card-warn button { margin-left: 6px; font-size: 12px; min-height: 26px; padding: 0 8px; }
   .docs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
@@ -214,6 +223,14 @@
       <div class="cap-warn" id="wOver" hidden>⚠ Vượt 1.5× OE</div>
     </div>
     <div class="actions"><button type="button" id="wCancel">Huỷ</button><button type="submit" class="primary" id="wSubmit">Log</button></div>
+  </form>
+</dialog>
+<dialog id="transDlg" aria-labelledby="transTitle">
+  <form method="dialog" id="transForm">
+    <header><b id="transTitle">Cập nhật trạng thái sub-task</b></header>
+    <p class="trans-note" id="transNote"></p>
+    <div class="trans-list" id="transList"></div>
+    <div class="actions"><button type="button" id="transCancel">Huỷ</button><button type="submit" class="primary" id="transSubmit">Ghi lên Jira</button></div>
   </form>
 </dialog>
 
@@ -477,6 +494,7 @@ function cardHtml(c) {
     ${phasesHtml(c)}
     ${c.stepLabel ? `<div class="step-line">Bước: ${esc(c.stepLabel)} (${esc(c.step)})</div>` : ''}
     ${c.phaseHint ? `<div class="phase-hint">⚠ ${esc(c.phaseHint)}</div>` : ''}
+    ${proposalHtml(c)}
     ${c.silent ? `<div class="card-warn">⚠ Có thể treo: ${minutesSince(c.lastOutputAt)} phút không có output<button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button></div>` : ''}
     ${c.stall ? `<div class="card-warn">⚠ AI chạy ${esc(c.stall.minutes)} phút chưa có tin — vào terminal bấm Esc / Ctrl+C nếu treo</div>` : ''}
     ${docsHtml(c)}
@@ -501,6 +519,18 @@ function phasesHtml(c) {
       : `<span class="${cls}" title="${esc(title)}"${current}>${inner}</span>`;
   }).join('');
   return `<div class="phases">${chips}</div>`;
+}
+
+// Proposed Jira status changes of the phases (board.proposalsFor): a line and a button that opens the confirm dialog.
+// Agent mode: changes already waiting in the outbox show as queued (no button).
+function proposalHtml(c) {
+  const label = (p) => `${p.label} → ${p.to === 'done' ? 'Done' : 'In Progress'}`;
+  const queued = c.queuedTransitions && c.queuedTransitions.length
+    ? `<div class="proposal queued"><span>⏳ Chờ đồng bộ: ${esc(c.queuedTransitions.map(label).join(' · '))}</span></div>`
+    : '';
+  if (!(c.proposals && c.proposals.length)) return queued;
+  const text = c.proposals.map(label).join(' · ');
+  return `${queued}<div class="proposal"><span>🔄 Đề xuất Jira: ${esc(text)}</span><button type="button" data-act="transition" data-key="${esc(c.key)}">Xem & xác nhận</button></div>`;
 }
 
 function docsHtml(c) {
@@ -722,6 +752,7 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.act === 'log') showLog(b.dataset.key);
   if (b.dataset.act === 'doc') showDoc(b.dataset.key, b.dataset.file);
   if (b.dataset.act === 'worklog') openWorklog(b.dataset.key);
+  if (b.dataset.act === 'transition') openTransition(b.dataset.key);
   if (b.dataset.act === 'diff') showDiff(b.dataset.key);
   if (b.dataset.act === 'editor') postAction(`Mở editor · ${b.dataset.key}`, '/api/open-editor', { key: b.dataset.key }, 'Không mở được editor');
   if (b.dataset.act === 'cancel') postAction(`Huỷ agent · ${b.dataset.key}`, '/api/cancel', { key: b.dataset.key }, 'Không huỷ được');
@@ -863,6 +894,91 @@ async function sendWorklog(body) {
   if (!out.ok) { toast(out.detail); return; }
   dismissed.delete(`${body.key}|${body.date}`);
   toast(out.detail, true);
+}
+
+// Jira status proposals (WM-26): nothing is written until the user ticks the rows and confirms in #transDlg.
+let trans = null; // { key, items: [{ issue, label, to }] } while the dialog is open
+const transPending = new Set(); // card keys with a transition POST in flight
+const TRANS_FROM = { new: '○ To Do', indeterminate: '● In Progress', done: '✓ Done' };
+const transAgent = () => !!(current && current.jira && current.jira.adapter === 'agent');
+function checkedTrans() {
+  return trans ? [...document.querySelectorAll('#transList input:checked')].map((i) => trans.items[Number(i.value)]) : [];
+}
+function refreshTransSubmit() {
+  $('transSubmit').disabled = !checkedTrans().length;
+}
+function openTransition(key) {
+  const card = current && current.cards.find((c) => c.key === key);
+  if (!card || !(card.proposals && card.proposals.length)) return toast(`${key} không còn đề xuất nào`);
+  trans = { key, items: card.proposals.map((p) => ({ ...p })) };
+  const agent = transAgent();
+  $('transTitle').textContent = `Cập nhật trạng thái sub-task · ${key}`;
+  $('transNote').textContent = agent
+    ? 'Thay đổi sẽ được xếp hàng, agent gửi lên Jira ở lần đồng bộ tới (dữ liệu chung). Bỏ chọn mục không muốn đổi.'
+    : 'Thay đổi sẽ ghi lên Jira (dữ liệu chung). Bỏ chọn mục không muốn đổi.';
+  $('transSubmit').textContent = agent ? 'Xếp hàng gửi lên Jira' : 'Ghi lên Jira';
+  $('transList').innerHTML = trans.items.map((p, i) => {
+    const ph = card.phases.find((x) => x.key === p.issue) || {};
+    return `<label class="trans-row"><input type="checkbox" value="${i}" checked><span>${esc(p.label)} · ${esc(p.issue)}: ${esc(TRANS_FROM[ph.statusCategory] || '')} → ${p.to === 'done' ? 'Done' : 'In Progress'}</span></label>`;
+  }).join('');
+  refreshTransSubmit();
+  if (!$('transDlg').open) $('transDlg').showModal();
+}
+$('transList').addEventListener('change', refreshTransSubmit);
+$('transCancel').addEventListener('click', () => $('transDlg').close());
+$('transDlg').addEventListener('close', () => { trans = null; });
+// The dialog closes at once; the POST runs in the background as an activity item.
+$('transForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!trans) return;
+  const items = checkedTrans().map(({ issue, to }) => ({ issue, to }));
+  if (!items.length) return;
+  const key = trans.key;
+  if (transPending.has(key)) { toast(`Đang cập nhật sub-task của ${key} — chờ xong đã`); return; }
+  $('transDlg').close();
+  sendTransition(key, items);
+});
+// POST /api/transition as one activity item. Retry (only for items that failed with an answer) re-sends the failed items.
+// No answer (timeout / dropped) = Jira may already have changed: no retry button.
+async function sendTransition(key, items) {
+  if (transPending.has(key)) { toast(`Đang cập nhật sub-task của ${key} — chờ xong đã`); return; }
+  transPending.add(key);
+  const rec = { failed: items };
+  let out;
+  try {
+    out = await track(`Jira: ${items.length} sub-task · ${key}`, async () => {
+      let res;
+      try { res = await post('/api/transition', { key, items }); } catch (err) { return { ok: false, noRetry: true, detail: `${err.message} — có thể đã đổi trạng thái, kiểm tra Jira trước khi thử lại` }; }
+      let data = null;
+      try { data = await res.json(); } catch { /* checked below */ }
+      if (!data) {
+        if (res.ok) return { ok: false, noRetry: true, detail: 'Không đọc được trả lời — có thể đã đổi trạng thái, kiểm tra Jira trước khi thử lại' };
+        rec.failed = items;
+        return { ok: false, detail: `Không cập nhật được sub-task (${res.status})` };
+      }
+      if (!Array.isArray(data.results)) {
+        rec.failed = items;
+        return { ok: false, detail: data.reason || 'Không cập nhật được sub-task' };
+      }
+      const failed = data.results.filter((r) => !r.ok);
+      rec.failed = items.filter((it) => failed.some((r) => r.issue === it.issue));
+      if (failed.length) {
+        const list = failed.map((r) => `${r.issue}: ${r.error || 'lỗi'}`).join(' · ');
+        return { ok: false, detail: `Lỗi ${failed.length}/${data.results.length} — ${list}` };
+      }
+      // Skipped items (already in the target state, or already queued) are ok but counted apart.
+      const applied = data.results.filter((r) => r.ok && !r.skipped).length;
+      const skipped = data.results.filter((r) => r.skipped).length;
+      const parts = [];
+      if (applied) parts.push(data.queued ? `Đã xếp hàng ${applied} thay đổi — gửi ở lần đồng bộ tới` : `Đã cập nhật ${applied} sub-task`);
+      else parts.push('Không có thay đổi mới');
+      if (skipped) parts.push(`${skipped} mục bỏ qua (đã đúng/đã xếp hàng)`);
+      return { ok: true, detail: [...parts, data.warning].filter(Boolean).join(' · ') };
+    }, () => sendTransition(key, rec.failed));
+  } finally {
+    transPending.delete(key);
+  }
+  toast(out.detail, out.ok);
 }
 
 // Step-end prompt: in page memory only, a reload clears it (the first update after a load never prompts).

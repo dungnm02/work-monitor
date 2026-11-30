@@ -142,3 +142,44 @@ test('getSprint: issues [null] from a malformed sprint file are filtered out', a
   fs.writeFileSync(file, JSON.stringify({ sprint: null, issues: [null] }));
   assert.deepEqual(await agentAdapter({ file, harness: 'claude' }).getSprint(), { sprint: null, issues: [] });
 });
+
+test('transition: a typed outbox line, counted by pending(), applied by the sync prompt', async () => {
+  const file = tmpFile();
+  const dir = path.dirname(file);
+  const a = agentAdapter({ file, harness: 'claude' });
+  await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', remainingMinutes: null });
+  await a.transition('ABC-2', 'indeterminate');
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(lines[0].type, undefined, 'worklog lines have no type');
+  assert.deepEqual({ type: lines[1].type, key: lines[1].key, to: lines[1].to }, { type: 'transition', key: 'ABC-2', to: 'indeterminate' });
+  assert.ok(lines[1].id && lines[1].at);
+  assert.equal(a.pending(), 2);
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: lines[1].id, ok: true })}\n`);
+  assert.equal(a.pending(), 1);
+});
+
+test('buildSyncPrompt: Step 1 handles "type":"transition" lines as status changes', () => {
+  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: null });
+  assert.match(p, /"type":"transition"/);
+  assert.match(p, /"indeterminate" = In Progress/);
+  assert.match(p, /"done" = Done/);
+  assert.match(p, /without "type" is a worklog/);
+  assert.match(p, /Never apply the same id twice/);
+});
+
+test('pendingTransitions: issue -> to of unfinished transition lines (newest wins); worklogs and done lines ignored', async () => {
+  const file = tmpFile();
+  const dir = path.dirname(file);
+  const a = agentAdapter({ file, harness: 'claude' });
+  assert.equal(a.pendingTransitions().size, 0);
+  await a.transition('ABC-2', 'done');
+  await a.transition('ABC-3', 'indeterminate');
+  await a.logWork('ABC-2', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', remainingMinutes: null });
+  await a.transition('ABC-2', 'indeterminate');
+  assert.deepEqual([...a.pendingTransitions()], [['ABC-2', 'indeterminate'], ['ABC-3', 'indeterminate']], 'newest line for ABC-2 wins');
+  const outbox = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: outbox[1].id, ok: true })}\n`);
+  assert.deepEqual([...a.pendingTransitions()], [['ABC-2', 'indeterminate']], 'ABC-3 is done now; the newer ABC-2 line is still pending');
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), outbox.map((o) => `${JSON.stringify({ id: o.id, ok: true })}\n`).join(''));
+  assert.equal(a.pendingTransitions().size, 0, 'all done');
+});

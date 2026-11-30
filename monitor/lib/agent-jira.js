@@ -43,7 +43,10 @@ function buildSyncPrompt({ file, outbox, done, skill, skillDir }) {
     'You are running headless: no human can answer questions during this run.',
     `Use the company Jira skill${skill ? ` (named "${skill}")` : ''} — it reads Jira through a browser. Do not use any other way to reach Jira.`,
     ...(skillDir ? [`The skill's instructions are in ${path.join(skillDir, 'SKILL.md')}: read that file first and follow it; its scripts are in ${skillDir}.`] : []),
-    `Step 1 — pending worklogs. Read ${outbox} (JSON lines; it may not exist). For every line whose "id" has no line in ${done}: log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment"; if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. Then append one JSON line to ${done}: {"id":"<id>","ok":true} or {"id":"<id>","ok":false,"error":"<short reason>"}. If the skill cannot log work, append ok:false with error "skill cannot log work". Never log the same id twice.`,
+    `Step 1 — pending outbox lines. Read ${outbox} (JSON lines; it may not exist). For every line whose "id" has no line in ${done}, do the one thing the line asks for:`,
+    `  - A line without "type" is a worklog: log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment"; if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. If the skill cannot log work, the result is ok:false with error "skill cannot log work".`,
+    `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status in the Jira category given by "to": "indeterminate" = In Progress, "done" = Done. Use the company Jira skill to find the transition. If the skill cannot do it, the result is ok:false with error "skill cannot transition issue".`,
+    `  After each line, append one JSON line to ${done}: {"id":"<id>","ok":true} or {"id":"<id>","ok":false,"error":"<short reason>"}. Never apply the same id twice.`,
     `Step 2 — sprint. Find the active sprint and every issue in it assigned to me (sub-tasks included). Overwrite ${file} with JSON in exactly this shape:`,
     SPRINT_SHAPE,
     `Write nothing else into that file. If you cannot read Jira, leave the file unchanged and explain why on stdout.`,
@@ -74,10 +77,18 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
   let lastSync = null;
   let syncError = null;
 
-  const pending = () => {
-    const finished = new Set(readJsonLines(done).map((d) => d.id));
-    return readJsonLines(outbox).filter((o) => !finished.has(o.id)).length;
+  const appendOutbox = (line) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(outbox, JSON.stringify(line) + '\n');
   };
+  // Worklogs and status changes alike: both wait in the outbox until a sync writes their done line.
+  const unfinished = () => {
+    const finished = new Set(readJsonLines(done).map((d) => d.id));
+    return readJsonLines(outbox).filter((o) => !finished.has(o.id));
+  };
+  const pending = () => unfinished().length;
+  // issue key -> `to` of its unfinished transition lines (the newest line wins). Used to skip a duplicate queue.
+  const pendingTransitions = () => new Map(unfinished().filter((o) => o.type === 'transition').map((o) => [o.key, o.to]));
 
   return {
     name: 'agent',
@@ -88,11 +99,14 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
       return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
     },
     async logWork(key, { minutes, started, comment, remainingMinutes }) {
-      fs.mkdirSync(dir, { recursive: true });
-      const line = { id: crypto.randomUUID(), key, minutes, started, comment: comment || '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() };
-      fs.appendFileSync(outbox, JSON.stringify(line) + '\n');
+      appendOutbox({ id: crypto.randomUUID(), key, minutes, started, comment: comment || '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
+    },
+    // Queued like a worklog; the next sync run applies it (buildSyncPrompt Step 1). Lines with "type" are not worklogs.
+    async transition(key, to) {
+      appendOutbox({ id: crypto.randomUUID(), type: 'transition', key, to, at: new Date().toISOString() });
     },
     pending,
+    pendingTransitions,
     syncState: () => ({ syncing, lastSync, syncError, pending: pending() }),
     // Returns false when a sync is already running; otherwise starts one and returns true at once.
     sync() {

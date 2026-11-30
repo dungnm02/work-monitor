@@ -82,6 +82,11 @@ function harnessInfoOf(decls) {
   }));
 }
 
+// issue key -> `to` of transitions waiting in the agent outbox (empty for the other adapters).
+function pendingTransitionsOf() {
+  return typeof adapter.pendingTransitions === 'function' ? adapter.pendingTransitions() : new Map();
+}
+
 function state() {
   const events = readEvents(EVENTS);
   const board = buildBoard({ ...jira, events, classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
@@ -89,7 +94,12 @@ function state() {
   const daysOff = daysOffFor(events, weekOf(today));
   const calib = calibration(board.cards);
   const nowMs = Date.now();
+  const queued = pendingTransitionsOf();
   for (const c of board.cards) {
+    // Agent mode: a proposal already waiting in the outbox (same issue, same target) shows as queued, not as a proposal.
+    const isQueued = (p) => queued.get(p.issue) === p.to;
+    c.queuedTransitions = (c.proposals || []).filter(isQueued).map(({ issue, label, to }) => ({ issue, label, to }));
+    c.proposals = (c.proposals || []).filter((p) => !isQueued(p));
     c.docs = [...c.docs, ...agentDocs(c)];
     c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
     c.time = timeBadge(c, { today, daysOff, calib });
@@ -182,6 +192,51 @@ async function logWork(body) {
   pollJira().catch((e) => console.error('pollJira failed:', e));
   if (adapter.name === 'agent') return [200, { ok: true, queued: true, ...(warning && { warning }) }];
   return [200, warning ? { ok: true, warning } : { ok: true }];
+}
+
+// Confirmed sub-task status changes: items = [{ issue, to }], each issue a phase sub-task of the card.
+// Applied one by one; a failed item does not stop the rest. Partial failure is 200 with ok:false and per-item results.
+const TRANSITION_TO = new Set(['indeterminate', 'done']);
+const TRANSITION_EVENT_WARNING = 'Đã cập nhật Jira, nhưng không ghi được event';
+async function transitionIssues(body) {
+  const b = body || {};
+  if (typeof b.key !== 'string' || !KEY_RE.test(b.key)) return [400, { ok: false, reason: 'Mã task không hợp lệ' }];
+  const card = state().cards.find((c) => c.key === b.key);
+  if (!card) return [400, { ok: false, reason: `Không có thẻ ${b.key}` }];
+  if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 10) return [400, { ok: false, reason: 'Cần từ 1 đến 10 sub-task' }];
+  const subs = new Set((card.phases || []).map((p) => p.key));
+  for (const it of b.items) {
+    if (!it || typeof it.issue !== 'string' || !subs.has(it.issue)) return [400, { ok: false, reason: 'Sub-task không thuộc thẻ này' }];
+    if (!TRANSITION_TO.has(it.to)) return [400, { ok: false, reason: 'Trạng thái đích không hợp lệ' }];
+  }
+  const results = [];
+  const queued = pendingTransitionsOf();
+  let warning;
+  for (const it of b.items) {
+    // Already in the target category (a stale dialog): nothing to write.
+    const current = card.phases.find((p) => p.key === it.issue);
+    if (current && current.statusCategory === it.to) {
+      results.push({ issue: it.issue, ok: true, skipped: 'đã đúng trạng thái' });
+      continue;
+    }
+    // Already waiting in the agent outbox with the same target: do not queue it twice.
+    if (queued.get(it.issue) === it.to) {
+      results.push({ issue: it.issue, ok: true, skipped: 'đã xếp hàng' });
+      continue;
+    }
+    try {
+      await adapter.transition(it.issue, it.to);
+    } catch (e) {
+      results.push({ issue: it.issue, ok: false, error: e.message });
+      continue;
+    }
+    results.push({ issue: it.issue, ok: true });
+    try { appendEvent({ source: 'board', event: 'transition', task: b.key, issue: it.issue, to: it.to }, EVENTS); } catch { warning = TRANSITION_EVENT_WARNING; }
+  }
+  // Not awaited: the SSE update carries the new statuses, as with worklogs.
+  pollJira().catch((e) => console.error('pollJira failed:', e));
+  const ok = results.every((r) => r.ok);
+  return [200, { ok, results, queued: adapter.name === 'agent', ...(warning && { warning }) }];
 }
 
 // Skill editor: only a listed agent folder name reaches the disk, so the URL cannot pick another path.
@@ -314,6 +369,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (url.pathname === '/api/worklog') {
         const [code, out] = await logWork(body);
+        return send(res, code, out);
+      }
+      if (url.pathname === '/api/transition') {
+        const [code, out] = await transitionIssues(body);
         return send(res, code, out);
       }
       if (url.pathname === '/api/refresh') {
