@@ -12,7 +12,7 @@ module.exports = {
   command(run, platform) {
     const args = ['run', '--archived']; // --archived: listed in --help of 2.4.2, effect not verified
     if (run.model) args.push('-m', run.model); // provider/model#variant (observed)
-    // allow.verify / allow.docs / tools: not mapped. OpenCode has no per-run permission flag; its own config decides.
+    // allow.verify / allow.docs / tools / dirs: not mapped. OpenCode has no per-run permission flag; its own config decides.
     args.push(run.query); // the real prompt goes on stdin (observed: stdin is read together with this constant message)
     return shim('opencode', args, platform); // on Windows opencode is an npm .cmd shim
   },

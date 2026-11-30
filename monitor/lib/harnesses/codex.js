@@ -13,7 +13,7 @@ module.exports = {
     const args = ['exec', '--sandbox', 'workspace-write'];
     if (run.model) args.push('-m', run.model); // unverified
     if (run.repo === false) args.push('--skip-git-repo-check'); // documented: codex exec refuses to run outside a git repo otherwise
-    // allow.verify / allow.docs / tools: not mapped — the workspace-write sandbox decides (unverified).
+    // allow.verify / allow.docs / tools / dirs: not mapped — the workspace-write sandbox decides (unverified).
     args.push('-'); // '-' = read the whole prompt from stdin (documented, not run yet); run.query is not needed
     return shim('codex', args, platform);
   },

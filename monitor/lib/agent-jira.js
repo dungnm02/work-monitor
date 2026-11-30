@@ -38,10 +38,11 @@ const SPRINT_SHAPE = `{
 Times are seconds (original estimate, remaining estimate, time spent, time spent incl. sub-tasks). Dates are YYYY-MM-DD.
 statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.`;
 
-function buildSyncPrompt({ file, outbox, done, skill }) {
+function buildSyncPrompt({ file, outbox, done, skill, skillDir }) {
   return [
     'You are running headless: no human can answer questions during this run.',
     `Use the company Jira skill${skill ? ` (named "${skill}")` : ''} — it reads Jira through a browser. Do not use any other way to reach Jira.`,
+    ...(skillDir ? [`The skill's instructions are in ${path.join(skillDir, 'SKILL.md')}: read that file first and follow it; its scripts are in ${skillDir}.`] : []),
     `Step 1 — pending worklogs. Read ${outbox} (JSON lines; it may not exist). For every line whose "id" has no line in ${done}: log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment"; if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. Then append one JSON line to ${done}: {"id":"<id>","ok":true} or {"id":"<id>","ok":false,"error":"<short reason>"}. If the skill cannot log work, append ok:false with error "skill cannot log work". Never log the same id twice.`,
     `Step 2 — sprint. Find the active sprint and every issue in it assigned to me (sub-tasks included). Overwrite ${file} with JSON in exactly this shape:`,
     SPRINT_SHAPE,
@@ -64,7 +65,7 @@ function readJsonLines(file) {
   return out;
 }
 
-function agentAdapter({ file, harness, skill, tools = [], commandFor, platform, onDone = () => {} }) {
+function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, platform, onDone = () => {} }) {
   const dir = path.dirname(file);
   const outbox = path.join(dir, 'worklog-outbox.jsonl');
   const done = path.join(dir, 'worklog-done.jsonl');
@@ -97,7 +98,7 @@ function agentAdapter({ file, harness, skill, tools = [], commandFor, platform, 
     sync() {
       if (syncing) return false;
       fs.mkdirSync(dir, { recursive: true });
-      const cmd = (commandFor || harnessCommand)(harness, { sync: true, tools }, platform || process.platform);
+      const cmd = (commandFor || harnessCommand)(harness, { sync: true, tools, dirs: skillDir ? [skillDir] : [] }, platform || process.platform);
       // A synchronous spawn throw (bad command) leaves nothing marked as running.
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       syncing = true;
@@ -124,7 +125,7 @@ function agentAdapter({ file, harness, skill, tools = [], commandFor, platform, 
       child.stdout.pipe(log, { end: false });
       child.stderr.pipe(log, { end: false });
       child.stdin.on('error', () => {}); // agent may exit before reading the prompt
-      child.stdin.end(buildSyncPrompt({ file, outbox, done, skill }));
+      child.stdin.end(buildSyncPrompt({ file, outbox, done, skill, skillDir }));
       child.on('error', (e) => finish(-1, e.message));
       child.on('close', (code) => finish(code));
       return true;
