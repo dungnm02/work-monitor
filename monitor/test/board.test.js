@@ -79,6 +79,19 @@ test('idle notification after Stop keeps the skill step; permission notification
   assert.equal(c.urgent, true);
 });
 
+test('neutral events: prompt, waiting with permission, then stop read like the Claude names', () => {
+  const prompt = { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'prompt' };
+  const perm = { ts: '2026-11-29T10:01:00Z', task: 'ABC-101', event: 'waiting', message: 'needs', permission: true };
+  let c = board([prompt, perm]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.column, 'you');
+  assert.equal(c.urgent, true);
+  const stop = { ts: '2026-11-29T10:02:00Z', task: 'ABC-101', event: 'stop', status: { status: 'needs-human', step: 'P10', next: 'Run checklist' } };
+  c = board([prompt, perm, stop]).cards.find((x) => x.key === 'ABC-101');
+  assert.equal(c.column, 'you');
+  assert.equal(c.step, 'P10');
+  assert.equal(c.urgent, false);
+});
+
 test('invalid step text from an agent is dropped', () => {
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', status: { status: 'needs-human', step: 'P5 / P7', next: 'Read plan' } }]);
   const c = b.cards.find((x) => x.key === 'ABC-101');
@@ -315,4 +328,14 @@ test('cards carry BA links and the repo dir of the latest event (root over cwd)'
   assert.deepEqual(c.docs.map((d) => d.label), ['BA 1', 'BA 2']);
   assert.deepEqual(b.cards.find((x) => x.key === 'ABC-103').docs, []);
   assert.equal(b.cards.find((x) => x.key === 'ABC-103').cwd, null);
+});
+
+test('card url: only http(s) from the issue; javascript: falls back to the jiraBase link or null', () => {
+  const issue = (url) => [{ key: 'ABC-7', summary: 'Task', subtask: false, statusCategory: 'new', url }];
+  const withBase = buildBoard({ sprint: null, issues: issue('javascript:alert(1)'), events: [], jiraBase: 'https://jira.example/' });
+  assert.equal(withBase.cards[0].url, 'https://jira.example/browse/ABC-7');
+  const noBase = buildBoard({ sprint: null, issues: issue('javascript:alert(1)'), events: [] });
+  assert.equal(noBase.cards[0].url, null);
+  const good = buildBoard({ sprint: null, issues: issue('https://jira.example/browse/ABC-7'), events: [] });
+  assert.equal(good.cards[0].url, 'https://jira.example/browse/ABC-7');
 });

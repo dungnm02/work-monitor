@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, editorCommand } = require('../lib/runner');
+const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, editorCommand, ensureWorktree } = require('../lib/runner');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -328,7 +328,7 @@ test('a real status line wins over limit text', async () => {
 });
 
 test('agent that exits on a usage limit -> run-end carries the reset text', async () => {
-  const { runner, ended } = setup();
+  const { runner, ended } = setup({ harness: 'claude' }); // claude's own limit text: only the claude adapter matches it
   process.env.FAKE_LIMIT = '1';
   try {
     runner.start({ key: 'ABC-106', title: 'x', action: 'analyze' });
@@ -533,4 +533,14 @@ test('editorCommand: env words + folder as one arg; cmd.exe quoting on Windows; 
   assert.deepEqual(w.args.slice(0, 3), ['/d', '/s', '/c']);
   assert.equal(w.args[3], '"code "C:\my work\ABC-1""');
   assert.throws(() => editorCommand('code', 'C:\a%PATH%\ABC-1', 'win32'));
+});
+
+test('ensureWorktree: a sibling task branch (feature/ABC-12-other) is not reused for ABC-1', () => {
+  const { root, repo } = tempRepo();
+  git(repo, 'branch', 'feature/ABC-12-other', 'main');
+  const r = ensureWorktree({ repo, base: 'main', root: path.join(root, 'wt'), key: 'ABC-1', title: 'Login' });
+  assert.notEqual(r.branch, 'feature/ABC-12-other');
+  assert.match(r.branch, /^feature\/ABC-1(-|$)/);
+  assert.equal(git(r.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), r.branch);
+  assert.equal(git(repo, 'branch', '--list', 'feature/ABC-12-other', '--format=%(refname:short)'), 'feature/ABC-12-other');
 });

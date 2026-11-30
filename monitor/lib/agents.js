@@ -3,8 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const HARNESSES = ['claude', 'gemini'];
-const MODEL_RE = /^[A-Za-z0-9._:\[\]\/-]{1,80}$/;
+const { harnessNames } = require('./harnesses');
+
+const HARNESSES = harnessNames();
+const MODEL_RE = /^[A-Za-z0-9._:#\[\]\/-]{1,80}$/; // # = OpenCode variant (provider/model#high)
 const SKILL_RE = /^[a-z0-9-]+$/;
 
 function readAgents(file) {
@@ -35,7 +37,7 @@ function saveAgent(file, skill, { harness, model, enabled }) {
   const h = harness == null ? '' : String(harness).trim();
   if (h !== '' && !HARNESSES.includes(h)) throw new Error(`Harness không hỗ trợ: ${h}`);
   const m = model == null ? '' : String(model).trim();
-  if (m !== '' && !MODEL_RE.test(m)) throw new Error(`Model không hợp lệ: ${m} (chỉ chữ, số, . : [ ] / -, tối đa 80 ký tự)`);
+  if (m !== '' && !MODEL_RE.test(m)) throw new Error(`Model không hợp lệ: ${m} (chỉ chữ, số, . : # [ ] / -, tối đa 80 ký tự)`);
   if (typeof enabled !== 'boolean') throw new Error('Trạng thái bật/tắt phải là true hoặc false');
 
   const all = readAgents(file);

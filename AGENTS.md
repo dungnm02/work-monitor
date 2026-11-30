@@ -7,10 +7,12 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 - `docs/01-workflow-breakdown.md` — the workflow split into minimal steps (A1…H3, RD1…RI12) with AI-level labels.
 - `docs/02-ai-agents.md` — the 13 agents: grouping, automation level, human checkpoints, capabilities.
 - `docs/03-workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
+- `docs/07-harness-adapters.md` — how each agent CLI (harness) plugs into the monitor: adapter contract, neutral hook events, status per harness.
 - `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
-- New docs go in `docs/`, numbered in stage order (next: `07-...md`).
-- `monitor/` — the Work Monitor: plain-Node board server (`npm start`), Claude Code hook, agent runner (headless skills in per-task git worktrees), Jira adapters, tests (`npm test`). No npm dependencies — keep it that way.
+- New docs go in `docs/`, numbered in stage order (next: `08-...md`).
+- `monitor/` — the Work Monitor: plain-Node board server (`npm start`), Claude Code hook, agent runner (headless skills in per-task git worktrees), harness adapters in `monitor/lib/harnesses/` (one file per agent CLI, contract in docs/07-harness-adapters.md), Jira adapters, tests (`npm test`). No npm dependencies — keep it that way.
+- `monitor/AGENT-SETUP.md` — **follow it when asked to set up the monitor on a machine.** Do not guess values, do not work around failures: report them.
 - `templates/` — per-FE-repo files (AGENTS.md, CLAUDE.md, `.gemini/settings.json`, `scripts/run-agent.sh`).
 
 ## Language

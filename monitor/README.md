@@ -74,7 +74,7 @@ RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty
 ```
 
 - Thẻ có nút **▶** cho bước gợi ý và menu **⋯ Chạy agent** (nhóm theo agent = skill). Mỗi lần bấm có thể kèm ghi chú (link tài liệu BA, phương án đã chọn...).
-- **⚙ Agents** (header): chọn harness / model / bật-tắt cho từng agent, lưu theo máy. **✎ Sửa skill**: form sửa SKILL.md, khoá tên, tên mục và mục Report status. Chi tiết: [docs/05 mục 2b](../docs/05-agent-runner.md#2b-agent--skill-cấu-hình-và-sửa-trên-board).
+- **⚙ Agents** (header): chọn harness / model / bật-tắt cho từng agent, lưu theo máy. Harness không giới hạn được quyền (codex, opencode) có dòng ⚠️ kèm khai báo quyền (`~/.work-monitor/harnesses.json`, làm theo AGENT-SETUP bước 5b). **✎ Sửa skill**: form sửa SKILL.md, khoá tên, tên mục và mục Report status. Chi tiết: [docs/05 mục 2b](../docs/05-agent-runner.md#2b-agent--skill-cấu-hình-và-sửa-trên-board).
 - Lần đầu chạy một task: board tạo **worktree** `<repo>-worktrees/<KEY>` trên nhánh `feature/<KEY>-<slug>` — repo chính không bị đổi nhánh. Repo chính đang ở nhánh của task → chạy luôn ở đó.
 - Đang chạy: thẻ ở 🤖, có **⏹ Huỷ** và **📜 Log** (log nằm ở `.agent-work/<KEY>/runs/` trong worktree; restart board vẫn mở được log của lần chạy mới nhất).
 - Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log"; hết quota harness → 🙋 "Hết quota harness — reset <giờ>" (không đỏ; text Gemini chưa kiểm chứng).
@@ -83,16 +83,21 @@ RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty
 - Không commit, không push, không mở PR — vẫn làm tay.
 - Worktree mới **chưa có `node_modules`**: trước khi bấm "Code" (`implement`) lần đầu, chạy `npm install` trong worktree.
 
-## Hook Claude Code (đã cài global)
+## Hook (Claude Code, Codex, Gemini)
 
-Hook nằm trong `~/.claude/settings.json` (`UserPromptSubmit`, `Stop`, `Notification`), gọi `monitor/hooks/claude-hook.js`. Mỗi sự kiện ghi 1 dòng vào `~/.work-monitor/events.jsonl`.
+Hook Claude nằm trong `~/.claude/settings.json` (`UserPromptSubmit`, `Stop`, `Notification`). Mỗi sự kiện ghi 1 dòng vào `~/.work-monitor/events.jsonl`. Một script chung `hooks/harness-hook.js <harness>` dùng cho mọi harness; bảng sự kiện của từng harness nằm trong adapter (`lib/harnesses/`).
 
 ```bash
-node monitor/install-hooks.js               # cài lại (an toàn khi chạy nhiều lần)
-node monitor/install-hooks.js --uninstall   # gỡ, giữ nguyên các hook khác
+node monitor/install-hooks.js               # = claude: cài lại (an toàn khi chạy nhiều lần)
+node monitor/install-hooks.js codex gemini  # cài cho codex và gemini
+node monitor/install-hooks.js --uninstall   # gỡ, giữ nguyên các hook khác (thêm tên harness nếu cần, ví dụ: codex gemini --uninstall)
 ```
 
-Trước khi ghi, script sao lưu `~/.claude/settings.json.bak-work-monitor`.
+- **Codex:** sau khi cài, mở codex và duyệt hook bằng `/hooks` trước khi nó chạy.
+- **Gemini / Codex: chưa kiểm chứng** trên máy thật — làm theo tài liệu của từng CLI, chưa chạy thử.
+- `hooks/claude-hook.js` được giữ lại để các máy đã cài trước đó vẫn chạy, không cần cài lại.
+
+Trước khi ghi, script sao lưu từng file cài hook thành `<file>.bak-work-monitor`.
 
 > Hook trỏ tới **đường dẫn tuyệt đối** của thư mục work-monitor. Đổi chỗ thư mục → chạy lại `install-hooks.js`.
 
@@ -134,8 +139,12 @@ monitor/
   lib/time.js          logic thuần: ngày làm việc, badge thời gian, capacity tuần — có test
   lib/events.js        đọc / ghi events.jsonl
   lib/jira.js          adapter mock + Jira Cloud REST
-  hooks/claude-hook.js hook Claude Code
+  hooks/harness-hook.js hook chung cho claude / codex / gemini
+  hooks/claude-hook.js  giữ cho máy cài hook Claude trước đây (gọi harness-hook.js claude)
   lib/runner.js        chạy agent headless trong worktree của task
+  lib/harness-decl.js khai báo quyền của harness không giới hạn được (docs/07 mục 6)
+  lib/harnesses/       adapter từng harness (claude, gemini, codex, opencode) — docs/07
+  lib/hook-event.js    sự kiện hook trung tính (prompt / waiting / stop) → events.jsonl
   install-hooks.js     cài / gỡ hook global
   mock/sprint.json     sprint giả lập
   test/                npm test
@@ -152,6 +161,6 @@ monitor/
 
 ## Chưa có
 
-- Hook cho Codex / Gemini CLI / Antigravity khi **bạn tự chạy** (chạy qua board thì đã có sự kiện, không cần hook).
+- Hook cho OpenCode / Antigravity khi **bạn tự chạy** (chạy qua board thì đã có sự kiện, không cần hook). Hook Codex / Gemini đã có nhưng **chưa kiểm chứng** trên máy thật.
 - Tự khởi động server cùng Windows (tạm thời chạy `npm start` thủ công).
 - Thẻ review đến từ PR GitHub; ghi ngược trạng thái lên Jira.

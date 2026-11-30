@@ -6,15 +6,17 @@ Tài liệu này dành cho việc dựng work-monitor trên một máy mới, v�
 
 - **Node 22.9+** (cần cờ `--env-file-if-exists`).
 - **git**.
-- **Harness CLI** đã cài và đăng nhập: `claude` hoặc `gemini` (khớp `RUNNER_HARNESS`).
+- **Harness CLI** đã cài và đăng nhập: `claude`, `gemini`, `codex` hoặc `opencode` (khớp `RUNNER_HARNESS`).
 - **gh** nếu dùng skill `pr-manager`.
 
 ## Các bước trên máy mới
 
+> **Nhờ agent setup:** bảo agent làm theo [monitor/AGENT-SETUP.md](../monitor/AGENT-SETUP.md). Agent sẽ hỏi bạn các giá trị cần thiết trước, chạy kiểm tra từng bước, **không tự đoán, không tự sửa** khi gặp lỗi, và kết thúc bằng một báo cáo theo mẫu. Token Jira bạn tự điền vào `monitor/.env`; agent chỉ kiểm tra là đã có.
+
 1. Clone repo.
 2. Copy `monitor/.env.example` → `monitor/.env`, điền secret (`JIRA_EMAIL`, `JIRA_TOKEN`) và đường dẫn máy (`RUNNER_REPO`, ...).
 3. Kiểm tra máy: `npm run doctor:company` (hoặc `npm run doctor:home`). Sửa từng dòng ❌ theo gợi ý `→`.
-4. Cài hook Claude Code: `node monitor/install-hooks.js`.
+4. Cài hook Claude Code: `node monitor/install-hooks.js`; máy công ty: `node monitor/install-hooks.js gemini` (hoặc `codex`, rồi duyệt bằng `/hooks`).
 5. Cài skill cho repo FE theo [templates/README.md](../templates/README.md).
 6. Chạy board: `npm run start:company` (hoặc `npm run start:home`).
 
@@ -52,7 +54,8 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 
 ## Chọn harness / model cho từng agent
 
-- Bấm **⚙ Agents** trên header để chọn harness (claude / gemini), model và bật/tắt từng agent (skill). Mỗi thay đổi lưu ngay.
+- Bấm **⚙ Agents** trên header để chọn harness (claude / gemini / codex / opencode), model và bật/tắt từng agent (skill). Mỗi thay đổi lưu ngay.
+- Harness **codex** hoặc **opencode** tự quyết quyền của agent (board không giới hạn được): dòng ⚠️ hiện trong ⚙ Agents và trên header. Khai báo quyền theo [AGENT-SETUP bước 5b](../monitor/AGENT-SETUP.md) để board hiển thị; xem [docs/07 mục 6](07-harness-adapters.md#harness-board-không-giới-hạn-được-quyền).
 - File lưu theo máy: `~/.work-monitor/agents.json` (đổi bằng `RUNNER_AGENTS_FILE`). Cài đặt ở đây ưu tiên hơn `RUNNER_HARNESS` / `RUNNER_REVIEW_HARNESS`.
 - Model để trống = mặc định của CLI. Cờ `-m` của gemini **chưa kiểm chứng**.
 - Bấm **✎ Sửa skill** trong từng dòng để sửa `.agents/skills/<name>/SKILL.md`: được sửa description, lời dặn chung và nội dung các mục; mục `## Report status` (🔒) và tên/thứ tự các mục thì khoá vì board đọc các phần đó.
@@ -61,5 +64,5 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 ## Chưa có
 
 - **Jira công ty qua agent:** chưa thử với skill thật — xem mục "Jira ở công ty" ở trên.
-- **Harness Codex:** `RUNNER_HARNESS` chưa nhận `codex`.
-- **Hook cho Gemini / Codex:** board chỉ thấy lần chạy từ runner, không thấy phiên gõ tay. Hook Gemini chưa được xác minh.
+- **Harness Codex:** đã có adapter nhưng **chưa kiểm chứng** (docs/07).
+- **Hook cho Gemini / Codex:** đã có trong installer (`install-hooks.js gemini|codex`) nhưng **chưa kiểm chứng** trên máy thật. Nếu không có hook, board chỉ thấy lần chạy từ runner, không thấy phiên gõ tay.

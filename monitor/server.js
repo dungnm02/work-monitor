@@ -13,6 +13,8 @@ const { parseSkill, applyEdits } = require('./lib/skill-form');
 const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { mdToHtml } = require('./lib/markdown');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
+const { harnessNames, HARNESSES } = require('./lib/harnesses');
+const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
 
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
 const EVENTS = eventsPath();
@@ -64,6 +66,14 @@ function readDoc(key, file) {
   return buf.length > DOC_MAX ? `${text}\n\n… (cắt bớt, file dài ${buf.length} byte)` : text;
 }
 
+// Per harness: whether the board can restrict its permissions, and what the setup agent declared about its own config.
+function harnessInfoOf(decls) {
+  return Object.fromEntries(harnessNames().map((n) => {
+    const d = decls[n] || null;
+    return [n, { scoped: !!(HARNESSES[n].permissions && HARNESSES[n].permissions.scoped), declared: d, summary: d ? declSummary(d) : null }];
+  }));
+}
+
 function state() {
   const events = readEvents(EVENTS);
   const board = buildBoard({ ...jira, events, classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
@@ -94,7 +104,7 @@ function state() {
     ...board,
     jira: { adapter: adapter.name, error: jiraError, ...(adapter.syncState ? adapter.syncState() : {}) },
     runner: runner
-      ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running: runner.running() }
+      ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: harnessNames(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running: runner.running() }
       : { enabled: false },
     generatedAt: new Date().toISOString(),
   };
@@ -170,7 +180,11 @@ async function pollJira() {
   } catch (e) {
     jiraError = e.message; // keep the last good sprint on screen
   }
-  broadcast();
+  try {
+    broadcast();
+  } catch (e) {
+    console.error('broadcast failed:', e); // a throw here must not become an unhandled rejection
+  }
 }
 
 function readBody(req) {
@@ -212,8 +226,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, estimateReport(s.cards, readEvents(EVENTS), { sprint: s.sprint && s.sprint.name, today: localDate(new Date()) }), 'text/plain; charset=utf-8');
     }
     if (req.method === 'GET' && url.pathname === '/api/stream') {
+      const first = state(); // before writeHead: if it throws, the error reply can still be sent
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-      res.write(`data: ${JSON.stringify(state())}\n\n`);
+      res.write(`data: ${JSON.stringify(first)}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;
