@@ -86,3 +86,16 @@ test('childEnv: drops JIRA_*, keeps PATH and harness auth variables, then merges
   assert.equal('JIRA_EMAIL' in env, false);
   assert.equal('JIRA_TOKEN' in childEnv(undefined, src), false, 'extra may be missing');
 });
+
+test('JIRA_SYNC_SKILL_DIR: gemini --include-directories before -p; claude --add-dir before --allowedTools; no dirs -> neither flag', () => {
+  const g = harnessCommand('gemini', { sync: true, tools: [], dirs: ['/s/jira'] }, 'linux').args;
+  assert.equal(g[g.indexOf('--include-directories') + 1], '/s/jira');
+  assert.ok(g.indexOf('--include-directories') < g.indexOf('-p'));
+  const c = harnessCommand('claude', { sync: true, tools: ['Bash(foo)'], dirs: ['/s/jira'] }, 'linux').args;
+  assert.equal(c[c.indexOf('--add-dir') + 1], '/s/jira');
+  assert.ok(c.indexOf('--add-dir') < c.indexOf('--allowedTools'));
+  const none = harnessCommand('claude', { sync: true, tools: [] }, 'linux').args;
+  assert.ok(!none.includes('--add-dir'));
+  assert.ok(!harnessCommand('gemini', { sync: true, tools: [] }, 'linux').args.includes('--include-directories'));
+  assert.ok(!harnessCommand('gemini', { sync: true, tools: [], dirs: [] }, 'linux').args.includes('--include-directories'));
+});

@@ -51,6 +51,7 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 - Log của lần đồng bộ: `sync.log` (cùng thư mục). Banner đỏ hiện khi agent lỗi (exit khác 0) hoặc chạy quá 10 phút.
 - **Không tự đồng bộ định kỳ** — mỗi lần chạy tốn token. Chỉ chạy khi bạn bấm nút.
 - Agent chạy headless, không ai trả lời câu hỏi. Nếu nó bị chặn quyền (ví dụ không được chạy lệnh shell hay gọi tool), thêm quyền vào `JIRA_SYNC_TOOLS` trong `monitor/.env`, cách nhau bằng dấu cách. Skill công ty cần quyền nào thì **chưa biết**; xem `sync.log` để tìm.
+- Skill nằm ngoài thư mục đồng bộ (ví dụ thư mục skill global) thì đặt `JIRA_SYNC_SKILL_DIR` = đường dẫn thư mục skill; Gemini nhận `--include-directories`, Claude nhận `--add-dir` (chạy headless chưa kiểm chứng).
 
 ## Chọn harness / model cho từng agent
 

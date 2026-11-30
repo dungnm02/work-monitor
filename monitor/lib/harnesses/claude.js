@@ -18,6 +18,7 @@ module.exports = {
     // Before --allowedTools: that flag is variadic.
     if (run.model) args.push('--model', run.model);
     if (run.session) args.push(run.session.resume ? '--resume' : '--session-id', run.session.id);
+    if (run.dirs && run.dirs.length) args.push('--add-dir', ...run.dirs); // before the variadic --allowedTools
     const allowed = [];
     if (run.allow && run.allow.verify) allowed.push('Bash(npm run verify)');
     if (run.allow && run.allow.docs) allowed.push(...DOC_TOOLS);

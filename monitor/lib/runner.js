@@ -66,8 +66,8 @@ function harnessCommand(harness, action, platform = process.platform, session = 
   const h = getHarness(harness);
   const run = action.sync
     // Sync runs (agent-jira): only the tools they are given, no session.
-    ? { query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], repo: false } // sync runs in the sprint-file folder, not a repo
-    : { query: QUERY, model: action.model || null, session: h.sessions ? session : null, allow: { verify: !!action.verify, docs: !!action.docs }, tools: [] };
+    ? { query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], dirs: action.dirs || [], repo: false } // sync runs in the sprint-file folder, not a repo
+    : { query: QUERY, model: action.model || null, session: h.sessions ? session : null, allow: { verify: !!action.verify, docs: !!action.docs }, tools: [], dirs: [] };
   return h.command(run, platform);
 }
 

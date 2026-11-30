@@ -101,6 +101,7 @@ function adapterFromEnv(env = process.env, opts = {}) {
       file: env.JIRA_SPRINT_FILE || path.join(os.homedir(), '.work-monitor', 'sprint.json'),
       harness: env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude',
       skill: env.JIRA_SYNC_SKILL || null,
+      skillDir: env.JIRA_SYNC_SKILL_DIR || null,
       tools: (env.JIRA_SYNC_TOOLS || '').split(/\s+/).filter(Boolean),
       onDone: opts.onDone,
     });

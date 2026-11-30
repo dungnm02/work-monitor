@@ -96,7 +96,7 @@ test('sync passes harness, tools and skill to the command builder', () => {
   const seen = [];
   const commandFor = (h, action, platform) => { seen.push([h, action, platform]); return { cmd: process.execPath, args: ['-e', ''] }; };
   agentAdapter({ file, harness: 'gemini', commandFor, platform: 'linux', tools: ['Bash'] }).sync();
-  assert.deepEqual(seen, [['gemini', { sync: true, tools: ['Bash'] }, 'linux']]);
+  assert.deepEqual(seen, [['gemini', { sync: true, tools: ['Bash'], dirs: [] }, 'linux']]);
 });
 
 test('buildSyncPrompt names the outbox, done file, sprint file and skill', () => {
@@ -106,6 +106,13 @@ test('buildSyncPrompt names the outbox, done file, sprint file and skill', () =>
   assert.match(p, /Overwrite \/w\/sprint\.json/);
   assert.match(p, /named "company-jira"/);
   assert.doesNotMatch(buildSyncPrompt({ file: 'a', outbox: 'b', done: 'c', skill: null }), /named/);
+});
+
+test('buildSyncPrompt with skillDir points at its SKILL.md; without it no SKILL.md line', () => {
+  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'managing-jira', skillDir: '/home/u/.agents/skills/managing-jira' });
+  assert.match(p, /\/home\/u\/\.agents\/skills\/managing-jira\/SKILL\.md/);
+  assert.match(p, /read that file first/);
+  assert.doesNotMatch(buildSyncPrompt({ file: 'a', outbox: 'b', done: 'c', skill: 'x' }), /SKILL\.md/);
 });
 
 test('harnessCommand for sync: claude gets --allowedTools and no session; gemini gets --allowed-tools', () => {

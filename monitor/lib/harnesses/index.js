@@ -8,12 +8,13 @@
 //       scoped false = the harness's own config decides what the agent may run; the board cannot restrict it (board warning, declaration via AGENT-SETUP step 5b)
 //       inspect      optional, read-only way for the setup agent to see that config
 //   command(run, platform) -> { cmd, args, env?, verbatim? }
-//       run = { query, model, session, allow: { verify, docs }, tools }
+//       run = { query, model, session, allow: { verify, docs }, tools, dirs }
 //         query    constant text; the real prompt always goes through stdin
 //         model    model name (already checked) or null
 //         session  { id, resume } or null (only when the adapter has sessions: true)
 //         allow    verify: may run `npm run verify`; docs: may read Jira / Confluence
 //         tools    tool names in the harness's own format (JIRA_SYNC_TOOLS)
+//         dirs     extra folders the run may read (JIRA_SYNC_SKILL_DIR); [] when none
 //         repo     false when the cwd is not a git repo (the Jira sync run); otherwise absent
 //   sessions             optional, true = the runner passes session { id, resume } (id is a UUID made by the runner)
 //   sessionNotFound(text, id)  optional, true when a resume failed because the session is gone -> runner retries once with a new session
