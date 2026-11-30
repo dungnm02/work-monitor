@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Work Monitor</title>
+<link rel="icon" href="data:,">
 <!-- diff2html 3.4.56 (MIT), vendored in web/vendor: see diff2html.LICENSE.md -->
 <link rel="stylesheet" href="/vendor/diff2html.min.css">
 <script src="/vendor/diff2html.min.js"></script>
@@ -317,13 +318,24 @@ function renderActivity() {
 function tickActivity() {
   document.querySelectorAll('#activityList [data-start]').forEach((el) => { el.textContent = mmss(Date.now() - Number(el.dataset.start)); });
 }
+// On wide screens the panel starts below the page header so the header buttons stay clickable; narrow screens get full height.
+function placeActivity() {
+  const wide = window.innerWidth >= 600;
+  const top = wide ? Math.max(0, Math.round(document.querySelector('body > header').getBoundingClientRect().bottom)) : 0;
+  $('activityPanel').style.top = top + 'px';
+}
 function openActivity(open) {
   activityOpen = open;
   $('activityPanel').hidden = !open;
+  if (open) placeActivity();
   clearInterval(actTimer);
   actTimer = open ? setInterval(tickActivity, 1000) : null;
   renderActivity();
 }
+window.addEventListener('resize', () => { if (activityOpen) placeActivity(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && activityOpen && !document.querySelector('dialog[open]')) openActivity(false);
+});
 $('activityBtn').addEventListener('click', () => openActivity(!activityOpen));
 $('activityClose').addEventListener('click', () => openActivity(false));
 $('activityClear').addEventListener('click', () => {
