@@ -145,6 +145,56 @@ function worktreeDiff(dir, base) {
   return parts.filter(Boolean).join('\n\n');
 }
 
+// Local (untracked / gitignored) rule and skill files of the main repo, copied fresh into a task worktree before each run.
+// Tracked files are never overwritten; each copy goes into info/exclude so it cannot be committed by accident.
+// Never throws: every problem comes back as a warning string (written to the run log).
+function copyLocalFiles(repo, dir, list) {
+  if (path.resolve(dir) === path.resolve(repo)) return [];
+  const warnings = [];
+  for (const rel of list) {
+    try {
+      const posix = rel.replace(/\\/g, '/');
+      const segs = posix.split('/');
+      if (path.isAbsolute(rel) || segs.includes('..') || segs[0] === '.git') {
+        warnings.push(`${rel}: must be a path inside the repo, not .git; skipped`);
+        continue;
+      }
+      if (git(repo, ['ls-files', '--', posix])) {
+        warnings.push(`${rel}: tracked in git, not copied (commit it on the base branch instead)`);
+        continue;
+      }
+      const src = path.join(repo, rel);
+      if (!fs.existsSync(src)) { warnings.push(`${rel}: not found in ${repo}`); continue; }
+      const dest = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.cpSync(src, dest, { recursive: true, force: true, dereference: true });
+      if (!isIgnored(dir, posix)) addExclude(dir, `/${posix}`);
+    } catch (e) {
+      warnings.push(`${rel}: ${e.message}`);
+    }
+  }
+  return warnings;
+}
+
+// check-ignore exits 0 when ignored, 1 when not (and on error: treated as not ignored).
+function isIgnored(dir, posix) {
+  try {
+    execFileSync('git', ['check-ignore', '-q', '--', posix], { cwd: dir, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// info/exclude is shared by all worktrees of the repo, so it lives in the common git dir.
+function addExclude(dir, line) {
+  const file = path.resolve(dir, git(dir, ['rev-parse', '--git-path', 'info/exclude']));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const cur = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  if (cur.split(/\r?\n/).includes(line)) return;
+  fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + line + '\n');
+}
+
 function readStatus(dir, key, sinceMs) {
   const file = path.join(dir, '.agent-work', key, 'status.jsonl');
   try {
@@ -211,6 +261,8 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
 
     const { dir } = ensureWorktree({ repo: config.repo, base: config.base, root: config.worktreeRoot, key, title });
+    // Before diff.patch, so the copied files never show up as untracked changes.
+    const localWarn = copyLocalFiles(config.repo, dir, config.localFiles || []);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     if (action.diff) {
@@ -234,6 +286,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const startedAt = Date.now();
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
     const out = fs.createWriteStream(log);
+    for (const w of localWarn) out.write(`# local files: ${w}\n`);
     const sessLine = (s) => (s ? `# session: ${s.id} (${s.resume ? 'resumed' : 'new'})\n` : '');
     lastLog.set(key, log);
 
@@ -372,6 +425,8 @@ function runnerConfigFromEnv(env = process.env) {
     // Same harness, fresh headless session, unless a second harness is configured for cross-review.
     reviewHarness: env.RUNNER_REVIEW_HARNESS || env.RUNNER_HARNESS || 'claude',
     skillsDir: path.resolve(env.RUNNER_SKILLS_DIR || path.join(__dirname, '..', '..', '.agents', 'skills')),
+    // Untracked / gitignored rule and skill files of RUNNER_REPO, copied into each task worktree before every run.
+    localFiles: (env.RUNNER_LOCAL_FILES || '').split(/\s+/).filter(Boolean),
     // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
     jiraBase: env.JIRA_BASE_URL || null,
     editor: env.RUNNER_EDITOR || 'code',
@@ -380,4 +435,4 @@ function runnerConfigFromEnv(env = process.env) {
   };
 }
 
-module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };
+module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, copyLocalFiles, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };

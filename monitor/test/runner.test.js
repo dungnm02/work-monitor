@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, editorCommand, ensureWorktree } = require('../lib/runner');
+const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -544,4 +544,65 @@ test('ensureWorktree: a sibling task branch (feature/ABC-12-other) is not reused
   assert.match(r.branch, /^feature\/ABC-1(-|$)/);
   assert.equal(git(r.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), r.branch);
   assert.equal(git(repo, 'branch', '--list', 'feature/ABC-12-other', '--format=%(refname:short)'), 'feature/ABC-12-other');
+});
+
+test('copyLocalFiles: untracked rules and skills are copied, stay out of git status, refresh on every copy', () => {
+  const { root, repo } = tempRepo();
+  fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'rules v1\n');
+  fs.mkdirSync(path.join(repo, '.agents', 'skills', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.agents', 'skills', 'x', 'SKILL.md'), 'skill v1\n');
+  const dir = path.join(root, 'wt', 'ABC-1');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
+  const list = ['AGENTS.md', '.agents/skills'];
+  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), 'rules v1\n');
+  assert.equal(fs.readFileSync(path.join(dir, '.agents', 'skills', 'x', 'SKILL.md'), 'utf8'), 'skill v1\n');
+  assert.equal(git(dir, 'status', '--porcelain'), '', 'copies are excluded from git');
+  // Second copy: no duplicate exclude line.
+  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  const exclude = path.resolve(dir, git(dir, 'rev-parse', '--git-path', 'info/exclude'));
+  const lines = fs.readFileSync(exclude, 'utf8').split('\n');
+  assert.equal(lines.filter((l) => l === '/AGENTS.md').length, 1);
+  assert.equal(lines.filter((l) => l === '/.agents/skills').length, 1);
+  // Edit the source, copy again: the worktree copy is refreshed.
+  fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'rules v2\n');
+  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), 'rules v2\n');
+});
+
+test('copyLocalFiles: a tracked file is never overwritten', () => {
+  const { root, repo } = tempRepo();
+  const dir = path.join(root, 'wt', 'ABC-1');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
+  fs.writeFileSync(path.join(repo, 'app.js'), 'changed in main\n');
+  const warn = copyLocalFiles(repo, dir, ['app.js']);
+  assert.equal(warn.length, 1);
+  assert.match(warn[0], /tracked/);
+  assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), 'console.log(1)\n');
+});
+
+test('copyLocalFiles: unsafe paths are refused, missing files reported, nothing copied', () => {
+  const { root, repo } = tempRepo();
+  const dir = path.join(root, 'wt', 'ABC-1');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
+  fs.writeFileSync(path.join(root, 'x'), 'outside\n');
+  const warn = copyLocalFiles(repo, dir, ['../x', '/abs', '.git/config']);
+  assert.equal(warn.length, 3);
+  assert.ok(warn.every((w) => /must be a path inside the repo/.test(w)), warn.join('\n'));
+  assert.equal(fs.existsSync(path.join(root, 'wt', 'x')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'config')), false);
+  const missing = copyLocalFiles(repo, dir, ['nope.md']);
+  assert.match(missing[0], /not found/);
+  assert.equal(fs.existsSync(path.join(dir, 'nope.md')), false);
+});
+
+test('copyLocalFiles: no-op when the task runs in the main repo', () => {
+  const { repo } = tempRepo();
+  fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'rules\n');
+  assert.deepEqual(copyLocalFiles(repo, repo, ['AGENTS.md']), []);
+});
+
+test('config: RUNNER_LOCAL_FILES is split on any whitespace', () => {
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' }).localFiles, []);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_LOCAL_FILES: ' AGENTS.md  .gemini\t.agents/skills ' }).localFiles, ['AGENTS.md', '.gemini', '.agents/skills']);
 });
