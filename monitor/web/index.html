@@ -107,6 +107,27 @@
   .prompt[hidden] { display: none; }
   .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 10px; max-width: min(90vw, 520px); }
   .toast.ok { background: var(--ok); }
+  .toast.busy { background: var(--chip); color: var(--text); }
+  /* ⏳ Tiến trình: side panel with running / finished actions */
+  .activity { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 100vw); z-index: 4; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); box-shadow: -4px 0 16px rgba(24,24,27,.08); }
+  .activity[hidden] { display: none; }
+  .activity-head { display: flex; gap: 6px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .activity-head b { font-size: 14px; }
+  .activity-head button { font-size: 12px; }
+  .activity-list { flex: 1; overflow: auto; padding: 8px 12px 16px; display: flex; flex-direction: column; gap: 6px; align-content: flex-start; }
+  .act-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+  .act-row.error { border-color: var(--danger); }
+  .act-ic { flex: none; width: 14px; text-align: center; }
+  .act-row.running .act-ic { color: var(--accent); }
+  .act-row.ok .act-ic { color: var(--ok); }
+  .act-row.error .act-ic { color: var(--danger); }
+  .act-main { flex: 1; min-width: 0; }
+  .act-label { overflow-wrap: anywhere; }
+  .act-detail { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .act-row.error .act-detail { color: var(--danger); }
+  .act-time { flex: none; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .act-row button { flex: none; font-size: 12px; min-height: 28px; padding: 0 8px; }
+  .act-row button:not(.primary) { background: var(--chip); }
   #skillDlg { width: min(900px, 96vw); }
   .skill-err { margin: 8px 16px 0; padding: 8px 12px; border-radius: 8px; background: var(--danger); color: #fff; font-size: 13px; }
   .skill-body { display: grid; gap: 10px; padding: 12px 16px 16px; max-height: 75vh; overflow: auto; }
@@ -137,11 +158,16 @@
   <button id="notifyBtn" type="button">🔔 Bật thông báo</button>
   <button id="agentsBtn" type="button" hidden title="Agent: harness, model, bật/tắt">⚙ Agents</button>
   <button id="reportBtn" type="button" title="Copy báo cáo OE / giờ đã log / % vượt của sprint">📋 Báo cáo</button>
+  <button id="activityBtn" type="button" title="Lệnh đang chạy và kết quả gần đây">✓ Tiến trình</button>
   <button id="refreshBtn" type="button">↻ Tải lại sprint</button>
 </header>
 <div class="banner" id="banner" hidden></div>
 <main id="board"></main>
 <div class="toast" id="toast" hidden></div>
+<aside class="activity" id="activityPanel" aria-label="Tiến trình" hidden>
+  <div class="activity-head"><b>⏳ Tiến trình</b><span class="spacer"></span><button type="button" id="activityClear">Xoá mục đã xong</button><button type="button" id="activityClose" aria-label="Đóng">✕</button></div>
+  <div class="activity-list" id="activityList"></div>
+</aside>
 <dialog id="logDlg">
   <header><b id="logTitle">Log</b><span class="spacer"></span><button type="button" id="logClose">Đóng</button></header>
   <pre id="logPre"></pre>
@@ -190,7 +216,19 @@ const COLS = {
   done:   { name: '✅ Xong', hint: 'Jira: Done' },
 };
 const TOKEN = '__WM_TOKEN__';
-const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WM-Token': TOKEN }, body: JSON.stringify(body || {}) });
+const REQ_TIMEOUT_MS = 30000;
+const TIMEOUT_MSG = 'Server không phản hồi (30s)';
+// Every request gets a 30 s cap; a timeout or a dropped connection becomes a plain Error with a Vietnamese message.
+async function request(url, init) {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(REQ_TIMEOUT_MS) });
+  } catch (err) {
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw new Error(TIMEOUT_MSG);
+    throw new Error('Mất kết nối tới board');
+  }
+}
+const post = (url, body) => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WM-Token': TOKEN }, body: JSON.stringify(body || {}) });
+const get = (url) => request(url);
 let current = null;
 let prevColumn = null; // key -> column from the previous update (null = first load, no notifications)
 let refreshing = false; // a /api/refresh request is in flight
@@ -212,6 +250,105 @@ function sprintText(s) {
   if (!s.end) return s.name;
   const days = Math.ceil((Date.parse(s.end) - Date.now()) / 86400000);
   return `${s.name} · ${days >= 0 ? `còn ${days} ngày` : 'đã hết hạn'}`;
+}
+
+// Client-side activity: every action the board sends is one item (running -> ok / error).
+const ACT_KEEP = 30; // finished items kept; the oldest finished go first
+const activity = []; // { id, label, status, detail, startedAt, endedAt, retry } oldest first
+let actSeq = 0;
+let activityOpen = false;
+let activitySeen = true; // the newest finished error was seen (panel open) — drives the ⚠ on the button
+let actTimer = null; // elapsed-time ticker, runs only while the panel is open
+
+function trimActivity() {
+  const done = activity.filter((a) => a.status !== 'running');
+  for (const a of done.slice(0, Math.max(0, done.length - ACT_KEEP))) activity.splice(activity.indexOf(a), 1);
+}
+// promiseFn resolves { ok, detail } or throws (a thrown error becomes an error item). Returns the outcome.
+// retry (optional) is shown as a 'Thử lại' button on the item when it fails.
+async function track(label, promiseFn, retry) {
+  const item = { id: ++actSeq, label, status: 'running', detail: '', startedAt: Date.now(), endedAt: 0, retry: retry || null };
+  activity.push(item);
+  renderActivity();
+  let out;
+  try { out = await promiseFn(); } catch (err) { out = { ok: false, detail: (err && err.message) || 'Lỗi không xác định' }; }
+  item.status = out.ok ? 'ok' : 'error';
+  item.detail = out.detail || '';
+  if (out.noRetry) item.retry = null;
+  item.endedAt = Date.now();
+  if (!out.ok) activitySeen = false;
+  trimActivity();
+  renderActivity();
+  return out;
+}
+const mmss = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+const clock = (ts) => new Date(ts).toTimeString().slice(0, 5);
+
+function renderActivity() {
+  const r = current && current.runner;
+  const serverRuns = (r && r.running) || []; // processes the runner started (from the server state)
+  const syncing = !!(current && current.jira && current.jira.syncing);
+  const running = activity.filter((a) => a.status === 'running').length + serverRuns.length + (syncing ? 1 : 0);
+  if (activityOpen) activitySeen = true;
+  const lastDone = [...activity].reverse().find((a) => a.status !== 'running');
+  const unseen = !activitySeen && !!lastDone && lastDone.status === 'error';
+  $('activityBtn').textContent = (running ? `⏳ Tiến trình (${running})` : '✓ Tiến trình') + (unseen ? ' ⚠' : '');
+  if (!activityOpen) return;
+  const rows = [];
+  const actLabel = (id) => ((r && r.actions) || []).find((a) => a.id === id)?.label || id;
+  for (const s of serverRuns) {
+    const start = Date.parse(s.startedAt);
+    rows.push(`<div class="act-row running"><span class="act-ic">⏳</span><div class="act-main"><div class="act-label">▶ ${esc(actLabel(s.action))} · ${esc(s.key)} (${esc(s.harness)})</div></div><span class="act-time" data-start="${start}">${mmss(Date.now() - start)}</span></div>`);
+  }
+  if (syncing) rows.push('<div class="act-row running"><span class="act-ic">⏳</span><div class="act-main"><div class="act-label">↻ Đồng bộ Jira</div></div></div>');
+  for (const a of [...activity].reverse()) {
+    const icon = { running: '⏳', ok: '✓', error: '✕' }[a.status];
+    const time = a.status === 'running'
+      ? `<span class="act-time" data-start="${a.startedAt}">${mmss(Date.now() - a.startedAt)}</span>`
+      : `<span class="act-time">${clock(a.endedAt)}</span>`;
+    const retry = a.status === 'error' && a.retry ? `<button type="button" data-retry="${a.id}">Thử lại</button>` : '';
+    rows.push(`<div class="act-row ${a.status}"><span class="act-ic">${icon}</span><div class="act-main"><div class="act-label">${esc(a.label)}</div>${a.detail ? `<div class="act-detail">${esc(a.detail)}</div>` : ''}</div>${time}${retry}</div>`);
+  }
+  $('activityList').innerHTML = rows.join('') || '<div class="agent-desc">Chưa có tiến trình nào.</div>';
+}
+function tickActivity() {
+  document.querySelectorAll('#activityList [data-start]').forEach((el) => { el.textContent = mmss(Date.now() - Number(el.dataset.start)); });
+}
+function openActivity(open) {
+  activityOpen = open;
+  $('activityPanel').hidden = !open;
+  clearInterval(actTimer);
+  actTimer = open ? setInterval(tickActivity, 1000) : null;
+  renderActivity();
+}
+$('activityBtn').addEventListener('click', () => openActivity(!activityOpen));
+$('activityClose').addEventListener('click', () => openActivity(false));
+$('activityClear').addEventListener('click', () => {
+  for (let i = activity.length - 1; i >= 0; i--) if (activity[i].status !== 'running') activity.splice(i, 1);
+  renderActivity();
+});
+$('activityList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-retry]');
+  if (!b) return;
+  const i = activity.findIndex((a) => a.id === Number(b.dataset.retry));
+  if (i < 0) return;
+  const [item] = activity.splice(i, 1); // the retry adds a fresh item; the failed one is dropped
+  renderActivity();
+  item.retry();
+});
+
+// One POST as an activity item. A failure is toasted, then onFail runs (e.g. to put the page back to the server state).
+async function postAction(label, url, body, failMsg, onFail) {
+  const out = await track(label, async () => {
+    const res = await post(url, body);
+    if (res.ok) return { ok: true, detail: '' };
+    return { ok: false, detail: (await res.json().catch(() => ({}))).reason || failMsg };
+  }, () => postAction(label, url, body, failMsg, onFail));
+  if (!out.ok) { toast(out.detail); if (onFail) onFail(); }
+  return out;
 }
 
 function render(state) {
@@ -260,6 +397,7 @@ function render(state) {
       <div class="cards">${cards.map(cardHtml).join('')}</div>
     </section>`;
   }).join('');
+  renderActivity(); // server processes (runner / Jira sync) change with every SSE update
 }
 
 let daysOffKey = null; // re-render the checkboxes only when they change, so an SSE update between two clicks keeps the tick
@@ -364,12 +502,18 @@ function openAgents() {
 }
 async function saveAgentRow(row) {
   const body = { name: row.dataset.agent, harness: row.querySelector('select').value, model: row.querySelector('input[type="text"]').value.trim(), enabled: row.querySelector('input[type="checkbox"]').checked };
-  let res = null;
-  try { res = await post('/api/agents', body); } catch { /* toast below */ }
-  if (!res?.ok) {
-    toast((res && (await res.json().catch(() => ({}))).reason) || 'Không lưu được agent');
-    renderAgents(); // put the controls back to what the server has
-  }
+  const send = async () => {
+    const out = await track(`Lưu agent ${body.name}`, async () => {
+      const res = await post('/api/agents', body);
+      if (res.ok) return { ok: true, detail: '' };
+      return { ok: false, detail: (await res.json().catch(() => ({}))).reason || 'Không lưu được agent' };
+    }, send);
+    if (!out.ok) {
+      toast(out.detail);
+      renderAgents(); // put the controls back to what the server has
+    }
+  };
+  return send();
 }
 $('agentsBtn').addEventListener('click', openAgents);
 $('agentsClose').addEventListener('click', () => $('agentsDlg').close());
@@ -399,12 +543,16 @@ async function openSkill(name) {
 async function saveSkill() {
   const sections = skill.sections.map((sec, i) => ({ heading: sec.heading, body: sec.locked ? sec.body : $('skillBody').querySelector(`[data-sec="${i}"]`).value }));
   const body = { name: skill.name, version: skill.version, description: $('skillDesc').value, preamble: $('skillPre').value, sections };
-  let res = null;
-  try { res = await post('/api/skill', body); } catch { /* toast below */ }
-  if (res?.ok) { toast(`Đã lưu ${skill.name}`, true); $('skillDlg').close(); return; }
+  const name = skill.name;
+  const out = await track(`Lưu skill ${name}`, async () => {
+    const res = await post('/api/skill', body);
+    if (res.ok) return { ok: true, detail: '' };
+    return { ok: false, detail: (await res.json().catch(() => ({}))).reason || 'Không lưu được skill' };
+  });
+  if (out.ok) { toast(`Đã lưu ${name}`, true); $('skillDlg').close(); return; }
   // 409 (file changed) or a validation error: keep the dialog and its text so nothing typed is lost.
   // Shown inside the dialog: the modal sits above the page toast.
-  $('skillErr').textContent = (res && (await res.json().catch(() => ({}))).reason) || 'Không lưu được skill';
+  $('skillErr').textContent = out.detail;
   $('skillErr').hidden = false;
 }
 $('agentsList').addEventListener('click', (e) => { const b = e.target.closest('button[data-edit]'); if (b) openSkill(b.dataset.edit); });
@@ -415,8 +563,8 @@ async function runAction(key, action, session) {
   const note = prompt(`${key} · ${action}${session === 'new' ? ' · phiên mới' : ''}
 Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể bỏ trống:`, '');
   if (note === null) return;
-  const res = await post('/api/run', { key, action, note, session });
-  if (!res.ok) toast((await res.json()).reason || 'Không chạy được agent');
+  // Success is silent: the started process shows in the activity panel from the server state.
+  postAction(`Chạy ${action} · ${key}`, '/api/run', { key, action, note, session }, 'Không chạy được agent');
 }
 
 let logTimer = null;
@@ -512,25 +660,17 @@ document.addEventListener('click', async (e) => {
   if (b.dataset.act === 'doc') showDoc(b.dataset.key, b.dataset.file);
   if (b.dataset.act === 'worklog') openWorklog(b.dataset.key);
   if (b.dataset.act === 'diff') showDiff(b.dataset.key);
-  if (b.dataset.act === 'editor') {
-    const res = await post('/api/open-editor', { key: b.dataset.key });
-    if (!res.ok) toast((await res.json()).reason || 'Không mở được editor');
-  }
-  if (b.dataset.act === 'cancel') {
-    const res = await post('/api/cancel', { key: b.dataset.key });
-    if (!res.ok) toast((await res.json()).reason || 'Không huỷ được');
-  }
+  if (b.dataset.act === 'editor') postAction(`Mở editor · ${b.dataset.key}`, '/api/open-editor', { key: b.dataset.key }, 'Không mở được editor');
+  if (b.dataset.act === 'cancel') postAction(`Huỷ agent · ${b.dataset.key}`, '/api/cancel', { key: b.dataset.key }, 'Không huỷ được');
 });
 document.addEventListener('change', async (e) => {
   if (e.target.matches('input[data-act="day-off"]')) {
     const days = [...document.querySelectorAll('input[data-act="day-off"]:checked')].map((i) => i.value);
-    let res = null;
-    try { res = await post('/api/days-off', { days }); } catch { /* network error: toast below */ }
-    if (!res?.ok) {
-      toast((res && (await res.json().catch(() => ({}))).reason) || 'Không lưu được ngày nghỉ');
-      daysOffKey = null; // put the boxes back to what the server has
+    // The boxes already show the new choice; on failure they go back to what the server has.
+    postAction('Lưu ngày nghỉ', '/api/days-off', { days }, 'Không lưu được ngày nghỉ', () => {
+      daysOffKey = null;
       renderCapacity(current?.capacity);
-    }
+    });
     return;
   }
   const s = e.target.closest('select[data-act="run-menu"]');
@@ -540,20 +680,38 @@ document.addEventListener('change', async (e) => {
 // Log work (WM-20)
 let work = null; // the draft the form shows
 let workReq = 0; // a late draft for an older open is dropped
-let workBusy = false; // one POST at a time: a double submit would make two Jira worklogs
 const fmtH = (h) => (h == null ? '—' : `${+(+h).toFixed(2)}h`);
 function updateOver() {
   const h = Number($('wHours').value) || 0;
   $('wOver').hidden = !(work && work.oe && (work.loggedTotal ?? work.logged ?? 0) + h > 1.5 * work.oe);
 }
+function setWorkFormDisabled(off) {
+  for (const id of ['wDate', 'wHours', 'wRemaining', 'wComment', 'wSubmit']) $(id).disabled = off;
+}
 // date given = the date select changed: keep what the user typed in remaining / comment.
+// No date = a fresh open: the dialog shows at once with the form disabled until the draft arrives.
 async function openWorklog(key, date) {
   const req = ++workReq;
-  let d = null;
-  try { d = await (await fetch(`/api/worklog-draft?key=${encodeURIComponent(key)}${date ? `&date=${encodeURIComponent(date)}` : ''}`)).json(); } catch { /* toast below */ }
+  if (!date) {
+    work = null;
+    $('workTitle').textContent = `⏱ Log giờ · ${key}`;
+    $('wDate').innerHTML = '';
+    $('wHours').value = ''; $('wRemaining').value = ''; $('wComment').value = '';
+    $('wInfo').textContent = 'Đang tải nháp…';
+    $('wOver').hidden = true;
+    setWorkFormDisabled(true);
+    if (!$('workDlg').open) $('workDlg').showModal();
+  }
+  let d = null, failed = '';
+  try { d = await (await get(`/api/worklog-draft?key=${encodeURIComponent(key)}${date ? `&date=${encodeURIComponent(date)}` : ''}`)).json(); } catch (err) { failed = err.message; }
   if (req !== workReq) return;
-  if (!d || !d.ok) return toast((d && d.reason) || 'Không tải được nháp giờ');
+  if (!date && !$('workDlg').open) return; // the user closed the dialog while the draft loaded
+  if (!d || !d.ok) {
+    if (!date) $('workDlg').close(); // nothing to log: the empty dialog goes
+    return toast((d && d.reason) || failed || 'Không tải được nháp giờ');
+  }
   work = d;
+  setWorkFormDisabled(false);
   $('workTitle').textContent = `⏱ Log giờ · ${key}`;
   $('wDate').innerHTML = d.dates.map((x) => `<option value="${esc(x)}"${x === d.date ? ' selected' : ''}>${esc(x)}</option>`).join('');
   $('wHours').value = d.hours || '';
@@ -566,34 +724,39 @@ $('wDate').addEventListener('change', () => work && openWorklog(work.key, $('wDa
 $('wHours').addEventListener('input', updateOver);
 $('wCancel').addEventListener('click', () => $('workDlg').close());
 // On the form's submit (Enter or the Log button), not a click: method="dialog" would otherwise close without logging.
-$('workForm').addEventListener('submit', async (e) => {
+// The dialog closes at once (so a second submit cannot happen); the POST runs in the background as an activity item.
+$('workForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (workBusy || !work) return;
-  workBusy = true;
-  $('wSubmit').disabled = true;
-  const key = work.key;
-  const date = $('wDate').value;
-  const hours = Number($('wHours').value);
+  if (!work) return;
   const r = $('wRemaining').value;
-  try {
-    const res = await post('/api/worklog', { key, date, hours, remaining: r === '' ? null : Number(r), comment: $('wComment').value });
-    const out = await res.json().catch(() => ({}));
-    if (res.ok && out.ok) {
-      dismissed.delete(`${key}|${date}`);
-      toast(out.queued ? ['Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới', out.warning].filter(Boolean).join(' · ') : (out.warning || `Đã log ${hours}h cho ${key}`));
-      $('workDlg').close();
-    } else toast(out.reason || 'Không log được giờ');
-  } catch { toast('Không log được giờ'); }
-  workBusy = false;
-  $('wSubmit').disabled = false;
+  const body = { key: work.key, date: $('wDate').value, hours: Number($('wHours').value), remaining: r === '' ? null : Number(r), comment: $('wComment').value };
+  $('workDlg').close();
+  sendWorklog(body);
 });
+async function sendWorklog(body) {
+  toast(`Đang log ${body.hours}h cho ${body.key}…`, false, true);
+  const out = await track(`Log ${body.hours}h · ${body.key} · ${body.date}`, async () => {
+    let res;
+    // No answer (timeout / dropped) = the server may still have logged it: no retry button, or Jira could get it twice.
+    try { res = await post('/api/worklog', body); } catch (err) { return { ok: false, noRetry: true, detail: `${err.message} — có thể đã log, kiểm tra Jira trước khi log lại` }; }
+    const data = await res.json().catch(() => ({}));
+    if (!(res.ok && data.ok)) return { ok: false, detail: data.reason || 'Không log được giờ' };
+    const msg = data.queued
+      ? ['Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới', data.warning].filter(Boolean).join(' · ')
+      : (data.warning || `Đã log ${body.hours}h cho ${body.key}`);
+    return { ok: true, detail: msg };
+  }, () => sendWorklog(body));
+  if (!out.ok) { toast(out.detail); return; }
+  dismissed.delete(`${body.key}|${body.date}`);
+  toast(out.detail, true);
+}
 
 // Step-end prompt: in page memory only, a reload clears it (the first update after a load never prompts).
 const prompted = new Set(); // key|since already handled
 const dismissed = new Map(); // key|date -> draft hours shown at the dismiss
 async function maybePrompt(key) {
   let d;
-  try { d = await (await fetch(`/api/worklog-draft?key=${encodeURIComponent(key)}`)).json(); } catch { return; }
+  try { d = await (await get(`/api/worklog-draft?key=${encodeURIComponent(key)}`)).json(); } catch { return; }
   if (!d.ok || !shouldPrompt(d.hours, dismissed.get(`${key}|${d.date}`))) return;
   const p = $('promptToast');
   Object.assign(p.dataset, { key, date: d.date, hours: d.hours });
@@ -621,10 +784,11 @@ function notifyChanges(state) {
   prevColumn = now;
 }
 
-function toast(msg, ok = false) {
+function toast(msg, ok = false, busy = false) {
   const t = $('toast');
   t.textContent = msg;
   t.classList.toggle('ok', ok);
+  t.classList.toggle('busy', busy);
   t.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { t.hidden = true; }, 5000);
@@ -635,17 +799,28 @@ let dragKey = null;
 document.addEventListener('dragstart', (e) => { const card = e.target.closest('.card'); if (card) dragKey = card.dataset.key; });
 document.addEventListener('dragover', (e) => { const col = e.target.closest('.col'); if (col && dragKey) { e.preventDefault(); col.classList.add('drop'); } });
 document.addEventListener('dragleave', (e) => { const col = e.target.closest('.col'); if (col) col.classList.remove('drop'); });
-document.addEventListener('drop', async (e) => {
+// Optimistic: the card and the column counts move now; on refusal postAction's onFail re-renders the server state.
+function bumpCount(col, d) {
+  const s = col && col.querySelector('h2 > span:last-child');
+  if (s) s.textContent = Number(s.textContent) + d;
+}
+document.addEventListener('drop', (e) => {
   const col = e.target.closest('.col');
   if (!col || !dragKey) return;
   e.preventDefault();
   col.classList.remove('drop');
   const key = dragKey;
   dragKey = null;
+  const target = col.dataset.col;
   const card = current.cards.find((c) => c.key === key);
-  if (!card || card.column === col.dataset.col) return;
-  const res = await post('/api/move', { key, column: col.dataset.col });
-  if (!res.ok) toast((await res.json()).reason || 'Không chuyển được thẻ');
+  if (!card || card.column === target) return;
+  const el = [...document.querySelectorAll('.card')].find((c) => c.dataset.key === key);
+  if (el) {
+    bumpCount(el.closest('.col'), -1);
+    bumpCount(col, 1);
+    col.querySelector('.cards').appendChild(el);
+  }
+  postAction(`Chuyển ${key} → ${COLS[target].name}`, '/api/move', { key, column: target }, 'Không chuyển được thẻ', () => { if (current) render(current); });
 });
 
 $('notifyBtn').addEventListener('click', async () => {
@@ -660,13 +835,16 @@ $('refreshBtn').addEventListener('click', async () => {
   if (current) render(current);
   else { $('refreshBtn').disabled = true; $('refreshBtn').textContent = '⏳ Đang tải…'; }
   try {
-    const res = await post('/api/refresh');
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok || !out.ok) toast(out.reason || 'Không tải lại được sprint');
-    else if (out.syncing) { if (out.started === false) toast('Đang đồng bộ rồi, chờ xong nhé'); }
-    else toast('Đã tải lại sprint', true);
-  } catch {
-    toast('Mất kết nối tới board');
+    const out = await track('Tải lại sprint', async () => {
+      const res = await post('/api/refresh');
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.ok) return { ok: false, detail: body.reason || 'Không tải lại được sprint' };
+      if (body.syncing) return { ok: true, detail: '', warn: body.started === false ? 'Đang đồng bộ rồi, chờ xong nhé' : '' };
+      return { ok: true, detail: 'Đã tải lại sprint' };
+    });
+    if (!out.ok) toast(out.detail);
+    else if (out.warn) toast(out.warn);
+    else if (out.detail) toast(out.detail, true);
   } finally {
     refreshing = false;
     if (current) render(current);
