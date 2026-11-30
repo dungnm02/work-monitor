@@ -13,7 +13,7 @@ You are setting up the Work Monitor (this `monitor/` folder) on the human's mach
    - kill processes, free ports, or delete files you did not create in this session;
    - search the web for fixes.
    You may suggest a likely cause in the report, labelled **"guess, not tried"**. Do not act on it.
-3. **Only these actions are allowed:** read files; run the commands listed in the steps; copy `monitor/.env.example` to `monitor/.env` when `monitor/.env` does not exist; write into `monitor/.env` the values the human gave you in this conversation; run `install-hooks.js` for the harnesses the human named; run the read-only inspect commands of step 5b and write the permission declaration file `~/.work-monitor/harnesses.json` (step 5b); start the board.
+3. **Only these actions are allowed:** read files; run the commands listed in the steps; copy `monitor/.env.example` to `monitor/.env` when `monitor/.env` does not exist; write into `monitor/.env` the values the human gave you in this conversation; edit the one `JIRA_ADAPTER` or `RUNNER_HARNESS` line of `monitor/profiles/<profile>.env` that step 2 allows, after the human approves it; run `install-hooks.js` for the harnesses the human named; run the read-only inspect commands of step 5b and write the permission declaration file `~/.work-monitor/harnesses.json` (step 5b); start the board.
 4. **Secrets.** Never ask the human to paste a token into the chat. The human writes `JIRA_TOKEN` (and any other secret) into `monitor/.env` themselves. You only check that the line is non-empty; never print, log or quote its value. Never put secrets or machine paths in `monitor/profiles/*.env`. Never commit `monitor/.env`.
 5. **Report facts, not conclusions.** "Done" means you ran the command and saw the expected result. If you did not run it, say "not run". Some features have never run on a real machine (list below): for those, report what you observed, never "it works".
 
@@ -51,8 +51,11 @@ git --version
 - If `monitor/.env` is missing, copy `monitor/.env.example` to `monitor/.env`.
 - Set only the values the human gave you. Leave every other line as it is.
 - Ask the human to add `JIRA_TOKEN` themselves when Jira mode is `rest`, then check that the line is non-empty, without printing it.
+- **`JIRA_ADAPTER` and `RUNNER_HARNESS` live in `monitor/profiles/<profile>.env`, and that file wins over `monitor/.env`** (`npm run start:<profile>` loads `.env` first, then the profile). Writing these two values into `.env` alone has no effect. So for each of them:
+  - if the human's answer equals the value in the profile file, change nothing;
+  - if it differs, show the human the one-line change (`KEY=value` in `monitor/profiles/<profile>.env`) and edit that profile line only after the human approves it. Change no other line in the profile file, and put no secret or machine path there.
 
-**Expected:** `monitor/.env` holds the human's values; nothing in `monitor/profiles/` changed.
+**Expected:** `monitor/.env` holds the human's values; `JIRA_ADAPTER` and `RUNNER_HARNESS` match the profile file, or the human approved the profile line you changed.
 **On failure** (file not writable, the human is unsure about a value): report and wait.
 
 ### 3. Tests (no network, no dependencies)
