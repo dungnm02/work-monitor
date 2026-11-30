@@ -10,3 +10,6 @@ monitor/.env
 
 # Playwright MCP logs / snapshots
 .playwright-mcp/
+
+# Local review exports
+reports/
