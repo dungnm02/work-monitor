@@ -193,6 +193,8 @@ const TOKEN = '__WM_TOKEN__';
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WM-Token': TOKEN }, body: JSON.stringify(body || {}) });
 let current = null;
 let prevColumn = null; // key -> column from the previous update (null = first load, no notifications)
+let refreshing = false; // a /api/refresh request is in flight
+let prevSyncing = false; // agent sync was running at the previous update (to toast when it finishes)
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -227,8 +229,14 @@ function render(state) {
   // Agent adapter: the button runs a headless sync; pending = worklogs waiting in the outbox.
   const refreshBtn = $('refreshBtn');
   const pendingN = state.jira.pending || 0;
-  refreshBtn.disabled = !!state.jira.syncing;
-  refreshBtn.textContent = (state.jira.syncing ? '⏳ Đang đồng bộ…' : '↻ Tải lại sprint') + (pendingN ? ` (${pendingN})` : '');
+  const busy = !!state.jira.syncing || refreshing;
+  refreshBtn.disabled = busy;
+  const label = state.jira.syncing ? '⏳ Đang đồng bộ…' : refreshing ? '⏳ Đang tải…' : '↻ Tải lại sprint';
+  refreshBtn.textContent = label + (pendingN ? ` (${pendingN})` : '');
+  if (prevSyncing && !state.jira.syncing) {
+    toast(state.jira.syncError ? 'Đồng bộ lỗi: ' + state.jira.syncError : 'Đã đồng bộ sprint', !state.jira.syncError);
+  }
+  prevSyncing = !!state.jira.syncing;
   refreshBtn.title = pendingN ? `${pendingN} log giờ chờ gửi` : '';
   const ri = $('runnerInfo');
   ri.hidden = !state.runner.enabled;
@@ -646,7 +654,24 @@ $('notifyBtn').addEventListener('click', async () => {
   $('notifyBtn').textContent = p === 'granted' ? '🔔 Đã bật' : '🔕 Bị chặn';
 });
 if ('Notification' in window && Notification.permission === 'granted') $('notifyBtn').textContent = '🔔 Đã bật';
-$('refreshBtn').addEventListener('click', () => post('/api/refresh'));
+$('refreshBtn').addEventListener('click', async () => {
+  if (refreshing || $('refreshBtn').disabled) return;
+  refreshing = true;
+  if (current) render(current);
+  else { $('refreshBtn').disabled = true; $('refreshBtn').textContent = '⏳ Đang tải…'; }
+  try {
+    const res = await post('/api/refresh');
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) toast(out.reason || 'Không tải lại được sprint');
+    else if (out.syncing) { if (out.started === false) toast('Đang đồng bộ rồi, chờ xong nhé'); }
+    else toast('Đã tải lại sprint', true);
+  } catch {
+    toast('Mất kết nối tới board');
+  } finally {
+    refreshing = false;
+    if (current) render(current);
+  }
+});
 // Shown in the dialog too, so the text can still be selected by hand when the clipboard is blocked.
 $('reportBtn').addEventListener('click', async () => {
   const req = ++dlgReq;
