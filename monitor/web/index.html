@@ -66,6 +66,14 @@
   .cap-warn { color: var(--danger); font-weight: 600; }
   #daysOff { display: inline-flex; gap: 6px; font-size: 12px; }
   .title { margin: 4px 0; font-weight: 500; line-height: 1.4; }
+  .phases { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+  .card .phases .phase-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); }
+  .card .phases .phase-chip:hover { text-decoration: none; background: var(--chip); }
+  .card .phases .ph-done { color: var(--ok); }
+  .card .phases .ph-doing { color: var(--text); }
+  .card .phases .phase-chip.current { border-color: var(--accent); color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px var(--accent); }
+  .step-line { font-size: 12px; font-weight: 500; margin-bottom: 2px; }
+  .phase-hint { font-size: 12px; color: var(--warn); font-weight: 600; margin-bottom: 4px; }
   .docs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
   .card .docs .doc { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 6px; background: transparent; border: 0; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-decoration: none; }
   .card .docs .doc:hover { background: var(--chip); text-decoration: underline; }
@@ -450,17 +458,37 @@ function cardHtml(c) {
   return `<article class="card${c.blocked ? ' blocked' : ''}" draggable="true" data-key="${esc(c.key)}">
     <div class="top">${key}
       ${c.type === 'review' ? '<span class="chip review">Review</span>' : ''}
-      ${c.step ? `<span class="chip step">${esc(c.step)}</span>` : ''}
+      ${c.step && !c.stepLabel ? `<span class="chip step">${esc(c.step)}</span>` : ''}
       ${c.blocked ? '<span class="chip">⛔ Kẹt</span>' : ''}
       ${c.urgent ? '<span class="chip">🔥 Xin quyền</span>' : ''}
       ${c.time ? `<span class="chip time-${esc(c.time.level)}" title="${esc(c.time.flags.map((f) => f.text).join('\n'))}">${esc(c.time.label)}</span>` : ''}
     </div>
     <div class="title">${esc(c.title)}</div>
+    ${phasesHtml(c)}
+    ${c.stepLabel ? `<div class="step-line">Bước: ${esc(c.stepLabel)} (${esc(c.step)})</div>` : ''}
+    ${c.phaseHint ? `<div class="phase-hint">⚠ ${esc(c.phaseHint)}</div>` : ''}
     ${docsHtml(c)}
     ${c.reason ? `<div class="sub"><span>${esc(c.reason)}</span></div>` : ''}
     <div class="sub"><span>${esc(c.repo || c.skill || '')}</span><span data-since="${esc(c.since || '')}">${ago(c.since)}</span></div>
     <div class="actions">${actionsHtml(c)}<button type="button" data-act="worklog" data-key="${esc(c.key)}" title="Log giờ làm vào Jira">⏱ Giờ</button></div>
   </article>`;
+}
+
+// Sub-task phase strip (Analyze → Self test); the current phase is highlighted. Links only to http(s) URLs.
+function phasesHtml(c) {
+  if (!(c.phases && c.phases.length)) return '';
+  const chips = c.phases.map((p) => {
+    const state = p.statusCategory === 'done' ? 'done' : p.statusCategory === 'indeterminate' ? 'doing' : 'new';
+    const icon = { done: '✓', doing: '●', new: '○' }[state];
+    const cls = `phase-chip ph-${state}${p.id === c.phase ? ' current' : ''}`;
+    const title = `${p.key} · ${p.title}`;
+    const inner = `<span class="ph-ic" aria-hidden="true">${icon}</span>${esc(p.label)}`;
+    const current = p.id === c.phase ? ' aria-current="step"' : '';
+    return /^https?:\/\//i.test(p.url || '')
+      ? `<a class="${cls}" href="${esc(p.url)}" target="_blank" rel="noopener" title="${esc(title)}"${current}>${inner}</a>`
+      : `<span class="${cls}" title="${esc(title)}"${current}>${inner}</span>`;
+  }).join('');
+  return `<div class="phases">${chips}</div>`;
 }
 
 function docsHtml(c) {

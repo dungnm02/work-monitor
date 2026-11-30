@@ -51,6 +51,28 @@ Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1
 
 Link tài liệu dưới tiêu đề thẻ: `📘 BA` / `BA 1`, `BA 2`… là trang Confluence lấy từ description Jira (mở tab mới); `📄 <file>.md` là file trong `.agent-work/<KEY>/` của repo nơi task chạy gần nhất, bấm để xem chỉ đọc ngay trên board, đã render markdown (WM-24).
 
+### Pha (sub-task) trên thẻ
+
+Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement**, **Self test**. Thẻ hiện chúng thành một dải chip theo thứ tự pha (chỉ đọc từ Jira, board **không ghi gì lên Jira**):
+
+- ✓ đã Done · ● đang In Progress · ○ chưa bắt đầu. Chip bấm được mở sub-task trên Jira.
+- Chip của **pha hiện tại** được tô nổi (viền và màu accent). Dòng `Bước: <tên ngắn> (P5)` nằm ngay dưới dải.
+- ⚠ nếu pha hiện tại chưa In Progress, hoặc một pha trước chưa Done (chỉ để nhắc, không đổi cột).
+- Sub-task không khớp pha nào, hoặc chứa "fix", bị bỏ qua. Sub-task Review vẫn là thẻ Review như cũ.
+
+Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`); nếu bước không thuộc pha nào có trên thẻ, lấy pha đầu tiên đang In Progress.
+
+| Bước | Pha |
+|---|---|
+| P1, P2 | Analyze |
+| P3, P4, P6 | Design |
+| P5, P7, P8 | Implement |
+| P9, P10, P13 | Self test |
+
+P11, P12, P14 và các bước R không thuộc pha nào. Khi đó dải dùng pha đang In Progress trên Jira.
+
+Tên pha và regex khớp tên sub-task đổi được bằng `JIRA_PHASES` trong `monitor/.env`, dạng `Nhãn=regex;Nhãn=regex` (mặc định: `Analyze=analy[sz];Design=design;Implement=implement;Self test=self[\s-]?test|integrat`). Regex sai thì bỏ qua và dùng mặc định, server ghi cảnh báo ra console.
+
 ## 4. Trạng thái thẻ được quyết định thế nào
 
 **Jira quyết định nhóm lớn, sự kiện local quyết định cột chi tiết:**

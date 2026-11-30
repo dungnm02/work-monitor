@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
-const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks } = require('../lib/board');
+const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, parsePhases, STEP_LABELS, STEP_PHASE } = require('../lib/board');
 const { suggestAction } = require('../lib/runner');
 
 const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));
@@ -338,4 +338,125 @@ test('card url: only http(s) from the issue; javascript: falls back to the jiraB
   assert.equal(noBase.cards[0].url, null);
   const good = buildBoard({ sprint: null, issues: issue('https://jira.example/browse/ABC-7'), events: [] });
   assert.equal(good.cards[0].url, 'https://jira.example/browse/ABC-7');
+});
+
+// Sub-task phases: Analyze / Design / Implement / Self test attach to their Task card.
+const sub = (key, summary, statusCategory, parentKey, extra = {}) => ({ key, summary, subtask: true, statusCategory, parentKey, ...extra });
+const task = (key, statusCategory = 'indeterminate') => ({ key, summary: `Task ${key}`, subtask: false, statusCategory });
+const phaseIssues = [
+  task('P-1'),
+  sub('P-2', 'Analyze login', 'done', 'P-1', { oe: 3600, remaining: 0, logged: 3600, url: 'https://jira.example/browse/P-2' }),
+  sub('P-3', 'Design login', 'done', 'P-1'),
+  sub('P-4', 'Implement login', 'indeterminate', 'P-1', { oe: 7200, remaining: 3600, logged: 1800 }),
+  sub('P-5', 'Self test login', 'new', 'P-1'),
+  sub('P-6', 'Fix Review Implement', 'indeterminate', 'P-1'),
+  sub('P-7', 'Implement fix for login', 'new', 'P-1'),
+  sub('P-8', 'Review Implement — P-9 avatar', 'indeterminate', 'P-1'),
+  sub('P-9', 'Orphan analyze', 'done', 'NOPE-1'),
+];
+const phaseCard = (b, key = 'P-1') => b.cards.find((c) => c.key === key);
+
+test('phases: attached to the parent card in phase order, fix / review / unknown parent ignored', () => {
+  const b = buildBoard({ sprint: {}, issues: phaseIssues, events: [] });
+  const card = phaseCard(b);
+  assert.deepEqual(card.phases.map((p) => [p.id, p.key]), [['analyze', 'P-2'], ['design', 'P-3'], ['implement', 'P-4'], ['selftest', 'P-5']]);
+  const analyze = card.phases[0];
+  assert.equal(analyze.label, 'Analyze');
+  assert.equal(analyze.title, 'Analyze login');
+  assert.equal(analyze.statusCategory, 'done');
+  assert.equal(analyze.url, 'https://jira.example/browse/P-2');
+  assert.equal(card.phases[2].oe, 2, 'oe in hours');
+  assert.equal(card.phases[2].remaining, 1);
+  assert.equal(card.phases[2].logged, 0.5);
+  assert.deepEqual(b.cards.map((c) => c.key), ['P-1', 'P-8'], 'phase sub-tasks never become cards (P-8 is the review)');
+  assert.equal(b.cards.some((c) => c.key === 'P-6' || c.key === 'P-7' || c.key === 'P-9'), false);
+});
+
+test('phases: review sub-task still a review card and not a phase', () => {
+  const b = buildBoard({ sprint: {}, issues: phaseIssues, events: [] });
+  assert.equal(classify(phaseIssues[7]), 'review');
+  assert.equal(b.cards.find((c) => c.key === 'P-8').type, 'review');
+  assert.equal(phaseCard(b).phases.some((p) => p.key === 'P-8'), false);
+});
+
+test('phases: two sub-tasks of the same phase are both kept, ordered by key', () => {
+  const issues = [task('Q-1'), sub('Q-12', 'Design v2', 'new', 'Q-1'), sub('Q-3', 'Design v1', 'done', 'Q-1')];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [] }), 'Q-1');
+  assert.deepEqual(card.phases.map((p) => p.key), ['Q-3', 'Q-12']);
+});
+
+test('phases: phase from the step (STEP_PHASE) when that phase exists on the card', () => {
+  assert.equal(STEP_PHASE.P5, 'implement');
+  const ev = [{ task: 'P-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P9', next: 'Chạy thử' } }];
+  const card = phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: ev }));
+  assert.equal(card.step, 'P9');
+  assert.equal(card.phase, 'selftest', 'P9 -> selftest, which exists on the card');
+  assert.equal(card.stepLabel, 'Chạy với BE thật');
+});
+
+test('phases: step phase missing on the card falls back to the first In Progress phase', () => {
+  const issues = [task('R-1'), sub('R-2', 'Analyze x', 'done', 'R-1'), sub('R-3', 'Implement x', 'indeterminate', 'R-1'), sub('R-4', 'Self test x', 'new', 'R-1')];
+  const ev = [{ task: 'R-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P3' } }];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'R-1');
+  assert.equal(card.phase, 'implement', 'P3 -> design is missing, so the in-progress phase');
+});
+
+test('phases: no in-progress phase and no step phase -> null; no sub-tasks -> empty list', () => {
+  const issues = [task('S-1'), sub('S-2', 'Analyze y', 'done', 'S-1'), sub('S-3', 'Design y', 'new', 'S-1')];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [] }), 'S-1');
+  assert.equal(card.phase, null);
+  assert.equal(card.phaseHint, null);
+  const bare = phaseCard(buildBoard({ sprint: {}, issues: [task('S-9')], events: [] }), 'S-9');
+  assert.deepEqual(bare.phases, []);
+  assert.equal(bare.phase, null);
+  assert.equal(bare.stepLabel, null);
+});
+
+test('stepLabel: known step gives its label, unknown or missing step gives null', () => {
+  assert.equal(STEP_LABELS.P1, 'Nhận yêu cầu');
+  assert.equal(STEP_LABELS.R5, 'Quyết định PR');
+  const ev = (step) => [{ task: 'P-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step } }];
+  assert.equal(phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: ev('P4') })).stepLabel, 'Duyệt design');
+  assert.equal(phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: ev('X6') })).stepLabel, null, 'X steps have no label');
+  assert.equal(phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: [] })).stepLabel, null);
+});
+
+test('phaseHint: current phase not started on Jira', () => {
+  // Implement is the step, Implement sub-task still To Do, Analyze and Design done.
+  const issues = [task('H-1'), sub('H-2', 'Analyze z', 'done', 'H-1'), sub('H-3', 'Design z', 'done', 'H-1'), sub('H-4', 'Implement z', 'new', 'H-1')];
+  const ev = [{ task: 'H-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P5' } }];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'H-1');
+  assert.equal(card.phase, 'implement');
+  assert.equal(card.phaseHint, 'Implement chưa In Progress trên Jira');
+});
+
+test('phaseHint: an earlier phase is not Done yet (first one reported)', () => {
+  const issues = [task('H-5'), sub('H-6', 'Analyze z', 'indeterminate', 'H-5'), sub('H-7', 'Design z', 'indeterminate', 'H-5'), sub('H-8', 'Implement z', 'indeterminate', 'H-5')];
+  const ev = [{ task: 'H-5', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P7' } }];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'H-5');
+  assert.equal(card.phase, 'implement');
+  assert.equal(card.phaseHint, 'Analyze chưa Done trên Jira');
+});
+
+test('phaseHint: none when the current phase is in progress and earlier ones are done', () => {
+  const b = buildBoard({ sprint: {}, issues: phaseIssues, events: [] });
+  assert.equal(phaseCard(b).phase, 'implement');
+  assert.equal(phaseCard(b).phaseHint, null);
+});
+
+test('phases: JIRA_PHASES-style override via classifyOpts.phases', () => {
+  const opts = { reviewRegex: /review/i, parentReviewRegex: /^review/i, excludeRegex: /fix/i, phases: parsePhases('Dev=dev|coding;QA=qa|test') };
+  const issues = [task('O-1'), sub('O-2', 'Coding part', 'done', 'O-1'), sub('O-3', 'QA pass', 'new', 'O-1'), sub('O-4', 'Analyze it', 'done', 'O-1')];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [], classifyOpts: opts }), 'O-1');
+  assert.deepEqual(card.phases.map((p) => [p.id, p.label, p.key]), [['dev', 'Dev', 'O-2'], ['qa', 'QA', 'O-3']]);
+  assert.equal(card.phase, null, 'STEP_PHASE ids do not exist here, no step: no indeterminate phase');
+});
+
+test('parsePhases: labels to ids, regex flag, bad input throws', () => {
+  const p = parsePhases('Self test=self[\\s-]?test|integrat;Analyze=analy[sz]');
+  assert.deepEqual(p.map((x) => [x.id, x.label]), [['selftest', 'Self test'], ['analyze', 'Analyze']]);
+  assert.equal(p[0].re.test('SELF-TEST login'), true, 'case-insensitive');
+  assert.throws(() => parsePhases('Bad=(unclosed'), /bad regex for Bad/);
+  assert.throws(() => parsePhases('NoEquals'), /Label=regex/);
+  assert.throws(() => parsePhases('   ;  '), /no phases/);
 });
