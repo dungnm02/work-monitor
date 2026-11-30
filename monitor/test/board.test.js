@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
-const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, parsePhases, STEP_LABELS, STEP_PHASE } = require('../lib/board');
+const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, parsePhases, STEP_LABELS, STEP_PHASE, columnFromEvent, stallInfo } = require('../lib/board');
 const { suggestAction } = require('../lib/runner');
 
 const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));
@@ -459,4 +459,21 @@ test('parsePhases: labels to ids, regex flag, bad input throws', () => {
   assert.throws(() => parsePhases('Bad=(unclosed'), /bad regex for Bad/);
   assert.throws(() => parsePhases('NoEquals'), /Label=regex/);
   assert.throws(() => parsePhases('   ;  '), /no phases/);
+});
+
+test('run-end timedOut: Chờ bạn, blocked, with the timeout reason (before the canceled branch)', () => {
+  assert.deepEqual(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, timedOut: true, canceled: false }),
+    { column: 'you', reason: 'Quá thời gian — đã dừng implement', blocked: true });
+  assert.equal(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, canceled: true }).reason, 'Đã huỷ implement');
+});
+
+test('stallInfo: a hook prompt older than stallMin -> minutes; fresh, runner run, other column, manual move, no time -> null', () => {
+  const now = Date.parse('2026-11-30T10:00:00Z');
+  const prompt = { key: 'ABC-1', column: 'ai', reason: 'AI đang chạy', since: '2026-11-30T09:30:00Z' };
+  assert.deepEqual(stallInfo(prompt, now, 20), { minutes: 30 });
+  assert.equal(stallInfo({ ...prompt, since: '2026-11-30T09:50:00Z' }, now, 20), null, 'fresh prompt');
+  assert.equal(stallInfo({ ...prompt, reason: '▶ Phân tích · claude' }, now, 20), null, 'runner run');
+  assert.equal(stallInfo({ ...prompt, column: 'you' }, now, 20), null, 'column not ai');
+  assert.equal(stallInfo({ ...prompt, reason: 'Bạn chuyển tay' }, now, 20), null, 'manual move to ai');
+  assert.equal(stallInfo({ ...prompt, since: null }, now, 20), null, 'no time');
 });

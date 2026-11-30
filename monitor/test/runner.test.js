@@ -38,13 +38,13 @@ const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
 });`;
 const fakeCommand = () => ({ cmd: process.execPath, args: ['-e', FAKE] });
 
-function setup({ harness = 'gemini', commandFor = fakeCommand } = {}) {
+function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {} } = {}) {
   const { root, repo } = tempRepo();
   const events = [];
   let resolveEnd;
   const ended = new Promise((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net' },
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net', ...extra },
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor,
   });
@@ -605,4 +605,50 @@ test('copyLocalFiles: no-op when the task runs in the main repo', () => {
 test('config: RUNNER_LOCAL_FILES is split on any whitespace', () => {
   assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' }).localFiles, []);
   assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_LOCAL_FILES: ' AGENTS.md  .gemini\t.agents/skills ' }).localFiles, ['AGENTS.md', '.gemini', '.agents/skills']);
+});
+
+// Prints once, then sleeps until killed: a run that goes silent.
+const SLEEPY = "console.log('started');setInterval(()=>{},1000);";
+const sleepyCommand = () => ({ cmd: process.execPath, args: ['-e', SLEEPY] });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('silence: no output for silentMin -> running() says silent, but the run is not killed', async (t) => {
+  const { runner, ended } = setup({ commandFor: sleepyCommand, config: { silentMin: 0.01 } }); // 0.6 s
+  t.after(() => { if (runner.isRunning('ABC-501')) runner.cancel('ABC-501'); });
+  runner.start({ key: 'ABC-501', title: 'x', action: 'analyze' });
+  assert.equal(runner.running()[0].silent, false, 'not silent right after start');
+  let r = null;
+  for (let i = 0; i < 100 && !(r && r.silent); i++) { await sleep(50); r = runner.running().find((x) => x.key === 'ABC-501'); }
+  assert.equal(r.silent, true, 'silent after 0.6 s without output');
+  assert.equal(typeof r.lastOutputAt, 'string');
+  assert.equal(runner.isRunning('ABC-501'), true, 'warning only: still running');
+  runner.cancel('ABC-501');
+  const end = await ended;
+  assert.equal(end.timedOut, false);
+  assert.equal(end.canceled, true);
+});
+
+test('hard timeout: the process tree is killed, the log says so, run-end carries timedOut', async () => {
+  const { runner, ended } = setup({ commandFor: sleepyCommand, config: { timeoutMin: 0.02 } }); // 1.2 s
+  runner.start({ key: 'ABC-502', title: 'x', action: 'analyze' });
+  const end = await ended;
+  assert.equal(end.timedOut, true);
+  assert.equal(end.canceled, false);
+  assert.equal(runner.isRunning('ABC-502'), false);
+  const readLog = () => runner.logTail('ABC-502') || '';
+  let log = readLog();
+  for (let i = 0; i < 50 && !/quá/.test(log); i++) { await sleep(20); log = readLog(); }
+  assert.match(log, /# board: quá 0\.02 phút, đã dừng/);
+});
+
+test('config: RUNNER_SILENT_MIN / RUNNER_TIMEOUT_MIN default to 10 / 60; zero, negative, NaN or empty fall back', () => {
+  const base = { RUNNER_REPO: '/x/fe-app' };
+  const d = runnerConfigFromEnv(base);
+  assert.deepEqual([d.silentMin, d.timeoutMin], [10, 60]);
+  const set = runnerConfigFromEnv({ ...base, RUNNER_SILENT_MIN: '2.5', RUNNER_TIMEOUT_MIN: '30' });
+  assert.deepEqual([set.silentMin, set.timeoutMin], [2.5, 30]);
+  for (const bad of ['0', '-3', 'abc', '']) {
+    const c = runnerConfigFromEnv({ ...base, RUNNER_SILENT_MIN: bad, RUNNER_TIMEOUT_MIN: bad });
+    assert.deepEqual([c.silentMin, c.timeoutMin], [10, 60], `"${bad}"`);
+  }
 });

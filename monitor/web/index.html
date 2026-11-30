@@ -74,6 +74,8 @@
   .card .phases .phase-chip.current { border-color: var(--accent); color: var(--accent); font-weight: 700; box-shadow: 0 0 0 1px var(--accent); }
   .step-line { font-size: 12px; font-weight: 500; margin-bottom: 2px; }
   .phase-hint { font-size: 12px; color: var(--warn); font-weight: 600; margin-bottom: 4px; }
+  .card-warn { font-size: 12px; color: var(--danger); font-weight: 600; margin-bottom: 4px; }
+  .card-warn button { margin-left: 6px; font-size: 12px; min-height: 26px; padding: 0 8px; }
   .docs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
   .card .docs .doc { font-size: 11px; font-weight: 400; padding: 1px 6px; border-radius: 6px; background: transparent; border: 0; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; text-decoration: none; }
   .card .docs .doc:hover { background: var(--chip); text-decoration: underline; }
@@ -247,6 +249,11 @@ let prevSyncing = false; // agent sync was running at the previous update (to to
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Whole minutes since an ISO time: the silence and stall warnings.
+function minutesSince(ts) {
+  return Math.max(0, Math.floor((Date.now() - Date.parse(ts)) / 60000));
+}
+
 function ago(ts) {
   if (!ts) return '';
   const m = Math.max(0, Math.round((Date.now() - Date.parse(ts)) / 60000));
@@ -316,7 +323,9 @@ function renderActivity() {
   const actLabel = (id) => ((r && r.actions) || []).find((a) => a.id === id)?.label || id;
   // Running rows carry no elapsed text: tickActivity fills it, so the html compared below stays the same between ticks.
   for (const s of serverRuns) {
-    rows.push(`<div class="act-row running"><span class="act-ic">⏳</span><div class="act-main"><div class="act-label">▶ ${esc(actLabel(s.action))} · ${esc(s.key)} (${esc(s.harness)})</div></div><span class="act-time" data-start="${Date.parse(s.startedAt)}"></span></div>`);
+    // A silent run is shown in the error style: no output for a while, possibly hung (the board never kills it).
+    const quiet = s.silent ? `<div class="act-detail">⚠ im lặng ${minutesSince(s.lastOutputAt)} phút</div>` : '';
+    rows.push(`<div class="act-row ${s.silent ? 'error' : 'running'}"><span class="act-ic">${s.silent ? '⚠' : '⏳'}</span><div class="act-main"><div class="act-label">▶ ${esc(actLabel(s.action))} · ${esc(s.key)} (${esc(s.harness)})</div>${quiet}</div><span class="act-time" data-start="${Date.parse(s.startedAt)}"></span></div>`);
   }
   if (syncing) rows.push('<div class="act-row running"><span class="act-ic">⏳</span><div class="act-main"><div class="act-label">↻ Đồng bộ Jira</div></div></div>');
   for (const a of [...shown].reverse()) {
@@ -468,6 +477,8 @@ function cardHtml(c) {
     ${phasesHtml(c)}
     ${c.stepLabel ? `<div class="step-line">Bước: ${esc(c.stepLabel)} (${esc(c.step)})</div>` : ''}
     ${c.phaseHint ? `<div class="phase-hint">⚠ ${esc(c.phaseHint)}</div>` : ''}
+    ${c.silent ? `<div class="card-warn">⚠ Có thể treo: ${minutesSince(c.lastOutputAt)} phút không có output<button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button></div>` : ''}
+    ${c.stall ? `<div class="card-warn">⚠ AI chạy ${esc(c.stall.minutes)} phút chưa có tin — vào terminal bấm Esc / Ctrl+C nếu treo</div>` : ''}
     ${docsHtml(c)}
     ${c.reason ? `<div class="sub"><span>${esc(c.reason)}</span></div>` : ''}
     <div class="sub"><span>${esc(c.repo || c.skill || '')}</span><span data-since="${esc(c.since || '')}">${ago(c.since)}</span></div>
@@ -870,8 +881,26 @@ async function maybePrompt(key) {
 $('promptLog').addEventListener('click', () => { const p = $('promptToast'); p.hidden = true; openWorklog(p.dataset.key); });
 $('promptClose').addEventListener('click', () => { const p = $('promptToast'); p.hidden = true; dismissed.set(`${p.dataset.key}|${p.dataset.date}`, Number(p.dataset.hours)); });
 
+const silentNotified = new Set(); // `${key}|${run startedAt}`: a run notifies once when it goes silent
+const stallNotified = new Set(); // `${key}|${since}`: a stalled prompt notifies once
 function notifyChanges(state) {
   const now = new Map(state.cards.map((c) => [c.key, c.column]));
+  if ('Notification' in window && Notification.permission === 'granted') {
+    for (const s of (state.runner && state.runner.running) || []) {
+      const id = `${s.key}|${s.startedAt}`;
+      if (s.silent && !silentNotified.has(id)) {
+        silentNotified.add(id);
+        new Notification(`⚠ ${s.key} có thể treo`, { body: `${s.action} · không có output ${minutesSince(s.lastOutputAt)} phút`, tag: `silent-${s.key}` });
+      }
+    }
+    for (const c of state.cards) {
+      const id = `${c.key}|${c.since}`;
+      if (c.stall && !stallNotified.has(id)) {
+        stallNotified.add(id);
+        new Notification(`⚠ ${c.key} AI có thể treo`, { body: `chưa có tin ${c.stall.minutes} phút`, tag: `stall-${c.key}` });
+      }
+    }
+  }
   if (prevColumn) {
     for (const c of state.cards) {
       const id = stepEnded(prevColumn.get(c.key), c);

@@ -248,9 +248,17 @@ function saveSession(work, actionId, harness, id) {
   fs.writeFileSync(file + '.tmp', JSON.stringify(sessions, null, 2));
   fs.renameSync(file + '.tmp', file);
 }
-function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand }) {
-  const runs = new Map(); // key -> { child, action, harness, startedAt, log, canceled }
+// Kill a run's process tree: cmd.exe shims spawn children, so Windows needs taskkill /T.
+function killTree(child) {
+  if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+  else child.kill();
+}
+
+function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand, now = () => Date.now() }) {
+  const runs = new Map(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map(); // key -> log path of the latest run
+  const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
+  const timeoutMin = config.timeoutMin || 60;
 
   function start({ key, title, action: actionId, note, session }) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
@@ -283,7 +291,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const sess = !sessionful ? null : saved && session !== 'new' ? { id: saved, resume: true } : { id: crypto.randomUUID(), resume: false };
     if (sess) saveSession(work, actionId, harness, sess.id); // before spawn: a canceled / limit-hit run stays resumable
 
-    const startedAt = Date.now();
+    const startedAt = now();
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
     const out = fs.createWriteStream(log);
     for (const w of localWarn) out.write(`# local files: ${w}\n`);
@@ -293,7 +301,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const base = { source: 'runner', task: key, repo: path.basename(config.repo), cwd: dir, action: actionId, harness };
     appendEvent({ ...base, event: 'run-start' });
 
-    const run = { child: null, action: actionId, harness, startedAt, log, canceled: false };
+    const run = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt };
     runs.set(key, run);
     // In-memory tail: the log stream is still flushing when 'close' fires, so reading the file would race.
     // shortcut: only the last 4000 chars are scanned; a limit line followed by >4KB of output is missed — raise if seen.
@@ -308,10 +316,11 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       run.child = child;
+      run.lastOutputAt = now();
       tail = '';
       child.stdout.pipe(out, { end: false });
       child.stderr.pipe(out, { end: false });
-      const keep = (chunk) => { tail = (tail + chunk).slice(-4000); };
+      const keep = (chunk) => { run.lastOutputAt = now(); tail = (tail + chunk).slice(-4000); };
       child.stdout.on('data', keep);
       child.stderr.on('data', keep);
       child.stdin.on('error', () => {}); // harness may exit before reading stdin
@@ -319,7 +328,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       child.on('error', (e) => finish(-1, e.message));
       child.on('close', (code) => {
         // Synchronous up to the re-spawn: cancel() cannot slip in between (an await here would break that).
-        if (s && s.resume && code !== 0 && !run.canceled && adapter && adapter.sessionNotFound && adapter.sessionNotFound(tail, s.id)) {
+        if (s && s.resume && code !== 0 && !run.canceled && !run.timedOut && adapter && adapter.sessionNotFound && adapter.sessionNotFound(tail, s.id)) {
           const next = { id: crypto.randomUUID(), resume: false };
           try { saveSession(work, actionId, harness, next.id); } catch (e) { return finish(code, `resume failed, could not save new session: ${e.message}`); } // a throw here would crash the board
           return launch(next, `\n[runner] resume failed: session ${s.id} not found → new session ${next.id}\n`); // at most one retry: a new session cannot hit "not found"
@@ -332,14 +341,23 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const finish = (exitCode, error) => {
       if (finished) return;
       finished = true;
+      clearTimeout(timer);
       runs.delete(key);
       out.end(error ? `\n[runner] ${error}\n` : `\n[runner] exit ${exitCode}\n`);
       const st = readStatus(dir, key, startedAt);
       // A real status line wins over a matched limit text.
-      const limit = exitCode !== 0 && !run.canceled && !st.status ? usageLimit(tail, harness) || undefined : undefined;
-      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, error: error || undefined, limit, ...st });
+      const limit = exitCode !== 0 && !run.canceled && !run.timedOut && !st.status ? usageLimit(tail, harness) || undefined : undefined;
+      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, timedOut: run.timedOut, error: error || undefined, limit, ...st });
       onChange();
     };
+    // Hard timeout: kill the whole run after timeoutMin. Cleared in finish(), so a finished run never fires it.
+    const timer = setTimeout(() => {
+      if (finished) return;
+      run.timedOut = true;
+      out.write(`# board: quá ${timeoutMin} phút, đã dừng\n`);
+      killTree(run.child);
+    }, timeoutMin * 60000);
+    timer.unref();
     launch(sess);
     onChange();
     return { dir, harness, log, session: sess && { id: sess.id, resumed: sess.resume } };
@@ -349,9 +367,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const run = runs.get(key);
     if (!run) throw new Error(`${key} không có agent đang chạy`);
     run.canceled = true;
-    // cmd.exe shims spawn children: kill the whole tree on Windows.
-    if (process.platform === 'win32') execFile('taskkill', ['/pid', String(run.child.pid), '/T', '/F'], () => {});
-    else run.child.kill();
+    killTree(run.child);
   }
 
   // Newest *.log in <dir>/.agent-work/<KEY>/runs/ — survives a board restart. Read only: never creates dirs.
@@ -409,9 +425,23 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     return { dir };
   }
 
-  const running = () => [...runs].map(([key, r]) => ({ key, action: r.action, harness: r.harness, startedAt: new Date(r.startedAt).toISOString() }));
+  // silent: no stdout / stderr for silentMin minutes. Computed on each call; the board re-reads it every minute.
+  const running = () => [...runs].map(([key, r]) => ({
+    key,
+    action: r.action,
+    harness: r.harness,
+    startedAt: new Date(r.startedAt).toISOString(),
+    lastOutputAt: new Date(r.lastOutputAt).toISOString(),
+    silent: now() - r.lastOutputAt >= silentMs,
+  }));
   return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), resumable, worktreeMap, diff, openEditor };
 }
+
+// Minutes from env: non-positive, NaN or empty -> the default.
+const positiveOr = (v, dflt) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : dflt;
+};
 
 function runnerConfigFromEnv(env = process.env) {
   if (!env.RUNNER_REPO) return null;
@@ -432,6 +462,9 @@ function runnerConfigFromEnv(env = process.env) {
     editor: env.RUNNER_EDITOR || 'code',
     // Per-agent harness / model / enabled, set from the board's ⚙ Agents dialog.
     agentsFile: path.resolve(env.RUNNER_AGENTS_FILE || path.join(os.homedir(), '.work-monitor', 'agents.json')),
+    // Silent for this many minutes -> the board warns (never kills). Hard timeout -> the run is killed.
+    silentMin: positiveOr(env.RUNNER_SILENT_MIN, 10),
+    timeoutMin: positiveOr(env.RUNNER_TIMEOUT_MIN, 60),
   };
 }
 

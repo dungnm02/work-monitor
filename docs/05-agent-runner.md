@@ -126,6 +126,14 @@ RUNNER_HARNESS=claude            # công ty: gemini
 # RUNNER_LOCAL_FILES=AGENTS.md .gemini .agents/skills   # file local chép vào worktree trước mỗi lần chạy (xem mục 3)
 # RUNNER_AGENTS_FILE=...           # cài đặt ⚙ Agents; mặc định ~/.work-monitor/agents.json
 # RUNNER_EDITOR=code --profile review   # nút 📝 Editor; mặc định: code (smerge, zed… chưa kiểm chứng trên Windows)
+# RUNNER_SILENT_MIN=10            # im lặng (không có output) bằng số phút này thì cảnh báo; không tự dừng
+# RUNNER_TIMEOUT_MIN=60           # quá số phút này thì dừng cả cây process, thẻ về ⛔ Quá thời gian
 ```
 
 Không có `RUNNER_REPO` → board ẩn các nút chạy, chỉ còn monitor như cũ.
+
+**Theo dõi treo** (`RUNNER_SILENT_MIN`, `RUNNER_TIMEOUT_MIN`, mặc định 10 và 60; giá trị ≤ 0, rỗng hoặc không phải số thì dùng mặc định):
+
+- Run không có stdout/stderr trong `RUNNER_SILENT_MIN` phút: thẻ có dòng ⚠ "Có thể treo" kèm nút ⏹ Huỷ; tiến trình hiện ⚠ "im lặng N phút". Board **chỉ cảnh báo, không tự kill**.
+- Quá `RUNNER_TIMEOUT_MIN` phút: board ghi `# board: quá … phút, đã dừng` vào log, kill cả cây process (Windows: `taskkill /T /F`), thẻ về cột 🙋 Chờ bạn và kẹt (⛔).
+- Trên POSIX chỉ kill tiến trình con trực tiếp (hành vi có sẵn của Huỷ; chưa kiểm chứng với harness có tiến trình con).

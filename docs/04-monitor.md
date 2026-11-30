@@ -94,6 +94,10 @@ Tên pha và regex khớp tên sub-task đổi được bằng `JIRA_PHASES` tro
 
 **Gắn sự kiện với thẻ:** hook nhận `cwd` → lấy tên nhánh git → trích mã task bằng regex `[A-Z][A-Z0-9]+-\d+` (nhánh luôn có mã task, ví dụ `feature/ABC-123-login`). Không phải gõ tay.
 
+### Cảnh báo phiên tương tác treo (`WATCH_STALL_MIN`)
+
+Thẻ ở 🤖 AI đang chạy do hook (bạn gõ lệnh trong terminal, không phải run của board) mà không có tin mới trong `WATCH_STALL_MIN` phút (mặc định 20) thì hiện ⚠ "AI chạy N phút chưa có tin". Đây **chỉ là cảnh báo**: board không dừng được phiên tương tác, bạn vào terminal bấm Esc / Ctrl+C. Không ảnh hưởng cột của thẻ. Run do board chạy có cảnh báo riêng (`RUNNER_SILENT_MIN`, docs/05).
+
 ## 5. Kiến trúc
 
 ```mermaid
