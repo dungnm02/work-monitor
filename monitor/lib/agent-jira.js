@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { harnessCommand } = require('./runner');
+const { childEnv } = require('./harnesses/shared');
 const { DATE_RE } = require('./time');
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
@@ -98,7 +99,7 @@ function agentAdapter({ file, harness, skill, tools = [], commandFor, platform, 
       fs.mkdirSync(dir, { recursive: true });
       const cmd = (commandFor || harnessCommand)(harness, { sync: true, tools }, platform || process.platform);
       // A synchronous spawn throw (bad command) leaves nothing marked as running.
-      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: { ...process.env, ...cmd.env }, windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
+      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       syncing = true;
       const mtime = () => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
       const before = mtime();

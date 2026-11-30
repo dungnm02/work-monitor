@@ -8,6 +8,7 @@ const { spawn, execFileSync, execFile } = require('child_process');
 const { taskKeyFromBranch } = require('./board');
 const { agentSettings, readAgents, settingsOf } = require('./agents');
 const { QUERY, HARNESSES, getHarness } = require('./harnesses');
+const { childEnv } = require('./harnesses/shared');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -251,7 +252,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const spawnOnce = (s, note) => {
       const cmd = commandFor(harness, runAction, process.platform, s);
       out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
-      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: { ...process.env, ...cmd.env }, windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
+      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       run.child = child;
       tail = '';
       child.stdout.pipe(out, { end: false });

@@ -13,4 +13,16 @@ function shim(bin, args, platform, env) {
   return spec;
 }
 
-module.exports = { QUERY, shim };
+// Env for a child process: the parent's env minus the board's own Jira credentials (JIRA_*), then `extra` on top.
+// Harness auth variables (API keys, OAuth tokens, gateway tokens, GH_TOKEN...) pass through.
+const DROP_ENV = /^JIRA_/i;
+function childEnv(extra, source = process.env) {
+  const env = {};
+  for (const [k, v] of Object.entries(source)) {
+    if (DROP_ENV.test(k)) continue;
+    env[k] = v;
+  }
+  return { ...env, ...(extra || {}) };
+}
+
+module.exports = { QUERY, shim, childEnv };

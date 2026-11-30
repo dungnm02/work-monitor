@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { HARNESSES, harnessNames, getHarness, QUERY } = require('../lib/harnesses');
 const { harnessCommand } = require('../lib/runner');
+const { childEnv } = require('../lib/harnesses/shared');
 
 const noRun = { query: QUERY, model: null, session: null, allow: {}, tools: [] };
 
@@ -70,4 +71,18 @@ test('opencode usageLimit matches the free-limit text, not an unrelated error', 
 test('harnessCommand passes the model through for opencode', () => {
   const c = harnessCommand('opencode', { model: 'p/m#high', docs: false }, 'linux');
   assert.deepEqual(c.args, ['run', '--archived', '-m', 'p/m#high', QUERY]);
+});
+
+test('childEnv: drops JIRA_*, keeps PATH and harness auth variables, then merges extra', () => {
+  const src = { PATH: '/usr/bin', JIRA_TOKEN: 'x', JIRA_EMAIL: 'a@b', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 'o', AWS_SESSION_TOKEN: 'a', MY_KEY: 'keep-me' };
+  const env = childEnv({ WM_EXTRA: '1' }, src);
+  assert.equal(env.PATH, '/usr/bin');
+  assert.equal(env.ANTHROPIC_API_KEY, 'k');
+  assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, 'o');
+  assert.equal(env.AWS_SESSION_TOKEN, 'a');
+  assert.equal(env.MY_KEY, 'keep-me');
+  assert.equal(env.WM_EXTRA, '1');
+  assert.equal('JIRA_TOKEN' in env, false);
+  assert.equal('JIRA_EMAIL' in env, false);
+  assert.equal('JIRA_TOKEN' in childEnv(undefined, src), false, 'extra may be missing');
 });
