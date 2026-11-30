@@ -294,3 +294,14 @@ test('estimateReport: Done uses logged, open adds remaining, raise reasons per t
   ].join('\n'));
   assert.match(estimateReport([], [], { today: '2026-11-25' }), /^Báo cáo estimate \(2026-11-25\)\n\n\(chưa có task nào/);
 });
+
+test('malformed sprint dates: TBD due returns without hanging, numeric due does not throw', () => {
+  const card = { column: 'todo', oe: 8, remaining: 8, logged: null, analyzed: false };
+  assert.equal(workingDays('2026-11-30', 'TBD'), 0);
+  assert.equal(workingDays('TBD', '2026-12-03'), 0);
+  const tbd = timeBadge({ ...card, due: 'TBD' }, { today: '2026-11-30' });
+  assert.ok(tbd, 'returns a badge');
+  assert.equal(tbd.flags.some((f) => f.id === 'will-miss' || f.id === 'overdue'), false, 'a bad due date is treated as no due date');
+  assert.doesNotThrow(() => timeBadge({ ...card, due: 20261203 }, { today: '2026-11-30' }));
+  assert.doesNotThrow(() => timeBadge({ ...card, start: 20261130 }, { today: '2026-11-30' }));
+});

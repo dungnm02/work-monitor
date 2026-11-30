@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { agentAdapter, buildSyncPrompt } = require('../lib/agent-jira');
+const { agentAdapter, buildSyncPrompt, normaliseIssues } = require('../lib/agent-jira');
 const { adapterFromEnv } = require('../lib/jira');
 const { harnessCommand } = require('../lib/runner');
 
@@ -121,4 +121,17 @@ test('adapterFromEnv JIRA_ADAPTER=agent builds the agent adapter', () => {
   const a = adapterFromEnv({ JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: tmpFile(), JIRA_SYNC_TOOLS: 'Bash Read' });
   assert.equal(a.name, 'agent');
   assert.equal(typeof a.sync, 'function');
+});
+
+test('normaliseIssues: drops null / keyless issues, nulls bad dates and numbers, keeps the rest', () => {
+  const out = normaliseIssues([null, 5, 'x', [], { summary: 'no key' }, { key: 'ABC-1', summary: 'ok', due: 'TBD', start: 20261203, oe: '8', remaining: 3, logged: NaN, loggedTotal: 2, subtask: false }]);
+  assert.deepEqual(out, [{ key: 'ABC-1', summary: 'ok', due: null, start: null, oe: null, remaining: 3, logged: null, loggedTotal: 2, subtask: false }]);
+  assert.deepEqual(normaliseIssues(null), []);
+  assert.deepEqual(normaliseIssues([{ key: 'ABC-2', due: '2026-12-03' }]), [{ key: 'ABC-2', due: '2026-12-03' }]);
+});
+
+test('getSprint: issues [null] from a malformed sprint file are filtered out', async () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ sprint: null, issues: [null] }));
+  assert.deepEqual(await agentAdapter({ file, harness: 'claude' }).getSprint(), { sprint: null, issues: [] });
 });

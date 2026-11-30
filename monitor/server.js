@@ -180,7 +180,11 @@ async function pollJira() {
   } catch (e) {
     jiraError = e.message; // keep the last good sprint on screen
   }
-  broadcast();
+  try {
+    broadcast();
+  } catch (e) {
+    console.error('broadcast failed:', e); // a throw here must not become an unhandled rejection
+  }
 }
 
 function readBody(req) {
@@ -222,8 +226,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, estimateReport(s.cards, readEvents(EVENTS), { sprint: s.sprint && s.sprint.name, today: localDate(new Date()) }), 'text/plain; charset=utf-8');
     }
     if (req.method === 'GET' && url.pathname === '/api/stream') {
+      const first = state(); // before writeHead: if it throws, the error reply can still be sent
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-      res.write(`data: ${JSON.stringify(state())}\n\n`);
+      res.write(`data: ${JSON.stringify(first)}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;

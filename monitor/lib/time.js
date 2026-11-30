@@ -5,6 +5,7 @@ const HOURS_PER_DAY = 5.6; // 8h × 70%
 const SIZE_HOURS = { S: 4, M: 8, L: 16 };
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (s) => typeof s === 'string' && DATE_RE.test(s);
 
 const pad = (n) => String(n).padStart(2, '0');
 const utc = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
@@ -32,6 +33,7 @@ function weekDays(monday) {
 }
 
 function workingDays(from, to, daysOff = []) {
+  if (!isDate(from) || !isDate(to)) return 0; // a malformed date would make the loop below never end
   let n = 0;
   for (let d = from; d <= to; d = addDays(d, 1)) if (!isWeekend(d) && !daysOff.includes(d)) n++;
   return n;
@@ -85,7 +87,9 @@ function timeBadge(card, { today, daysOff = [], calib = {} }) {
   if (card.column === 'done') {
     return (card.loggedTotal ?? card.logged) ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
   }
-  const { oe, remaining, logged, due, start, analyzed } = card;
+  const { oe, remaining, logged, analyzed } = card;
+  const due = isDate(card.due) ? card.due : null; // a malformed date from the sprint file is treated as no date
+  const start = isDate(card.start) ? card.start : null;
   if (oe == null && remaining == null && due == null && !analyzed) return null;
 
   const flags = [];
@@ -200,4 +204,4 @@ function shouldPrompt(hours, dismissedAt) {
   return hours >= 0.25 && (dismissedAt == null || hours >= dismissedAt + 0.25);
 }
 
-module.exports = { HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt };
+module.exports = { DATE_RE, HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt };

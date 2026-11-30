@@ -6,8 +6,25 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { harnessCommand } = require('./runner');
+const { DATE_RE } = require('./time');
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
+
+// Sprint file issues are written by an agent: keep only what the board can read, and drop the rest.
+// A field that is absent stays absent; a present field of the wrong type becomes null.
+const DATE_FIELDS = ['due', 'start'];
+const NUM_FIELDS = ['oe', 'remaining', 'logged', 'loggedTotal'];
+function normaliseIssues(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((i) => i && typeof i === 'object' && !Array.isArray(i) && typeof i.key === 'string')
+    .map((i) => {
+      const o = { ...i };
+      for (const f of DATE_FIELDS) if (f in o && !(typeof o[f] === 'string' && DATE_RE.test(o[f]))) o[f] = null;
+      for (const f of NUM_FIELDS) if (f in o && !(typeof o[f] === 'number' && Number.isFinite(o[f]))) o[f] = null;
+      return o;
+    });
+}
 
 const SPRINT_SHAPE = `{
   "sprint": { "name": "Sprint 12", "start": "2026-11-30T00:00:00Z", "end": "2026-12-11T23:59:59Z" },
@@ -66,7 +83,7 @@ function agentAdapter({ file, harness, skill, tools = [], commandFor, platform, 
       if (!fs.existsSync(file)) throw new Error('Chưa đồng bộ — bấm "Tải lại sprint" để agent lấy sprint từ Jira');
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!data || !Array.isArray(data.issues)) throw new Error('File sprint sai định dạng: ' + file);
-      return { sprint: data.sprint || null, issues: data.issues };
+      return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
     },
     async logWork(key, { minutes, started, comment, remainingMinutes }) {
       fs.mkdirSync(dir, { recursive: true });
@@ -114,4 +131,4 @@ function agentAdapter({ file, harness, skill, tools = [], commandFor, platform, 
   };
 }
 
-module.exports = { agentAdapter, SPRINT_SHAPE, buildSyncPrompt };
+module.exports = { agentAdapter, SPRINT_SHAPE, buildSyncPrompt, normaliseIssues };
