@@ -19,6 +19,16 @@ Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
 Không cần `npm install` — chỉ dùng Node có sẵn (đã thử với Node 22).
 
+## Tự chạy khi mở máy (Windows)
+
+Dùng `monitor\start-board.bat [profile]` (mặc định `company`; ví dụ `monitor\start-board.bat home`). File này chạy đúng lệnh của `npm run start:<profile>`.
+
+1. Nhấn Win+R, gõ `shell:startup`, Enter.
+2. Tạo shortcut trong thư mục đó trỏ tới `monitor\start-board.bat` (thêm tên profile vào sau đường dẫn nếu cần).
+3. Chuột phải shortcut → Properties → **Run: Minimized**.
+
+Log ở `%USERPROFILE%\.work-monitor\board.log`. Muốn dừng board thì đóng cửa sổ thu nhỏ đó. Chạy lần hai khi board đang chạy sẽ lỗi trùng cổng — xem log.
+
 ## Thẻ di chuyển thế nào
 
 | Khi | Thẻ sang |
