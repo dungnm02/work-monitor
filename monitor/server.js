@@ -152,7 +152,8 @@ async function logWork(body) {
   const raised = remainingMinutes != null && before != null && remainingMinutes > Math.max(0, Math.round(before * 60) - minutes);
   const ev = { source: 'board', event: 'worklog', task: b.key, date: b.date, minutes, ...(remainingMinutes != null && { remainingMinutes }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
   try { appendEvent(ev, EVENTS); } catch { warning = WORKLOG_EVENT_WARNING; }
-  await pollJira();
+  // Not awaited: the reply does not wait for Jira paging; the SSE update carries the refresh.
+  pollJira().catch((e) => console.error('pollJira failed:', e));
   if (adapter.name === 'agent') return [200, { ok: true, queued: true, ...(warning && { warning }) }];
   return [200, warning ? { ok: true, warning } : { ok: true }];
 }
@@ -358,7 +359,13 @@ server.listen(PORT, '127.0.0.1', () => {
 });
 
 fs.mkdirSync(path.dirname(EVENTS), { recursive: true });
-fs.watchFile(EVENTS, { interval: 1000 }, () => broadcast());
+fs.watchFile(EVENTS, { interval: 1000 }, () => {
+  try {
+    broadcast();
+  } catch (e) {
+    console.error('broadcast failed:', e); // same as pollJira: a throw here must not crash the watcher
+  }
+});
 setInterval(pollJira, POLL_MS);
 setInterval(() => { for (const res of clients) res.write(': keep-alive\n\n'); }, 25000);
 pollJira();
