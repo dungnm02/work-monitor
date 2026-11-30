@@ -53,6 +53,32 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 - Agent chạy headless, không ai trả lời câu hỏi. Nếu nó bị chặn quyền (ví dụ không được chạy lệnh shell hay gọi tool), thêm quyền vào `JIRA_SYNC_TOOLS` trong `monitor/.env`, cách nhau bằng dấu cách. Skill công ty cần quyền nào thì **chưa biết**; xem `sync.log` để tìm.
 - Skill nằm ngoài thư mục đồng bộ (ví dụ thư mục skill global) thì đặt `JIRA_SYNC_SKILL_DIR` = đường dẫn thư mục skill; Gemini nhận `--include-directories`, Claude nhận `--add-dir` (chạy headless chưa kiểm chứng).
 
+### Gemini: cấp quyền bằng policy file
+
+`--allowed-tools` (thứ `JIRA_SYNC_TOOLS` truyền cho Gemini) đã deprecated; bản Gemini mới có thể bỏ qua nó. Chạy headless, lệnh nào Gemini cần hỏi duyệt (`ask_user`) đều bị coi là **từ chối**. Cách chắc chắn: tạo policy file cấp user `%USERPROFILE%\.gemini\policies\work-monitor.toml` (Linux / macOS: `~/.gemini/policies/`):
+
+```toml
+# Headless runs only (board sync / runner). Interactive sessions keep asking.
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = ["py -3", "python"]
+decision = "allow"
+priority = 100
+interactive = false
+
+[[rule]]
+toolName = "activate_skill"
+decision = "allow"
+priority = 100
+interactive = false
+```
+
+- `commandPrefix` so khớp **đầu lệnh**: agent gọi `py -3 ...` thì `python` không khớp. Lấy đúng lệnh bị từ chối trong `sync.log`.
+- `interactive = false` áp cho **mọi** lượt Gemini headless (cả agent làm task của Runner), không chỉ lượt đồng bộ. Phiên Gemini tương tác vẫn hỏi như cũ.
+- Lệnh có redirect (`>`, `<`…) vẫn bị hỏi dù khớp rule; thêm `allowRedirection = true` vào rule nếu cần.
+- Policy đặt trong `.gemini/policies` của workspace hiện **không có tác dụng** (Gemini đang tắt tầng này) — phải đặt ở thư mục user.
+- Nguồn: [Gemini CLI Policy engine](https://geminicli.com/docs/reference/policy-engine/). Đã thấy ở máy công ty: `run_shell_command(python)` trong `JIRA_SYNC_TOOLS` không cho `py -3` chạy; policy file **chưa kiểm chứng** trên máy thật.
+
 ## Chọn harness / model cho từng agent
 
 - Bấm **⚙ Agents** trên header để chọn harness (claude / gemini / codex / opencode), model và bật/tắt từng agent (skill). Mỗi thay đổi lưu ngay.
