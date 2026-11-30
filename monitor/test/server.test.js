@@ -216,6 +216,48 @@ test('log work: the Jira write succeeded but the event cannot be written → 200
   assert.equal((await card('ABC-105')).logged, 1, 'the log still reached the (mock) Jira');
 });
 
+test('log work: targets = the card or its phase sub-tasks, default = current phase (Part B)', async (t) => {
+  const { localDate } = require('../lib/time');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, '');
+  const { base, post, card } = await startMock(t, events);
+  const today = localDate(new Date());
+
+  // ABC-101: Implement (ABC-109) is In Progress, so it is the current phase.
+  const draft = await (await fetch(`${base}/api/worklog-draft?key=ABC-101`)).json();
+  assert.equal(draft.target, 'ABC-109');
+  assert.deepEqual(draft.targets.map((x) => x.key), ['ABC-101', 'ABC-106', 'ABC-108', 'ABC-109', 'ABC-114']);
+  assert.equal(draft.targets[0].label, 'Task (cha)');
+  const impl = draft.targets.find((x) => x.key === 'ABC-109');
+  assert.deepEqual([impl.oe, impl.logged, impl.remaining], [4, 2, 2]);
+
+  // A target sub-task: the adapter gets its key, the event keeps the parent as task and names the sub-task in issue.
+  assert.deepEqual(await post('/api/worklog', { key: 'ABC-101', target: 'ABC-114', date: today, hours: 0.5 }), [200, { ok: true }]);
+  let lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map(({ task, issue, minutes }) => ({ task, issue, minutes })), [{ task: 'ABC-101', issue: 'ABC-114', minutes: 30 }]);
+  const after = await card('ABC-101');
+  assert.equal(after.phases.find((p) => p.key === 'ABC-114').logged, 0.5, 'the mock logged on the sub-task');
+  assert.equal(after.logged, 6, 'the parent logged is unchanged');
+
+  // The card itself: no issue field, the parent is logged.
+  assert.deepEqual(await post('/api/worklog', { key: 'ABC-101', target: 'ABC-101', date: today, hours: 0.25 }), [200, { ok: true }]);
+  // No target key: the parent card, as before.
+  assert.deepEqual(await post('/api/worklog', { key: 'ABC-105', date: today, hours: 0.25 }), [200, { ok: true }]);
+  lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines[1].issue, undefined, 'target = card → no issue field');
+  assert.equal(lines[2].task, 'ABC-105');
+  assert.equal(lines[2].issue, undefined);
+
+  // Not a phase sub-task of this card (ABC-102 belongs to another card, ABC-999 does not exist): 400, nothing written.
+  for (const target of ['ABC-102', 'ABC-999', 'ABC-115', 42, '']) {
+    const [code, out] = await post('/api/worklog', { key: 'ABC-101', target, date: today, hours: 0.25 });
+    assert.equal(code, 400, String(target));
+    assert.equal(out.reason, 'Sub-task không thuộc thẻ này', String(target));
+  }
+  assert.equal(fs.readFileSync(events, 'utf8').trim().split('\n').length, 3, 'no event for rejected targets');
+});
+
 test('runner on: cards carry resumable action ids from sessions.json', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');
