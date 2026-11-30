@@ -11,7 +11,8 @@ const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 function tempRepo() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-'));
+  // realpath: Windows os.tmpdir() may be an 8.3 short path (MANH~1.DUN); git reports the long one.
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-')));
   const repo = path.join(root, 'fe-app');
   fs.mkdirSync(repo);
   git(repo, 'init', '-q', '-b', 'main');
