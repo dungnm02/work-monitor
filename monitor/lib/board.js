@@ -90,6 +90,7 @@ function columnFromEvent(ev) {
       return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}` };
     case 'run-end':
       if (ev.status && ev.status.status) return fromStatus(ev);
+      if (ev.timedOut) return { column: 'you', reason: `Quá thời gian — đã dừng ${ev.action}`, blocked: true };
       if (ev.canceled) return { column: 'you', reason: `Đã huỷ ${ev.action}` };
       if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem log` };
       if (ev.limit) return { column: 'you', reason: `Hết quota harness — ${ev.limit.resets ? `reset ${ev.limit.resets}` : 'thử lại sau'}` };
@@ -121,6 +122,16 @@ function fromStatus(ev) {
 function statusFields(s) {
   const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
   return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null, findings: s.findings || null, size: s.size || null };
+}
+
+// Interactive session that stays "AI đang chạy" after its last prompt for stallMin minutes -> { minutes }, else null.
+// Only a hook prompt counts: runner runs ('▶ …') have their own silence warning, and a manual move to 'ai' is not a prompt.
+function stallInfo(card, nowMs, stallMin) {
+  if (!card || card.column !== 'ai' || card.reason !== 'AI đang chạy' || !card.since) return null;
+  const since = Date.parse(card.since);
+  if (!Number.isFinite(since)) return null;
+  const minutes = (nowMs - since) / 60000;
+  return minutes >= stallMin ? { minutes: Math.floor(minutes) } : null;
 }
 
 function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
@@ -318,4 +329,4 @@ function taskKeyFromBranch(branch) {
   return m ? m[1].toUpperCase() : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, canMove, priority, taskKeyFromBranch, baLinks };
+module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, stallInfo, canMove, priority, taskKeyFromBranch, baLinks };

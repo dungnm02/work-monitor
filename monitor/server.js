@@ -5,7 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { buildBoard, canMove, parsePhases, WIP_COLUMNS } = require('./lib/board');
+const { buildBoard, canMove, parsePhases, stallInfo, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
 const { listAgents, saveAgent } = require('./lib/agents');
@@ -19,6 +19,8 @@ const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl'
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
 const EVENTS = eventsPath();
 const WIP = { limit: Number(process.env.WIP_LIMIT || 2), reviewLimit: Number(process.env.WIP_REVIEW_LIMIT || 1) };
+// Minutes an interactive AI session may stay without a new message before the card warns (warning only).
+const STALL_MIN = Number(process.env.WATCH_STALL_MIN) > 0 ? Number(process.env.WATCH_STALL_MIN) : 20;
 // JIRA_PHASES overrides the sub-task phases on the card; a bad value is ignored (defaults stay).
 function phasesFromEnv(raw) {
   if (!raw) return undefined;
@@ -86,13 +88,16 @@ function state() {
   const today = localDate(new Date());
   const daysOff = daysOffFor(events, weekOf(today));
   const calib = calibration(board.cards);
+  const nowMs = Date.now();
   for (const c of board.cards) {
     c.docs = [...c.docs, ...agentDocs(c)];
     c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
     c.time = timeBadge(c, { today, daysOff, calib });
+    c.stall = stallInfo(c, nowMs, STALL_MIN);
   }
   board.capacity = capacity(board.cards, { today, daysOff });
   let agents = [];
+  const running = runner ? runner.running() : [];
   if (runner) {
     agents = listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig);
     const off = new Set(agents.filter((a) => !a.enabled).map((a) => a.name));
@@ -104,13 +109,16 @@ function state() {
       c.resumable = runner.resumable(c.key, c.cwd);
       c.suggest = c.column === 'done' || c.running ? null : suggestAction(c);
       if (c.suggest && off.has(ACTIONS[c.suggest].skill)) c.suggest = null;
+      const r = running.find((x) => x.key === c.key);
+      c.silent = !!(r && r.silent);
+      c.lastOutputAt = r ? r.lastOutputAt : null;
     }
   }
   return {
     ...board,
     jira: { adapter: adapter.name, error: jiraError, ...(adapter.syncState ? adapter.syncState() : {}) },
     runner: runner
-      ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: harnessNames(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running: runner.running() }
+      ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: harnessNames(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running }
       : { enabled: false },
     generatedAt: new Date().toISOString(),
   };
@@ -386,5 +394,13 @@ fs.watchFile(EVENTS, { interval: 1000 }, () => {
   }
 });
 setInterval(pollJira, POLL_MS);
+// Silence and stall change with time, not with events: re-send the state every minute (broadcast skips unchanged JSON).
+setInterval(() => {
+  try {
+    broadcast();
+  } catch (e) {
+    console.error('broadcast failed:', e);
+  }
+}, 60000);
 setInterval(() => { for (const res of clients) res.write(': keep-alive\n\n'); }, 25000);
 pollJira();
