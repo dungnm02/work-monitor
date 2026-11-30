@@ -86,6 +86,7 @@ Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối co
 - `self-review`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` → agent không cần quyền shell.
 - Mỗi task **chỉ một lượt chạy cùng lúc**; luật WIP kiểm tra trước khi chạy.
 - Log: `.agent-work/<KEY>/runs/<thời-điểm>-<hành-động>.log` trong worktree, xem được trên board. Có nút **Huỷ**.
+- **Rule / skill local** (`AGENTS.md`, `.gemini/`, `.agents/skills/`… chưa commit hoặc bị gitignore) **không có** trong worktree, vì worktree chỉ có file đã commit. Đặt `RUNNER_LOCAL_FILES` (đường dẫn tương đối với repo, cách nhau bằng dấu cách) để board chép chúng vào worktree **trước mỗi lần chạy** (luôn là bản mới nhất). File đã track không bị ghi đè (báo cảnh báo trong log). Bản chép được thêm vào `info/exclude` nên agent không commit nhầm. Gemini chỉ đọc `AGENTS.md` khi `.gemini/settings.json` có `"context": {"fileName": "AGENTS.md"}` (chưa kiểm chứng).
 
 ### Phiên (session) — chỉ Claude
 - Mỗi cặp (task, hành động) **không phải review** giữ một phiên headless; id lưu ở `.agent-work/<KEY>/sessions.json` (lưu **trước** khi chạy → lượt bị huỷ / hết quota vẫn tiếp tục được).
@@ -122,6 +123,7 @@ RUNNER_BASE_BRANCH=main
 # RUNNER_WORKTREE_ROOT=C:/work/fe-app-worktrees
 RUNNER_HARNESS=claude            # công ty: gemini
 # RUNNER_REVIEW_HARNESS=claude    # mặc định = RUNNER_HARNESS
+# RUNNER_LOCAL_FILES=AGENTS.md .gemini .agents/skills   # file local chép vào worktree trước mỗi lần chạy (xem mục 3)
 # RUNNER_AGENTS_FILE=...           # cài đặt ⚙ Agents; mặc định ~/.work-monitor/agents.json
 # RUNNER_EDITOR=code --profile review   # nút 📝 Editor; mặc định: code (smerge, zed… chưa kiểm chứng trên Windows)
 ```
