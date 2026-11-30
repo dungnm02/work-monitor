@@ -277,7 +277,7 @@ function renderCapacity(cap) {
 }
 
 function cardHtml(c) {
-  const key = c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.key)}</a>` : `<b>${esc(c.key)}</b>`;
+  const key = /^https?:\/\//i.test(c.url || '') ? `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.key)}</a>` : `<b>${esc(c.key)}</b>`;
   return `<article class="card${c.blocked ? ' blocked' : ''}" draggable="true" data-key="${esc(c.key)}">
     <div class="top">${key}
       ${c.type === 'review' ? '<span class="chip review">Review</span>' : ''}

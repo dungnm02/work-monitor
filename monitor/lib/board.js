@@ -143,7 +143,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       blocked: !!extra.blocked,
       since: extra.ts || null,
       repo: extra.repo || null,
-      url: issue.url || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${issue.key}` : null),
+      url: safeUrl(issue.url) || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${issue.key}` : null),
       docs: baLinks(issue.description),
       cwd: lastCwd.get(issue.key) || null,
       oe: hours(issue.oe),
@@ -159,6 +159,9 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   sortCards(cards);
   return { sprint, columns: COLUMNS, cards, wip: wipState(cards, wip) };
 }
+
+// Only http(s) links: a javascript: or data: URL from the sprint file must never reach an href.
+const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 
 function wipState(cards, { limit, reviewLimit }) {
   const inWip = cards.filter((c) => WIP_COLUMNS.has(c.column));

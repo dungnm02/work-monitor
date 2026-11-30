@@ -329,3 +329,13 @@ test('cards carry BA links and the repo dir of the latest event (root over cwd)'
   assert.deepEqual(b.cards.find((x) => x.key === 'ABC-103').docs, []);
   assert.equal(b.cards.find((x) => x.key === 'ABC-103').cwd, null);
 });
+
+test('card url: only http(s) from the issue; javascript: falls back to the jiraBase link or null', () => {
+  const issue = (url) => [{ key: 'ABC-7', summary: 'Task', subtask: false, statusCategory: 'new', url }];
+  const withBase = buildBoard({ sprint: null, issues: issue('javascript:alert(1)'), events: [], jiraBase: 'https://jira.example/' });
+  assert.equal(withBase.cards[0].url, 'https://jira.example/browse/ABC-7');
+  const noBase = buildBoard({ sprint: null, issues: issue('javascript:alert(1)'), events: [] });
+  assert.equal(noBase.cards[0].url, null);
+  const good = buildBoard({ sprint: null, issues: issue('https://jira.example/browse/ABC-7'), events: [] });
+  assert.equal(good.cards[0].url, 'https://jira.example/browse/ABC-7');
+});
