@@ -295,7 +295,7 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, { ok: true, syncing: true, started });
         }
         await pollJira();
-        return send(res, 200, { ok: true });
+        return send(res, 200, jiraError ? { ok: false, reason: jiraError } : { ok: true });
       }
       if (url.pathname === '/api/run') {
         if (!runner) return send(res, 400, { ok: false, reason: 'Chưa cấu hình RUNNER_REPO trong monitor/.env' });
