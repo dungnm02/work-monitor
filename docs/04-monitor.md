@@ -53,12 +53,16 @@ Link tài liệu dưới tiêu đề thẻ: `📘 BA` / `BA 1`, `BA 2`… là tr
 
 ### Pha (sub-task) trên thẻ
 
-Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement**, **Self test**. Thẻ hiện chúng thành một dải chip theo thứ tự pha (chỉ đọc từ Jira, board **không ghi gì lên Jira**):
+Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement**, **Self test**. Thẻ hiện chúng thành một dải chip theo thứ tự pha. Board chỉ đọc Jira khi hiển thị; đổi trạng thái sub-task chỉ xảy ra khi bạn xác nhận một đề xuất (xem dưới):
 
 - ✓ đã Done · ● đang In Progress · ○ chưa bắt đầu. Chip bấm được mở sub-task trên Jira.
 - Chip của **pha hiện tại** được tô nổi (viền và màu accent). Dòng `Bước: <tên ngắn> (P5)` nằm ngay dưới dải.
 - Nút ⏱ log giờ có ô **Log vào** để chọn Task cha hoặc một sub-task pha; mặc định là sub-task của pha hiện tại. Giờ vẫn ghi vào sub-task đã chọn trên Jira khi bạn bấm Log (mỗi lần log một lần bấm, board không tự ghi Jira).
 - ⚠ nếu pha hiện tại chưa In Progress, hoặc một pha trước chưa Done (chỉ để nhắc, không đổi cột).
+- **Đề xuất đổi trạng thái**: cùng lúc đó thẻ hiện dòng `🔄 Đề xuất Jira: Design → Done · Implement → In Progress` và nút **Xem & xác nhận**. Pha trước chưa Done → đề xuất Done; sub-task của pha hiện tại còn To Do → đề xuất In Progress. Không có pha hiện tại thì không có đề xuất.
+- Hộp xác nhận liệt kê từng thay đổi, đã tick sẵn. Bỏ tick mục không muốn đổi, rồi bấm **Ghi lên Jira**: chỉ lúc này board mới gửi lên Jira (tối đa 10 mục mỗi lần). Board không tự ghi và không có hẹn giờ ghi.
+- Nếu có mục lỗi, thông báo đỏ nêu rõ mục nào lỗi và vì sao; mục lỗi có nút **Thử lại** trong ⏳ Tiến trình. Khi không nhận được trả lời (hết thời gian chờ, mất kết nối), không có nút thử lại: Jira có thể đã đổi, hãy kiểm tra Jira trước.
+- Với `JIRA_ADAPTER=agent`, nút là **Xếp hàng gửi lên Jira**: thay đổi nằm trong `worklog-outbox.jsonl` và agent gửi ở lần đồng bộ tới. Thẻ chỉ đổi khi sprint được tải lại.
 - Sub-task không khớp pha nào, hoặc chứa "fix", bị bỏ qua. Sub-task Review vẫn là thẻ Review như cũ.
 
 Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`); nếu bước không thuộc pha nào có trên thẻ, lấy pha đầu tiên đang In Progress.
@@ -123,7 +127,7 @@ flowchart LR
 {"ts":"2026-11-29T10:02:11Z","source":"claude-hook","event":"Stop","task":"ABC-123","cwd":"C:/work/fe-app","session":"…"}
 ```
 
-Sự kiện do board ghi: `move` (kéo thẻ), `days-off` (ngày nghỉ của tuần, không có `task`, dòng mới nhất của tuần thắng) và `worklog` (sau khi log vào Jira thành công; `remainingMinutes` khi có set remaining, `reason` = comment khi remaining được set cao hơn mức Jira tự trừ — dùng cho báo cáo estimate):
+Sự kiện do board ghi: `move` (kéo thẻ), `days-off` (ngày nghỉ của tuần, không có `task`, dòng mới nhất của tuần thắng), `worklog` (sau khi log vào Jira thành công; `remainingMinutes` khi có set remaining, `reason` = comment khi remaining được set cao hơn mức Jira tự trừ — dùng cho báo cáo estimate) và `transition` (mỗi sub-task đổi trạng thái thành công sau khi xác nhận; `issue` là sub-task, `to` là `indeterminate` hoặc `done`; không đổi cột thẻ):
 
 ```json
 {"ts":"2026-11-29T10:05:00Z","source":"board","event":"days-off","week":"2026-11-30","days":["2026-12-01"]}

@@ -6,6 +6,7 @@ const path = require('path');
 
 function mockAdapter(file = path.join(__dirname, '..', 'mock', 'sprint.json')) {
   const logs = new Map(); // key -> [{ sec, remainingSec }]; in memory only, sprint.json is never written
+  const moves = new Map(); // key -> statusCategory set by transition(); in memory only, applied on the next getSprint
   return {
     name: 'mock',
     async getSprint() {
@@ -16,12 +17,16 @@ function mockAdapter(file = path.join(__dirname, '..', 'mock', 'sprint.json')) {
           // adjustEstimate=new sets it; auto subtracts, floors at 0, keeps null
           it.remaining = remainingSec != null ? remainingSec : it.remaining == null ? null : Math.max(0, it.remaining - sec);
         }
+        if (moves.has(it.key)) it.statusCategory = moves.get(it.key);
       }
       return data;
     },
     async logWork(key, { minutes, remainingMinutes }) {
       if (!logs.has(key)) logs.set(key, []);
       logs.get(key).push({ sec: minutes * 60, remainingSec: remainingMinutes == null ? null : remainingMinutes * 60 });
+    },
+    async transition(key, to) {
+      moves.set(key, to);
     },
   };
 }
@@ -57,6 +62,15 @@ function restAdapter({ base, email, token, boardId, startField = 'customfield_10
       const body = { timeSpent: `${minutes}m`, started };
       if (comment) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: comment }] }] };
       await post(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?${adjust}`, body);
+    },
+    // to: 'indeterminate' (In Progress) | 'done'. Picks the first transition whose target status is in that category.
+    // Jira REST v3 GET/POST /issue/{key}/transitions as documented; UNVERIFIED against the company Jira.
+    async transition(key, to) {
+      const k = encodeURIComponent(key);
+      const { transitions } = await get(`/rest/api/3/issue/${k}/transitions`);
+      const t = (transitions || []).find((x) => x.to && x.to.statusCategory && x.to.statusCategory.key === to);
+      if (!t) throw new Error(`Không có transition sang ${to === 'done' ? 'Done' : 'In Progress'} cho ${key}`);
+      await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: t.id } });
     },
     async getSprint() {
       const sprints = await get(`/rest/agile/1.0/board/${boardId}/sprint?state=active`);

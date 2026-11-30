@@ -211,6 +211,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       phases,
       phase,
       phaseHint: phaseHint(phases, phase),
+      proposals: proposalsFor(phases, phase),
       next: extra.next || null,
       skill: extra.skill || null,
       mode: extra.mode || null,
@@ -274,6 +275,19 @@ function phaseHint(phases, phase) {
   return earlier ? `${earlier.label} chưa Done trên Jira` : null;
 }
 
+// Sub-task status changes the board proposes (applied only after the user confirms): every earlier phase not Done -> done,
+// and the current phase's sub-task still To Do -> indeterminate (In Progress). [] without a current phase.
+function proposalsFor(phases, phase) {
+  if (!phase) return [];
+  const idx = phases.findIndex((p) => p.id === phase);
+  const cur = phases[idx];
+  const out = phases.slice(0, idx)
+    .filter((p) => p.statusCategory !== 'done')
+    .map((p) => ({ issue: p.key, label: p.label, to: 'done' }));
+  if (cur.statusCategory === 'new') out.push({ issue: cur.key, label: cur.label, to: 'indeterminate' });
+  return out;
+}
+
 // Only http(s) links: a javascript: or data: URL from the sprint file must never reach an href.
 const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 
@@ -329,4 +343,4 @@ function taskKeyFromBranch(branch) {
   return m ? m[1].toUpperCase() : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, stallInfo, canMove, priority, taskKeyFromBranch, baLinks };
+module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks };

@@ -108,9 +108,9 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
 });
 
 // WM-20 helpers: spawn a mock-Jira server (never the real Jira), wait for it, read the page token.
-async function startMock(t, events) {
+async function startMock(t, events, extra = {}) {
   const port = 40000 + Math.floor(Math.random() * 20000);
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -343,4 +343,171 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   assert.equal(stale.status, 409);
   assert.equal((await post({ ...edit, name: 'nope' })).status, 404);
   assert.equal((await fetch(`${base}/api/skill?name=plan-writer`)).status, 200);
+});
+
+// WM-26: a local fake of the Jira REST endpoints the board reads and transitions (never the real Jira).
+async function fakeJira(t, { failKey = null } = {}) {
+  const posted = [];
+  const issue = (key, summary, cat, parent) => ({ key, fields: { summary, issuetype: { subtask: !!parent }, status: { statusCategory: { key: cat } }, ...(parent && { parent: { key: parent } }) } });
+  const issues = [issue('ABC-101', 'Task login', 'indeterminate'), issue('ABC-109', 'Implement login', 'indeterminate', 'ABC-101'), issue('ABC-114', 'Self test login', 'new', 'ABC-101')];
+  const srv = http.createServer((req, res) => {
+    const json = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/rest/agile/1.0/board/1/sprint') return json(200, { values: [{ id: 7, name: 'Sprint T' }] });
+    if (u.pathname === '/rest/agile/1.0/sprint/7/issue') return json(200, { total: issues.length, issues });
+    const m = /^\/rest\/api\/3\/issue\/([^/]+)\/transitions$/.exec(u.pathname);
+    if (m && req.method === 'GET') return json(200, { transitions: [{ id: '21', to: { statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { statusCategory: { key: 'done' } } }] });
+    if (m && req.method === 'POST') {
+      const key = decodeURIComponent(m[1]);
+      let data = '';
+      req.on('data', (c) => { data += c; });
+      req.on('end', () => {
+        posted.push({ key, body: JSON.parse(data) });
+        if (key === failKey) return json(500, { errorMessages: ['boom'] });
+        const it = issues.find((i) => i.key === key);
+        if (it) it.fields.status.statusCategory.key = JSON.parse(data).transition.id === '31' ? 'done' : 'indeterminate';
+        res.writeHead(204);
+        res.end();
+      });
+      return;
+    }
+    json(404, {});
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => srv.close());
+  return { url: `http://127.0.0.1:${srv.address().port}`, posted };
+}
+
+// A phase-stop event on ABC-101 (P9 = Self test): proposals = Implement -> Done, Self test -> In Progress.
+const SELFTEST_STOP = (task) => JSON.stringify({ ts: '2026-11-29T10:00:00Z', task, event: 'stop', status: { status: 'needs-human', step: 'P9', next: 'x' } }) + '\n';
+
+test('transition: proposals on the card, POST /api/transition validation, mock apply, event (WM-26)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
+  const { post, card } = await startMock(t, events);
+
+  const c0 = await card('ABC-101');
+  assert.deepEqual(c0.proposals, [
+    { issue: 'ABC-109', label: 'Implement', to: 'done' },
+    { issue: 'ABC-114', label: 'Self test', to: 'indeterminate' },
+  ]);
+  assert.deepEqual((await card('ABC-102')).proposals, [], 'no phase event: nothing proposed');
+
+  assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }, {}))[0], 403, 'no token');
+  const bad = [
+    ['bad key', { key: 'abc', items: [{ issue: 'ABC-109', to: 'done' }] }, /Mã task/],
+    ['not a card', { key: 'ZZZ-1', items: [{ issue: 'ABC-109', to: 'done' }] }, /Không có thẻ/],
+    ['no items', { key: 'ABC-101', items: [] }, /1 đến 10/],
+    ['11 items', { key: 'ABC-101', items: Array.from({ length: 11 }, () => ({ issue: 'ABC-109', to: 'done' })) }, /1 đến 10/],
+    ['issue of another card', { key: 'ABC-101', items: [{ issue: 'ABC-116', to: 'done' }] }, /Sub-task không thuộc thẻ/],
+    ['the card itself', { key: 'ABC-101', items: [{ issue: 'ABC-101', to: 'done' }] }, /Sub-task không thuộc thẻ/],
+    ['to new', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'new' }] }, /Trạng thái đích/],
+    ['to string', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 5 }] }, /Trạng thái đích/],
+    ['null body', null, /Mã task/],
+  ];
+  for (const [name, body, reason] of bad) {
+    const [code, out] = await post('/api/transition', body);
+    assert.equal(code, 400, name);
+    assert.equal(out.ok, false, name);
+    assert.match(out.reason, reason, name);
+  }
+  assert.equal(fs.readFileSync(events, 'utf8').trim().split('\n').length, 1, 'no event for rejected requests');
+
+  const [code, out] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] });
+  assert.deepEqual([code, out], [200, { ok: true, results: [{ issue: 'ABC-109', ok: true }], queued: false }]);
+  let c = await card('ABC-101');
+  for (let i = 0; i < 30 && c.phases.find((p) => p.key === 'ABC-109').statusCategory !== 'done'; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    c = await card('ABC-101');
+  }
+  assert.equal(c.phases.find((p) => p.key === 'ABC-109').statusCategory, 'done', 'the mock applied it');
+  assert.equal(c.phases.find((p) => p.key === 'ABC-114').statusCategory, 'new', 'the other sub-task is untouched');
+  const lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const tr = lines.filter((l) => l.event === 'transition');
+  assert.deepEqual(tr.map(({ source, task, issue, to }) => ({ source, task, issue, to })), [{ source: 'board', task: 'ABC-101', issue: 'ABC-109', to: 'done' }]);
+  assert.equal(c.column, 'you', 'a transition does not move the card');
+});
+
+test('transition: partial failure is 200 ok:false with per-item results; the agent adapter queues (WM-26)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
+  const jira = await fakeJira(t, { failKey: 'ABC-114' });
+  const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'rest', JIRA_BASE_URL: jira.url, JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'x', JIRA_BOARD_ID: '1' });
+  assert.equal((await card('ABC-101')).proposals.length, 2, 'proposals come from the REST sprint');
+
+  const [code, out] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }, { issue: 'ABC-114', to: 'indeterminate' }] });
+  assert.equal(code, 200);
+  assert.equal(out.ok, false);
+  assert.equal(out.queued, false);
+  assert.equal(out.results.length, 2);
+  assert.deepEqual(out.results[0], { issue: 'ABC-109', ok: true });
+  assert.equal(out.results[1].issue, 'ABC-114');
+  assert.equal(out.results[1].ok, false);
+  assert.match(out.results[1].error, /Jira 500/);
+  assert.deepEqual(jira.posted.map((p) => [p.key, p.body]), [['ABC-109', { transition: { id: '31' } }], ['ABC-114', { transition: { id: '21' } }]]);
+  const tr = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.event === 'transition');
+  assert.deepEqual(tr.map((l) => l.issue), ['ABC-109'], 'one event per success only');
+
+  // Agent adapter: the change is queued in the outbox, nothing is sent to Jira here.
+  const dir = path.join(tmp, 'agent');
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  const agent = await startMock(t, path.join(tmp, 'events-agent.jsonl'), { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
+  fs.writeFileSync(path.join(tmp, 'events-agent.jsonl'), SELFTEST_STOP('ABC-101'));
+  const [code2, out2] = await agent.post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] });
+  assert.deepEqual([code2, out2.ok, out2.queued], [200, true, true]);
+  const outbox = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(outbox.map(({ type, key, to }) => ({ type, key, to })), [{ type: 'transition', key: 'ABC-109', to: 'done' }]);
+});
+
+test('transition: stale dialog -> skipped, no write and no event; agent duplicate -> skipped, no second outbox line (WM-26)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
+  const { post, card } = await startMock(t, events);
+  const eventCount = () => fs.readFileSync(events, 'utf8').trim().split('\n').filter((l) => JSON.parse(l).event === 'transition').length;
+
+  // ABC-109 is In Progress: asking for In Progress again is a no-op.
+  assert.deepEqual(await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'indeterminate' }] }), [200, { ok: true, results: [{ issue: 'ABC-109', ok: true, skipped: 'đã đúng trạng thái' }], queued: false }]);
+  assert.equal(eventCount(), 0, 'no event for a skipped item');
+  assert.equal((await card('ABC-101')).phases.find((p) => p.key === 'ABC-109').statusCategory, 'indeterminate');
+
+  // Applied once, then the same request again (stale dialog): skipped the second time.
+  assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }))[1].ok, true);
+  for (let i = 0; i < 30 && (await card('ABC-101')).phases.find((p) => p.key === 'ABC-109').statusCategory !== 'done'; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(eventCount(), 1);
+  const [code, out] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] });
+  assert.deepEqual([code, out.ok, out.results], [200, true, [{ issue: 'ABC-109', ok: true, skipped: 'đã đúng trạng thái' }]]);
+  assert.equal(eventCount(), 1, 'no second event');
+});
+
+test('agent queue: a queued change is shown as queued, not as a proposal; the same request again is skipped (WM-26)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const dir = path.join(tmp, 'agent');
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
+  const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
+  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+
+  assert.equal((await card('ABC-101')).proposals.length, 2);
+  assert.equal(await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }).then((r) => r[1].queued), true);
+  let c = await card('ABC-101');
+  assert.deepEqual(c.queuedTransitions, [{ issue: 'ABC-109', label: 'Implement', to: 'done' }]);
+  assert.deepEqual(c.proposals, [{ issue: 'ABC-114', label: 'Self test', to: 'indeterminate' }], 'the queued one is no longer a proposal');
+  assert.equal(outbox().length, 1);
+
+  // The same change again while it waits: skipped, not queued twice.
+  assert.deepEqual(await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }), [200, { ok: true, results: [{ issue: 'ABC-109', ok: true, skipped: 'đã xếp hàng' }], queued: true }]);
+  assert.equal(outbox().length, 1, 'no second line');
+
+  // A different target for the same issue is a new change, not a duplicate.
+  assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-114', to: 'indeterminate' }] }))[1].results[0].skipped, undefined);
+  assert.equal(outbox().length, 2);
+  c = await card('ABC-101');
+  assert.deepEqual(c.queuedTransitions.map((q) => q.issue), ['ABC-109', 'ABC-114']);
+  assert.deepEqual(c.proposals, []);
 });

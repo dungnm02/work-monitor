@@ -477,3 +477,32 @@ test('stallInfo: a hook prompt older than stallMin -> minutes; fresh, runner run
   assert.equal(stallInfo({ ...prompt, reason: 'Bạn chuyển tay' }, now, 20), null, 'manual move to ai');
   assert.equal(stallInfo({ ...prompt, since: null }, now, 20), null, 'no time');
 });
+
+// Proposed sub-task status changes (WM-26): earlier phases not Done -> done, the current phase still To Do -> indeterminate.
+test('proposals: earlier phase not Done -> done, current phase To Do -> indeterminate (in phase order)', () => {
+  const issues = [task('Q-1'), sub('Q-2', 'Analyze x', 'done', 'Q-1'), sub('Q-3', 'Design x', 'indeterminate', 'Q-1'), sub('Q-4', 'Implement x', 'new', 'Q-1')];
+  const ev = [{ task: 'Q-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P5' } }];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'Q-1');
+  assert.equal(card.phase, 'implement');
+  assert.deepEqual(card.proposals, [
+    { issue: 'Q-3', label: 'Design', to: 'done' },
+    { issue: 'Q-4', label: 'Implement', to: 'indeterminate' },
+  ]);
+});
+
+test('proposals: an earlier phase still To Do is proposed Done too', () => {
+  const issues = [task('Q-1'), sub('Q-2', 'Analyze x', 'new', 'Q-1'), sub('Q-3', 'Implement x', 'indeterminate', 'Q-1')];
+  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [] }), 'Q-1');
+  assert.equal(card.phase, 'implement');
+  assert.deepEqual(card.proposals, [{ issue: 'Q-2', label: 'Analyze', to: 'done' }]);
+});
+
+test('proposals: none when the phases are consistent, none without a phase', () => {
+  const consistent = [task('Q-1'), sub('Q-2', 'Analyze x', 'done', 'Q-1'), sub('Q-3', 'Design x', 'done', 'Q-1'), sub('Q-4', 'Implement x', 'indeterminate', 'Q-1'), sub('Q-5', 'Self test x', 'new', 'Q-1')];
+  assert.deepEqual(phaseCard(buildBoard({ sprint: {}, issues: consistent, events: [] }), 'Q-1').proposals, []);
+  const noPhase = [task('Q-9'), sub('Q-10', 'Analyze x', 'new', 'Q-9'), sub('Q-11', 'Implement x', 'new', 'Q-9')];
+  const card = phaseCard(buildBoard({ sprint: {}, issues: noPhase, events: [] }), 'Q-9');
+  assert.equal(card.phase, null);
+  assert.deepEqual(card.proposals, []);
+  assert.deepEqual(phaseCard(buildBoard({ sprint: {}, issues: [task('Q-8')], events: [] }), 'Q-8').proposals, []);
+});

@@ -134,3 +134,40 @@ test('adapter selection and missing config', () => {
   assert.equal(adapterFromEnv({}).name, 'mock');
   assert.throws(() => adapterFromEnv({ JIRA_ADAPTER: 'rest', JIRA_BASE_URL: 'x' }), /JIRA_EMAIL/);
 });
+
+test('rest transition: picks the first transition whose target is in the category, POSTs its id', async () => {
+  const transitions = [
+    { id: '11', to: { statusCategory: { key: 'new' } } },
+    { id: '21', to: { statusCategory: { key: 'indeterminate' } } },
+    { id: '31', to: { statusCategory: { key: 'done' } } },
+    { id: '32', to: { statusCategory: { key: 'done' } } },
+  ];
+  const calls = stubFetch([[/\/rest\/api\/3\/issue\/ABC-1\/transitions$/, () => ({ transitions })]]);
+  await restAdapter(cfg).transition('ABC-1', 'done');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, 'https://acme.atlassian.net/rest/api/3/issue/ABC-1/transitions');
+  assert.equal(calls[1].opts.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[1].opts.body), { transition: { id: '31' } });
+  const calls2 = stubFetch([[/transitions$/, () => ({ transitions })]]);
+  await restAdapter(cfg).transition('ABC-1', 'indeterminate');
+  assert.deepEqual(JSON.parse(calls2[1].opts.body), { transition: { id: '21' } });
+});
+
+test('rest transition: no transition into that category -> Error, nothing POSTed; key is URL-encoded', async () => {
+  const calls = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '11', to: { statusCategory: { key: 'new' } } }] })]]);
+  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'done'), /Không có transition sang Done cho ABC-1/);
+  assert.equal(calls.length, 1, 'only the GET');
+  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'indeterminate'), /Không có transition sang In Progress/);
+  const enc = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '5', to: { statusCategory: { key: 'done' } } }] })]]);
+  await restAdapter(cfg).transition('AB C/1', 'done');
+  assert.equal(enc[0].url, 'https://acme.atlassian.net/rest/api/3/issue/AB%20C%2F1/transitions');
+});
+
+test('mock transition: the new statusCategory shows on the next getSprint (in memory only)', async () => {
+  const adapter = mockAdapter();
+  const before = (await adapter.getSprint()).issues.find((i) => i.key === 'ABC-109').statusCategory;
+  assert.equal(before, 'indeterminate');
+  await adapter.transition('ABC-109', 'done');
+  assert.equal((await adapter.getSprint()).issues.find((i) => i.key === 'ABC-109').statusCategory, 'done');
+  assert.equal((await mockAdapter().getSprint()).issues.find((i) => i.key === 'ABC-109').statusCategory, 'indeterminate', 'a new adapter starts from the file');
+});
