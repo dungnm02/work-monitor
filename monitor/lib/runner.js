@@ -118,7 +118,8 @@ function ensureWorktree({ repo, base, root, key, title }) {
   const wtPath = worktrees(repo).get(key);
   if (wtPath) return { dir: wtPath, created: false };
   const dir = path.join(root, key);
-  const existing = git(repo, ['branch', '--list', `feature/${key}*`, '--format=%(refname:short)']).split('\n').filter(Boolean);
+  // `feature/ABC-1*` also matches ABC-12: keep only this task's own branches.
+  const existing = git(repo, ['branch', '--list', `feature/${key}*`, '--format=%(refname:short)']).split('\n').filter((b) => b === `feature/${key}` || b.startsWith(`feature/${key}-`));
   const branch = existing[0] || `feature/${key}${slugify(title) ? '-' + slugify(title) : ''}`;
   fs.mkdirSync(root, { recursive: true });
   if (existing[0]) git(repo, ['worktree', 'add', dir, branch]);
