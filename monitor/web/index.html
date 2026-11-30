@@ -93,7 +93,7 @@
   .form input, .form select, .form textarea { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
   #workDlg { width: min(460px, 92vw); }
   #workDlg .actions { padding: 0 16px 12px; justify-content: flex-end; }
-  .prompt { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--ai-line); padding: 8px 12px; border-radius: 12px; z-index: 3; }
+  .prompt { position: fixed; bottom: 16px; right: 16px; display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--ai-line); padding: 8px 12px; border-radius: 12px; z-index: 5; }
   #agentsDlg { width: min(640px, 94vw); }
   .agents-hint { margin: 0; padding: 10px 16px 0; color: var(--muted); font-size: 12px; }
   .agents { display: grid; gap: 10px; padding: 12px 16px 16px; max-height: 70vh; overflow: auto; }
@@ -106,7 +106,7 @@
   .agent-ctl select, .agent-ctl input[type="text"] { font: inherit; min-height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
   .agent-ctl input[type="text"] { width: 150px; max-width: 100%; }
   .prompt[hidden] { display: none; }
-  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 10px; max-width: min(90vw, 520px); }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--danger); color: #fff; padding: 10px 14px; border-radius: 10px; max-width: min(90vw, 520px); z-index: 5; }
   .toast.ok { background: var(--ok); }
   .toast.busy { background: var(--chip); color: var(--text); }
   /* ⏳ Tiến trình: side panel with running / finished actions */
@@ -218,17 +218,17 @@ const COLS = {
 };
 const TOKEN = '__WM_TOKEN__';
 const REQ_TIMEOUT_MS = 30000;
-const TIMEOUT_MSG = 'Server không phản hồi (30s)';
-// Every request gets a 30 s cap; a timeout or a dropped connection becomes a plain Error with a Vietnamese message.
-async function request(url, init) {
+const REFRESH_TIMEOUT_MS = 120000; // REST refresh waits on Jira paging
+// Every request gets a cap (30 s unless given); a timeout or a dropped connection becomes a plain Error with a Vietnamese message.
+async function request(url, init, ms = REQ_TIMEOUT_MS) {
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(REQ_TIMEOUT_MS) });
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
   } catch (err) {
-    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw new Error(TIMEOUT_MSG);
+    if (err && (err.name === 'TimeoutError' || err.name === 'AbortError')) throw new Error(`Server không phản hồi (${Math.round(ms / 1000)}s)`);
     throw new Error('Mất kết nối tới board');
   }
 }
-const post = (url, body) => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WM-Token': TOKEN }, body: JSON.stringify(body || {}) });
+const post = (url, body, ms) => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-WM-Token': TOKEN }, body: JSON.stringify(body || {}) }, ms);
 const get = (url) => request(url);
 let current = null;
 let prevColumn = null; // key -> column from the previous update (null = first load, no notifications)
@@ -267,8 +267,9 @@ function trimActivity() {
 }
 // promiseFn resolves { ok, detail } or throws (a thrown error becomes an error item). Returns the outcome.
 // retry (optional) is shown as a 'Thử lại' button on the item when it fails.
-async function track(label, promiseFn, retry) {
-  const item = { id: ++actSeq, label, status: 'running', detail: '', startedAt: Date.now(), endedAt: 0, retry: retry || null };
+// meta (optional) adds fields to the item: { kind: 'run', key } marks a 'Chạy …' item, so the server run with that key replaces it in the list.
+async function track(label, promiseFn, retry, meta) {
+  const item = { id: ++actSeq, label, status: 'running', detail: '', startedAt: Date.now(), endedAt: 0, retry: retry || null, ...meta };
   activity.push(item);
   renderActivity();
   let out;
@@ -288,11 +289,15 @@ const mmss = (ms) => {
 };
 const clock = (ts) => new Date(ts).toTimeString().slice(0, 5);
 
+let activityHtml = null; // the html last assigned to #activityList: an SSE update that changes nothing does not rebuild the list
 function renderActivity() {
   const r = current && current.runner;
   const serverRuns = (r && r.running) || []; // processes the runner started (from the server state)
   const syncing = !!(current && current.jira && current.jira.syncing);
-  const running = activity.filter((a) => a.status === 'running').length + serverRuns.length + (syncing ? 1 : 0);
+  // A running 'Chạy …' item is left out once the server lists a run with the same key: that run is shown instead.
+  const hasServerRun = (key) => serverRuns.some((s) => s.key === key);
+  const shown = activity.filter((a) => !(a.kind === 'run' && a.status === 'running' && hasServerRun(a.key)));
+  const running = shown.filter((a) => a.status === 'running').length + serverRuns.length + (syncing ? 1 : 0);
   if (activityOpen) activitySeen = true;
   const lastDone = [...activity].reverse().find((a) => a.status !== 'running');
   const unseen = !activitySeen && !!lastDone && lastDone.status === 'error';
@@ -300,20 +305,26 @@ function renderActivity() {
   if (!activityOpen) return;
   const rows = [];
   const actLabel = (id) => ((r && r.actions) || []).find((a) => a.id === id)?.label || id;
+  // Running rows carry no elapsed text: tickActivity fills it, so the html compared below stays the same between ticks.
   for (const s of serverRuns) {
-    const start = Date.parse(s.startedAt);
-    rows.push(`<div class="act-row running"><span class="act-ic">⏳</span><div class="act-main"><div class="act-label">▶ ${esc(actLabel(s.action))} · ${esc(s.key)} (${esc(s.harness)})</div></div><span class="act-time" data-start="${start}">${mmss(Date.now() - start)}</span></div>`);
+    rows.push(`<div class="act-row running"><span class="act-ic">⏳</span><div class="act-main"><div class="act-label">▶ ${esc(actLabel(s.action))} · ${esc(s.key)} (${esc(s.harness)})</div></div><span class="act-time" data-start="${Date.parse(s.startedAt)}"></span></div>`);
   }
   if (syncing) rows.push('<div class="act-row running"><span class="act-ic">⏳</span><div class="act-main"><div class="act-label">↻ Đồng bộ Jira</div></div></div>');
-  for (const a of [...activity].reverse()) {
+  for (const a of [...shown].reverse()) {
     const icon = { running: '⏳', ok: '✓', error: '✕' }[a.status];
     const time = a.status === 'running'
-      ? `<span class="act-time" data-start="${a.startedAt}">${mmss(Date.now() - a.startedAt)}</span>`
+      ? `<span class="act-time" data-start="${a.startedAt}"></span>`
       : `<span class="act-time">${clock(a.endedAt)}</span>`;
     const retry = a.status === 'error' && a.retry ? `<button type="button" data-retry="${a.id}">Thử lại</button>` : '';
     rows.push(`<div class="act-row ${a.status}"><span class="act-ic">${icon}</span><div class="act-main"><div class="act-label">${esc(a.label)}</div>${a.detail ? `<div class="act-detail">${esc(a.detail)}</div>` : ''}</div>${time}${retry}</div>`);
   }
-  $('activityList').innerHTML = rows.join('') || '<div class="agent-desc">Chưa có tiến trình nào.</div>';
+  const html = rows.join('') || '<div class="agent-desc">Chưa có tiến trình nào.</div>';
+  if (html !== activityHtml) {
+    activityHtml = html;
+    $('activityList').innerHTML = html;
+  }
+  tickActivity();
+  placeActivity(); // the header may wrap to another height while the panel is open
 }
 function tickActivity() {
   document.querySelectorAll('#activityList [data-start]').forEach((el) => { el.textContent = mmss(Date.now() - Number(el.dataset.start)); });
@@ -353,12 +364,12 @@ $('activityList').addEventListener('click', (e) => {
 });
 
 // One POST as an activity item. A failure is toasted, then onFail runs (e.g. to put the page back to the server state).
-async function postAction(label, url, body, failMsg, onFail) {
+async function postAction(label, url, body, failMsg, onFail, meta) {
   const out = await track(label, async () => {
     const res = await post(url, body);
     if (res.ok) return { ok: true, detail: '' };
     return { ok: false, detail: (await res.json().catch(() => ({}))).reason || failMsg };
-  }, () => postAction(label, url, body, failMsg, onFail));
+  }, () => postAction(label, url, body, failMsg, onFail, meta), meta);
   if (!out.ok) { toast(out.detail); if (onFail) onFail(); }
   return out;
 }
@@ -576,7 +587,7 @@ async function runAction(key, action, session) {
 Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể bỏ trống:`, '');
   if (note === null) return;
   // Success is silent: the started process shows in the activity panel from the server state.
-  postAction(`Chạy ${action} · ${key}`, '/api/run', { key, action, note, session }, 'Không chạy được agent');
+  postAction(`Chạy ${action} · ${key}`, '/api/run', { key, action, note, session }, 'Không chạy được agent', undefined, { kind: 'run', key });
 }
 
 let logTimer = null;
@@ -691,8 +702,17 @@ document.addEventListener('change', async (e) => {
 
 // Log work (WM-20)
 let work = null; // the draft the form shows
-let workReq = 0; // a late draft for an older open is dropped
+let workReq = 0; // bumped on every open, submit, cancel and close: a late draft for an older open is dropped
+let workInfo = ''; // the draft line of #wInfo (the pending note is added on top)
+const worklogPending = new Set(); // `${key}|${date}` of worklog POSTs in flight
 const fmtH = (h) => (h == null ? '—' : `${+(+h).toFixed(2)}h`);
+// Shows the draft line and disables Log while a POST for the selected key|date is still in flight.
+function refreshWorkPending() {
+  if (!work || !$('workDlg').open) return;
+  const pend = worklogPending.has(`${work.key}|${$('wDate').value}`);
+  $('wInfo').textContent = workInfo + (pend ? ' · đang gửi log trước đó…' : '');
+  $('wSubmit').disabled = pend;
+}
 function updateOver() {
   const h = Number($('wHours').value) || 0;
   $('wOver').hidden = !(work && work.oe && (work.loggedTotal ?? work.logged ?? 0) + h > 1.5 * work.oe);
@@ -706,6 +726,7 @@ async function openWorklog(key, date) {
   const req = ++workReq;
   if (!date) {
     work = null;
+    workInfo = '';
     $('workTitle').textContent = `⏱ Log giờ · ${key}`;
     $('wDate').innerHTML = '';
     $('wHours').value = ''; $('wRemaining').value = ''; $('wComment').value = '';
@@ -716,8 +737,9 @@ async function openWorklog(key, date) {
   }
   let d = null, failed = '';
   try { d = await (await get(`/api/worklog-draft?key=${encodeURIComponent(key)}${date ? `&date=${encodeURIComponent(date)}` : ''}`)).json(); } catch (err) { failed = err.message; }
-  if (req !== workReq) return;
+  if (req !== workReq) return; // a newer open, submit, cancel or close happened meanwhile
   if (!date && !$('workDlg').open) return; // the user closed the dialog while the draft loaded
+  if (date && !$('workDlg').open) return; // a date change with the dialog closed shows nothing
   if (!d || !d.ok) {
     if (!date) $('workDlg').close(); // nothing to log: the empty dialog goes
     return toast((d && d.reason) || failed || 'Không tải được nháp giờ');
@@ -728,36 +750,59 @@ async function openWorklog(key, date) {
   $('wDate').innerHTML = d.dates.map((x) => `<option value="${esc(x)}"${x === d.date ? ' selected' : ''}>${esc(x)}</option>`).join('');
   $('wHours').value = d.hours || '';
   if (!date) { $('wRemaining').value = ''; $('wComment').value = ''; }
-  $('wInfo').textContent = `Nháp ${fmtH(d.hours)} · đã log ${fmtH(d.loggedTotal ?? d.logged)} · OE ${fmtH(d.oe)} · còn ${fmtH(d.remaining)}`;
+  workInfo = `Nháp ${fmtH(d.hours)} · đã log ${fmtH(d.loggedTotal ?? d.logged)} · OE ${fmtH(d.oe)} · còn ${fmtH(d.remaining)}`;
+  refreshWorkPending();
   updateOver();
-  if (!$('workDlg').open) $('workDlg').showModal();
+  if (!date) { if (!$('workDlg').open) $('workDlg').showModal(); } // fresh open only; a date change never shows the dialog
 }
 $('wDate').addEventListener('change', () => work && openWorklog(work.key, $('wDate').value));
 $('wHours').addEventListener('input', updateOver);
-$('wCancel').addEventListener('click', () => $('workDlg').close());
+// Cancel and any close bump workReq so a draft still loading for this open is dropped.
+// (A close fired after a reopen has the dialog open again, so it does not bump.)
+$('wCancel').addEventListener('click', () => { workReq++; $('workDlg').close(); });
+$('workDlg').addEventListener('close', () => { if (!$('workDlg').open) workReq++; });
 // On the form's submit (Enter or the Log button), not a click: method="dialog" would otherwise close without logging.
 // The dialog closes at once (so a second submit cannot happen); the POST runs in the background as an activity item.
 $('workForm').addEventListener('submit', (e) => {
   e.preventDefault();
   if (!work) return;
+  const date = $('wDate').value;
+  if (worklogPending.has(`${work.key}|${date}`)) {
+    toast(`Đang gửi log giờ cho ${work.key} ngày ${date} — chờ xong đã`);
+    return; // the dialog stays open with the pending note
+  }
   const r = $('wRemaining').value;
-  const body = { key: work.key, date: $('wDate').value, hours: Number($('wHours').value), remaining: r === '' ? null : Number(r), comment: $('wComment').value };
+  const body = { key: work.key, date, hours: Number($('wHours').value), remaining: r === '' ? null : Number(r), comment: $('wComment').value };
+  workReq++; // a draft still loading for this open must not reopen the dialog
   $('workDlg').close();
   sendWorklog(body);
 });
 async function sendWorklog(body) {
+  const pendKey = `${body.key}|${body.date}`;
+  worklogPending.add(pendKey);
+  refreshWorkPending();
   toast(`Đang log ${body.hours}h cho ${body.key}…`, false, true);
-  const out = await track(`Log ${body.hours}h · ${body.key} · ${body.date}`, async () => {
-    let res;
-    // No answer (timeout / dropped) = the server may still have logged it: no retry button, or Jira could get it twice.
-    try { res = await post('/api/worklog', body); } catch (err) { return { ok: false, noRetry: true, detail: `${err.message} — có thể đã log, kiểm tra Jira trước khi log lại` }; }
-    const data = await res.json().catch(() => ({}));
-    if (!(res.ok && data.ok)) return { ok: false, detail: data.reason || 'Không log được giờ' };
-    const msg = data.queued
-      ? ['Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới', data.warning].filter(Boolean).join(' · ')
-      : (data.warning || `Đã log ${body.hours}h cho ${body.key}`);
-    return { ok: true, detail: msg };
-  }, () => sendWorklog(body));
+  let out;
+  try {
+    out = await track(`Log ${body.hours}h · ${body.key} · ${body.date}`, async () => {
+      let res;
+      // No answer (timeout / dropped) = the server may still have logged it: no retry button, or Jira could get it twice.
+      try { res = await post('/api/worklog', body); } catch (err) { return { ok: false, noRetry: true, detail: `${err.message} — có thể đã log, kiểm tra Jira trước khi log lại` }; }
+      let data = {};
+      try { data = await res.json(); } catch {
+        // The answer was not readable: a 2xx may already have logged the time.
+        if (res.ok) return { ok: false, noRetry: true, detail: 'Không đọc được trả lời — có thể đã log, kiểm tra Jira trước khi log lại' };
+      }
+      if (!(res.ok && data.ok)) return { ok: false, detail: data.reason || 'Không log được giờ' };
+      const msg = data.queued
+        ? ['Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới', data.warning].filter(Boolean).join(' · ')
+        : (data.warning || `Đã log ${body.hours}h cho ${body.key}`);
+      return { ok: true, detail: msg };
+    }, () => sendWorklog(body));
+  } finally {
+    worklogPending.delete(pendKey);
+    refreshWorkPending();
+  }
   if (!out.ok) { toast(out.detail); return; }
   dismissed.delete(`${body.key}|${body.date}`);
   toast(out.detail, true);
@@ -770,6 +815,7 @@ async function maybePrompt(key) {
   let d;
   try { d = await (await get(`/api/worklog-draft?key=${encodeURIComponent(key)}`)).json(); } catch { return; }
   if (!d.ok || !shouldPrompt(d.hours, dismissed.get(`${key}|${d.date}`))) return;
+  if (worklogPending.has(`${key}|${d.date}`)) return; // a log for that day is still in flight
   const p = $('promptToast');
   Object.assign(p.dataset, { key, date: d.date, hours: d.hours });
   $('promptText').textContent = `Log ${fmtH(d.hours)} cho ${key}?`;
@@ -826,13 +872,20 @@ document.addEventListener('drop', (e) => {
   const target = col.dataset.col;
   const card = current.cards.find((c) => c.key === key);
   if (!card || card.column === target) return;
+  const prevColumn = card.column;
+  card.column = target; // so an SSE render before the answer keeps the card in the target column
   const el = [...document.querySelectorAll('.card')].find((c) => c.dataset.key === key);
   if (el) {
     bumpCount(el.closest('.col'), -1);
     bumpCount(col, 1);
     col.querySelector('.cards').appendChild(el);
   }
-  postAction(`Chuyển ${key} → ${COLS[target].name}`, '/api/move', { key, column: target }, 'Không chuyển được thẻ', () => { if (current) render(current); });
+  postAction(`Chuyển ${key} → ${COLS[target].name}`, '/api/move', { key, column: target }, 'Không chuyển được thẻ', () => {
+    if (!current) return;
+    const c = current.cards.find((x) => x.key === key); // current may be a newer state than `card`
+    if (c) c.column = prevColumn;
+    render(current);
+  });
 });
 
 $('notifyBtn').addEventListener('click', async () => {
@@ -848,7 +901,7 @@ $('refreshBtn').addEventListener('click', async () => {
   else { $('refreshBtn').disabled = true; $('refreshBtn').textContent = '⏳ Đang tải…'; }
   try {
     const out = await track('Tải lại sprint', async () => {
-      const res = await post('/api/refresh');
+      const res = await post('/api/refresh', undefined, REFRESH_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.ok) return { ok: false, detail: body.reason || 'Không tải lại được sprint' };
       if (body.syncing) return { ok: true, detail: '', warn: body.started === false ? 'Đang đồng bộ rồi, chờ xong nhé' : '' };
