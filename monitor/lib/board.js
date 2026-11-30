@@ -6,6 +6,55 @@ const WIP_COLUMNS = new Set(['ai', 'you', 'doing']);
 
 const DEFAULT_CLASSIFY = { reviewRegex: /review/i, parentReviewRegex: /^review/i, excludeRegex: /fix/i };
 
+// Company sub-tasks of a Task Implement, in workflow order. Override with JIRA_PHASES (see parsePhases).
+const PHASES = [
+  { id: 'analyze', label: 'Analyze', re: /analy[sz]/i },
+  { id: 'design', label: 'Design', re: /design/i },
+  { id: 'implement', label: 'Implement', re: /implement/i },
+  { id: 'selftest', label: 'Self test', re: /self[\s-]?test|integrat/i },
+];
+// Workflow step (docs/03-workflow-rebuild.md) -> the phase it works in.
+const STEP_PHASE = {
+  P1: 'analyze', P2: 'analyze',
+  P3: 'design', P4: 'design', P6: 'design',
+  P5: 'implement', P7: 'implement', P8: 'implement',
+  P9: 'selftest', P10: 'selftest', P13: 'selftest',
+};
+// Short Vietnamese names of the steps, shown on the card.
+const STEP_LABELS = {
+  P1: 'Nhận yêu cầu', P2: 'Duyệt phân tích', P3: 'Chọn phương án', P4: 'Duyệt design', P5: 'Duyệt plan UI',
+  P6: 'Duyệt bản sửa design', P7: 'Duyệt plan logic', P8: 'Duyệt diff + finding', P9: 'Chạy với BE thật',
+  P10: 'Self test', P11: 'Duyệt phân loại comment', P12: 'Duyệt diff vòng fix', P13: 'Self test phần bị ảnh hưởng',
+  P14: 'Duyệt worklog', R1: 'Duyệt design + checklist', R2: 'Quyết định design', R3: 'Duyệt PR + finding',
+  R4: 'Chạy thử local', R5: 'Quyết định PR',
+};
+
+// JIRA_PHASES="Analyze=analy[sz];Design=design" -> [{ id, label, re }]. Throws on a bad entry or regex.
+function parsePhases(text) {
+  const out = [];
+  for (const part of String(text).split(';')) {
+    if (!part.trim()) continue;
+    const eq = part.indexOf('=');
+    const label = eq < 0 ? '' : part.slice(0, eq).trim();
+    const src = eq < 0 ? '' : part.slice(eq + 1).trim();
+    const id = label.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!label || !src || !id) throw new Error(`phase entry needs Label=regex: "${part.trim()}"`);
+    let re;
+    try { re = new RegExp(src, 'i'); } catch (e) { throw new Error(`bad regex for ${label}: ${e.message}`); }
+    out.push({ id, label, re });
+  }
+  if (!out.length) throw new Error('no phases given');
+  return out;
+}
+
+// A sub-task that is neither a review nor excluded, and whose summary matches a phase -> that phase (else null).
+function phaseFor(issue, opts = DEFAULT_CLASSIFY) {
+  if (!issue.subtask) return null;
+  const summary = issue.summary || '';
+  if (opts.excludeRegex.test(summary) || opts.reviewRegex.test(summary)) return null;
+  return (opts.phases || PHASES).find((p) => p.re.test(summary)) || null;
+}
+
 // Raw issue: { key, summary, subtask, statusCategory: 'new'|'indeterminate'|'done', parentKey?, url?, description?,
 //   oe?, remaining?, logged? (seconds), due?, start? ('YYYY-MM-DD') }
 // -> 'task' | 'review' | null (not shown on the board)
@@ -13,6 +62,7 @@ function classify(issue, opts = DEFAULT_CLASSIFY) {
   const excluded = opts.excludeRegex.test(issue.summary);
   if (issue.subtask) {
     // Only review sub-tasks become cards, and only once you moved them out of To Do yourself.
+    // Phase sub-tasks (Analyze, Design...) are not cards: buildBoard attaches them to their parent.
     const isReview = opts.reviewRegex.test(issue.summary) && !excluded;
     return isReview && issue.statusCategory !== 'new' ? 'review' : null;
   }
@@ -74,6 +124,15 @@ function statusFields(s) {
 }
 
 function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
+  const opts = classifyOpts || DEFAULT_CLASSIFY;
+  const phaseDefs = opts.phases || PHASES;
+  const phaseSubs = new Map(); // parentKey -> [{ phase, issue }]: phase sub-tasks, attached to their card below
+  for (const issue of issues) {
+    const phase = issue.parentKey && phaseFor(issue, opts);
+    if (!phase) continue;
+    if (!phaseSubs.has(issue.parentKey)) phaseSubs.set(issue.parentKey, []);
+    phaseSubs.get(issue.parentKey).push({ phase, issue });
+  }
   const lastByTask = new Map();
   const lastPrompt = new Map();
   const lastCwd = new Map();
@@ -119,7 +178,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const hours = (s) => (s == null ? null : s / 3600);
   const cards = [];
   for (const issue of issues) {
-    const type = classify(issue, classifyOpts);
+    const type = classify(issue, opts);
     if (!type) continue;
     const local = lastByTask.get(issue.key);
     let column;
@@ -127,13 +186,20 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (issue.statusCategory === 'done') column = 'done';
     else if (local) { column = local.column; extra = local; }
     else column = issue.statusCategory === 'new' ? 'todo' : 'doing';
+    const phases = phaseList(phaseSubs.get(issue.key) || [], phaseDefs, { jiraBase, hours });
+    const step = extra.step || null;
+    const phase = pickPhase(step, phases);
     cards.push({
       key: issue.key,
       title: issue.summary,
       type,
       column,
       reason: extra.reason || null,
-      step: extra.step || null,
+      step,
+      stepLabel: (step && STEP_LABELS[step]) || null,
+      phases,
+      phase,
+      phaseHint: phaseHint(phases, phase),
       next: extra.next || null,
       skill: extra.skill || null,
       mode: extra.mode || null,
@@ -158,6 +224,43 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
 
   sortCards(cards);
   return { sprint, columns: COLUMNS, cards, wip: wipState(cards, wip) };
+}
+
+// Phase sub-tasks of one card -> [{ id, label, key, title, statusCategory, url, oe, remaining, logged }] in phase order.
+function phaseList(subs, phaseDefs, { jiraBase, hours }) {
+  const order = (id) => phaseDefs.findIndex((p) => p.id === id);
+  return subs
+    .slice()
+    .sort((a, b) => order(a.phase.id) - order(b.phase.id) || a.issue.key.localeCompare(b.issue.key, undefined, { numeric: true }))
+    .map(({ phase, issue }) => ({
+      id: phase.id,
+      label: phase.label,
+      key: issue.key,
+      title: issue.summary,
+      statusCategory: issue.statusCategory,
+      url: safeUrl(issue.url) || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${issue.key}` : null),
+      oe: hours(issue.oe),
+      remaining: hours(issue.remaining),
+      logged: hours(issue.logged),
+    }));
+}
+
+// The phase the card is in: from its step when that phase has a sub-task, else the first one In Progress.
+function pickPhase(step, phases) {
+  const fromStep = step && STEP_PHASE[step];
+  if (fromStep && phases.some((p) => p.id === fromStep)) return fromStep;
+  const active = phases.find((p) => p.statusCategory === 'indeterminate');
+  return active ? active.id : null;
+}
+
+// Display only: the current phase's sub-task is not started, or an earlier phase is not Done yet.
+function phaseHint(phases, phase) {
+  if (!phase) return null;
+  const idx = phases.findIndex((p) => p.id === phase);
+  const cur = phases[idx];
+  if (cur.statusCategory === 'new') return `${cur.label} chưa In Progress trên Jira`;
+  const earlier = phases.slice(0, idx).find((p) => p.statusCategory !== 'done');
+  return earlier ? `${earlier.label} chưa Done trên Jira` : null;
 }
 
 // Only http(s) links: a javascript: or data: URL from the sprint file must never reach an href.
@@ -215,4 +318,4 @@ function taskKeyFromBranch(branch) {
   return m ? m[1].toUpperCase() : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, classify, columnFromEvent, buildBoard, canMove, priority, taskKeyFromBranch, baLinks };
+module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, canMove, priority, taskKeyFromBranch, baLinks };

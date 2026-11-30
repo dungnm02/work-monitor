@@ -5,7 +5,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { buildBoard, canMove, WIP_COLUMNS } = require('./lib/board');
+const { buildBoard, canMove, parsePhases, WIP_COLUMNS } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
 const { listAgents, saveAgent } = require('./lib/agents');
@@ -19,10 +19,16 @@ const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl'
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
 const EVENTS = eventsPath();
 const WIP = { limit: Number(process.env.WIP_LIMIT || 2), reviewLimit: Number(process.env.WIP_REVIEW_LIMIT || 1) };
+// JIRA_PHASES overrides the sub-task phases on the card; a bad value is ignored (defaults stay).
+function phasesFromEnv(raw) {
+  if (!raw) return undefined;
+  try { return parsePhases(raw); } catch (e) { console.warn(`JIRA_PHASES ignored, using defaults: ${e.message}`); return undefined; }
+}
 const CLASSIFY = {
   reviewRegex: new RegExp(process.env.JIRA_REVIEW_REGEX || 'review', 'i'),
   parentReviewRegex: new RegExp(process.env.JIRA_PARENT_REVIEW_REGEX || '^review', 'i'),
   excludeRegex: new RegExp(process.env.JIRA_EXCLUDE_REGEX || 'fix', 'i'),
+  phases: phasesFromEnv(process.env.JIRA_PHASES),
 };
 const adapter = adapterFromEnv(process.env, { onDone: () => pollJira() });
 const POLL_MS = Number(process.env.JIRA_POLL_SECONDS || (adapter.name === 'mock' || adapter.name === 'agent' ? 10 : 300)) * 1000;
