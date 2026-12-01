@@ -20,6 +20,12 @@ const STEP_PHASE = {
   P5: 'implement', P7: 'implement', P8: 'implement',
   P9: 'selftest', P10: 'selftest', P13: 'selftest',
 };
+// Action the runner started (run-start event) -> the phase it works in. Used when it is newer than the step.
+const ACTION_PHASE = {
+  analyze: 'analyze', options: 'design', design: 'design', 'design-check': 'design', 'revise-design': 'design',
+  'plan-ui': 'implement', 'plan-full': 'implement', 'plan-critique': 'implement', implement: 'implement', 'self-review': 'implement', fix: 'implement',
+  'test-checklist': 'selftest',
+};
 // Short Vietnamese names of the steps, shown on the card.
 const STEP_LABELS = {
   P1: 'Nhận yêu cầu', P2: 'Duyệt phân tích', P3: 'Chọn phương án', P4: 'Duyệt design', P5: 'Duyệt plan UI',
@@ -148,6 +154,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const lastPrompt = new Map();
   const lastCwd = new Map();
   const lastStatus = new Map(); // task -> { fields, mtime }: newest status line seen, for Stops / run-ends without one
+  const lastRun = new Map(); // task -> { action, ts }: newest run-start (the action the runner started)
+  const ranPlanFull = new Set(); // tasks with a run-start of plan-full: the design was reviewed and accepted
   // shortcut: events carry only the last status line of a run, so a chained run can miss the size; upgrade by reading status.jsonl.
   const analyzerSize = new Map(); // task -> { size, mtime }: from requirement-analyzer, kept after later skills
   for (let ev of events) {
@@ -155,6 +163,10 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (LEGACY_EVENTS[ev.event]) ev = { ...ev, event: LEGACY_EVENTS[ev.event] };
     if (ev.root || ev.cwd) lastCwd.set(ev.task, ev.root || ev.cwd); // repo root holds .agent-work; old hook events only have cwd
     if (ev.event === 'prompt' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
+    if (ev.event === 'run-start') {
+      if (!lastRun.has(ev.task) || ev.ts >= lastRun.get(ev.task).ts) lastRun.set(ev.task, { action: ev.action, ts: ev.ts });
+      if (ev.action === 'plan-full') ranPlanFull.add(ev.task);
+    }
     const ends = ev.event === 'stop' || ev.event === 'run-end';
     // Remember even a stale line (it is still the newest status of the task), but never an older one
     // than already remembered — another checkout of the same task may hold an older status.jsonl.
@@ -177,9 +189,12 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (!implied) continue;
     // No usable status now: keep the last known step / next / skill / mode (display only, never the column).
     if (ends && !(ev.status && ev.status.status) && lastStatus.has(ev.task)) {
-      implied = { ...lastStatus.get(ev.task).fields, ...implied };
+      const known = lastStatus.get(ev.task);
+      implied = { ...known.fields, stepAt: known.mtime, ...implied };
       if (ev.event === 'stop') implied.reason = ['AI đã dừng', implied.step, implied.next].filter(Boolean).join(' · ');
     }
+    // When the step came from this event's own status line, it is as new as that line.
+    if (implied.step && !implied.stepAt) implied.stepAt = ev.statusMtime || ev.ts;
     const prev = lastByTask.get(ev.task);
     // A non-urgent waiting notice right after a stop adds nothing; keep the richer stop details.
     if (ev.event === 'waiting' && !implied.urgent && prev && prev.column === 'you') continue;
@@ -199,19 +214,27 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     else column = issue.statusCategory === 'new' ? 'todo' : 'doing';
     const phases = phaseList(phaseSubs.get(issue.key) || [], phaseDefs, { jiraBase, hours });
     const step = extra.step || null;
-    const phase = pickPhase(step, phases);
+    const run = lastRun.get(issue.key) || null;
+    const actionNewer = !!run && (!step || run.ts > (extra.stepAt || ''));
+    const phase = pickPhase(step, phases, { action: run && run.action, actionNewer });
+    const isTask = type === 'task';
     cards.push({
       key: issue.key,
       title: issue.summary,
       type,
       column,
+      statusCategory: issue.statusCategory,
       reason: extra.reason || null,
       step,
       stepLabel: (step && STEP_LABELS[step]) || null,
       phases,
       phase,
       phaseHint: phaseHint(phases, phase),
-      proposals: proposalsFor(phases, phase),
+      proposals: proposalsFor(phases, phase, {
+        column: isTask ? column : null,
+        parent: isTask ? { key: issue.key, statusCategory: issue.statusCategory } : null,
+        designReady: phase === 'selftest' || step === 'P7' || ranPlanFull.has(issue.key),
+      }),
       next: extra.next || null,
       skill: extra.skill || null,
       mode: extra.mode || null,
@@ -257,8 +280,11 @@ function phaseList(subs, phaseDefs, { jiraBase, hours }) {
     }));
 }
 
-// The phase the card is in: from its step when that phase has a sub-task, else the first one In Progress.
-function pickPhase(step, phases) {
+// The phase the card is in: the started action's phase when it is newer than the step (and has a sub-task),
+// else the step's phase when that has a sub-task, else the first one In Progress.
+function pickPhase(step, phases, { action, actionNewer } = {}) {
+  const fromAction = actionNewer && ACTION_PHASE[action];
+  if (fromAction && phases.some((p) => p.id === fromAction)) return fromAction;
   const fromStep = step && STEP_PHASE[step];
   if (fromStep && phases.some((p) => p.id === fromStep)) return fromStep;
   const active = phases.find((p) => p.statusCategory === 'indeterminate');
@@ -275,16 +301,27 @@ function phaseHint(phases, phase) {
   return earlier ? `${earlier.label} chưa Done trên Jira` : null;
 }
 
-// Sub-task status changes the board proposes (applied only after the user confirms): every earlier phase not Done -> done,
-// and the current phase's sub-task still To Do -> indeterminate (In Progress). [] without a current phase.
-function proposalsFor(phases, phase) {
+// Status changes the board proposes (applied only after the user confirms). Task cards only: `parent` is { key, statusCategory }.
+// - column 'done' (moved by hand, or Jira says Done): every open phase and the parent -> done.
+// - else with a current phase: earlier phases not Done -> done (Design only when designReady: the design review is over);
+//   the current phase still To Do -> indeterminate; the parent still To Do -> indeterminate (last).
+// [] without a current phase, unless the column is done.
+function proposalsFor(phases, phase, { column, parent, designReady } = {}) {
+  const parentItem = (to) => (parent && parent.statusCategory !== 'done' ? [{ issue: parent.key, label: 'Task (cha)', to }] : []);
+  if (column === 'done') {
+    return [
+      ...phases.filter((p) => p.statusCategory !== 'done').map((p) => ({ issue: p.key, label: p.label, to: 'done' })),
+      ...parentItem('done'),
+    ];
+  }
   if (!phase) return [];
   const idx = phases.findIndex((p) => p.id === phase);
   const cur = phases[idx];
   const out = phases.slice(0, idx)
-    .filter((p) => p.statusCategory !== 'done')
+    .filter((p) => p.statusCategory !== 'done' && (p.id !== 'design' || designReady))
     .map((p) => ({ issue: p.key, label: p.label, to: 'done' }));
   if (cur.statusCategory === 'new') out.push({ issue: cur.key, label: cur.label, to: 'indeterminate' });
+  if (parent && parent.statusCategory === 'new') out.push(...parentItem('indeterminate'));
   return out;
 }
 
@@ -348,4 +385,4 @@ function taskKeyFromBranch(branch) {
   return m ? m[1].toUpperCase() : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks, confluenceUrls };
+module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks, confluenceUrls };

@@ -402,7 +402,8 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
     { issue: 'ABC-109', label: 'Implement', to: 'done' },
     { issue: 'ABC-114', label: 'Self test', to: 'indeterminate' },
   ]);
-  assert.deepEqual((await card('ABC-102')).proposals, [], 'no phase event: nothing proposed');
+  assert.deepEqual((await card('ABC-102')).proposals, [{ issue: 'ABC-102', label: 'Task (cha)', to: 'indeterminate' }],
+    'no step event, but Design is In Progress on Jira: the parent (To Do) is proposed In Progress');
 
   assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }, {}))[0], 403, 'no token');
   const bad = [
