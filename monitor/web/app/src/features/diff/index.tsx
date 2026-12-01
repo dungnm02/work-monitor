@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { getText } from '../../api/client';
-import { type DialogOf, useDialog } from '../../app/dialog';
+import type { DialogProps } from '../../app/dialog';
 import { type DiffLayout, FileDiff } from './FileDiff';
 import { splitDiff } from './parse';
 
@@ -29,11 +29,8 @@ function writeLayout(layout: DiffLayout): void {
 }
 
 // Read-only diff of a task's worktree against its base branch.
-// The request key comes from the dialog state, not from props: DialogHost spreads the request into the component
-// and React strips a `key` prop, so props.key is undefined there.
-export function DiffDialog(_props: DialogOf<'diff'>) {
-  const { current } = useDialog();
-  const key = current?.kind === 'diff' ? current.key : '';
+export function DiffDialog({ request }: DialogProps<'diff'>) {
+  const { key } = request;
   const [layout, setLayout] = useState<DiffLayout>(readLayout);
   const query = useQuery({
     queryKey: ['diff', key],
