@@ -1,0 +1,146 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { BoardState } from '@work-monitor/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { STATE_KEY } from '../../api/useBoardState';
+import { loadFixture, WithDialogs } from '../../board/test-utils';
+import { clearFinished, getActivityState, setActivityOpen } from '../activity/store';
+
+const postJson = vi.fn();
+vi.mock('../../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/client')>();
+  return { ...actual, postJson: (...args: unknown[]) => postJson(...args) };
+});
+
+const { CardActions } = await import('./index');
+
+type CardData = BoardState['cards'][number];
+
+const RUNNER = {
+  enabled: true as const,
+  repo: '/repo',
+  harness: 'claude',
+  reviewHarness: 'claude',
+  harnesses: ['claude'],
+  harnessInfo: {},
+  actions: [
+    { id: 'analyze', label: 'Phân tích', skill: 'analyzer' },
+    { id: 'implement', label: 'Code', skill: 'implementer' },
+    { id: 'review', label: 'Review code', skill: 'reviewer' },
+  ],
+  agents: [
+    { name: 'analyzer', actions: ['analyze'], review: false, enabled: true },
+    { name: 'implementer', actions: ['implement'], review: false, enabled: true },
+    { name: 'reviewer', actions: ['review'], review: true, enabled: false },
+  ],
+  running: [],
+};
+
+function stateWith(runner: unknown = RUNNER): BoardState {
+  return { ...loadFixture(), runner } as BoardState;
+}
+
+function abc101(patch: Partial<CardData> = {}): CardData {
+  const card = loadFixture().cards.find((c) => c.key === 'ABC-101');
+  if (!card) throw new Error('fixture has no ABC-101');
+  return { ...card, suggest: 'analyze', resumable: ['analyze'], hasLog: true, worktree: true, ...patch };
+}
+
+function renderActions(card: CardData, state: BoardState | undefined = stateWith()) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (state) client.setQueryData(STATE_KEY, state);
+  return render(
+    <QueryClientProvider client={client}>
+      <WithDialogs>
+        <CardActions card={card} />
+      </WithDialogs>
+    </QueryClientProvider>,
+  );
+}
+
+describe('CardActions', () => {
+  beforeEach(() => {
+    postJson.mockReset();
+    postJson.mockResolvedValue({ ok: true });
+    clearFinished();
+    setActivityOpen(false);
+  });
+  afterEach(cleanup);
+
+  it('renders nothing when the runner is off', () => {
+    const { container } = renderActions(abc101(), stateWith({ enabled: false }));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('renders nothing for a Done card', () => {
+    const { container } = renderActions(abc101({ column: 'done' }));
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the suggested action as ▶ with ↻ when it resumes a session', () => {
+    renderActions(abc101());
+    const primary = screen.getByRole('button', { name: '▶ ↻ Phân tích' });
+    expect(primary).toHaveAttribute('title', 'analyzer · Tiếp tục phiên trước');
+  });
+
+  it('groups the menu by agent, leaves out disabled agents and adds a new-session group for resumable actions', async () => {
+    renderActions(abc101({ resumable: ['analyze', 'implement'] }));
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    const groups = within(menu).getAllByRole('group');
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['analyzer', 'implementer', 'Phiên mới']);
+    expect(within(menu).getByRole('menuitem', { name: '↻ Phân tích' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '↻ Code' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Phân tích · phiên mới' })).toBeInTheDocument();
+    expect(within(menu).queryByText('Review code')).toBeNull();
+  });
+
+  it('asks for a note before ▶ and posts the run once', async () => {
+    renderActions(abc101());
+    fireEvent.click(screen.getByRole('button', { name: /Phân tích/ }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/ABC-101 · analyze/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'xem link BA' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+    expect(postJson).toHaveBeenCalledWith('/api/run', { key: 'ABC-101', action: 'analyze', note: 'xem link BA', session: undefined });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(getActivityState().items.map((a) => a.label)).toEqual(['Chạy analyze · ABC-101']);
+  });
+
+  it('sends session new for a fresh-session run from the menu', async () => {
+    renderActions(abc101());
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Phân tích · phiên mới' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+    expect(postJson.mock.calls[0]?.[1]).toMatchObject({ key: 'ABC-101', action: 'analyze', session: 'new' });
+  });
+
+  it('shows ⏹ Huỷ while the card runs and posts the cancel', async () => {
+    renderActions(abc101({ running: true }));
+    expect(screen.queryByRole('button', { name: /▶/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '⏹ Huỷ' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/cancel', { key: 'ABC-101' }));
+  });
+
+  it('opens the log dialog from 📜 Log', () => {
+    renderActions(abc101());
+    fireEvent.click(screen.getByRole('button', { name: '📜 Log' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('opens the editor with a tracked POST, and shows the diff button for a worktree', async () => {
+    renderActions(abc101());
+    fireEvent.click(screen.getByRole('button', { name: '📝 Editor' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/open-editor', { key: 'ABC-101' }));
+    expect(screen.getByRole('button', { name: '🔀 Diff' })).toBeInTheDocument();
+  });
+
+  it('hides Diff and Editor without a worktree', () => {
+    renderActions(abc101({ worktree: false }));
+    expect(screen.queryByRole('button', { name: '🔀 Diff' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '📝 Editor' })).toBeNull();
+  });
+});

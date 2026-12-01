@@ -4,6 +4,7 @@ import { preloadDialogs } from './app/dialog';
 import { Board } from './board/Board';
 import { Header } from './board/Header';
 import { JiraBanner } from './board/JiraBanner';
+import { ActivityPanel } from './features/activity';
 import { useNotifications } from './features/notify';
 import { WorklogReminder } from './features/worklog/reminder';
 
@@ -37,6 +38,7 @@ export function App() {
       {state && <JiraBanner state={state} />}
       {state ? <Board state={state} /> : <p className="px-6 py-5 text-muted">Đang tải…</p>}
       <WorklogReminder state={state} />
+      <ActivityPanel />
     </div>
   );
 }
