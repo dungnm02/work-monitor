@@ -25,7 +25,7 @@ Tài liệu này dành cho việc dựng work-monitor trên một máy mới, v�
 | Đặt trong profile (`monitor/profiles/*.env`, commit được) | Đặt trong `monitor/.env` (git-ignored) |
 |---|---|
 | `WORK_MONITOR_PROFILE` — tên profile, chỉ để hiển thị | Secret: `JIRA_EMAIL`, `JIRA_TOKEN` |
-| `JIRA_ADAPTER` — `rest`, `mock` hoặc `agent` (công ty: agent đọc Jira qua skill) |
+| `JIRA_ADAPTER` — `rest`, `mock`, `agent` (công ty: agent đọc Jira qua skill) hoặc `script` (lệnh tự viết, xem [08-jira-scripts](08-jira-scripts.md)) |
 | `RUNNER_HARNESS` — `claude` hoặc `gemini` | Thông tin site / board: `JIRA_BASE_URL`, `JIRA_BOARD_ID` |
 | | Tùy chỉnh chung: `WIP_LIMIT`, `RUNNER_EDITOR`, regex review... |
 

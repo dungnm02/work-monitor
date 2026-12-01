@@ -1,6 +1,6 @@
 # Thiết kế: Jira adapter `script`
 
-Ngày: 2026-12-01 · Trạng thái: chờ duyệt
+Ngày: 2026-12-01 · Trạng thái: đã duyệt, đã implement
 
 ## Mục đích và lý do
 
