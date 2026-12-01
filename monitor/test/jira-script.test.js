@@ -113,3 +113,31 @@ test('timeout: the script started by the shell is killed too (no late Jira write
   await new Promise((r) => setTimeout(r, 1200));
   assert.equal(fs.existsSync(marker), false);
 });
+
+test('getContext: sends {key} on stdin and returns description, comments and pages', async () => {
+  const seen = path.join(dir, `ctx-stdin-${seq++}.json`);
+  const cmd = script(`require('fs').writeFileSync(${JSON.stringify(seen)}, require('fs').readFileSync(0, 'utf8'));
+    process.stdout.write(JSON.stringify({ key: 'A-1', description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }], pages: [{ title: 'P', url: 'u', content: 'c' }] }));`);
+  const r = await scriptAdapter({ context: cmd }).getContext('A-1');
+  assert.deepEqual(JSON.parse(fs.readFileSync(seen, 'utf8')), { key: 'A-1' });
+  assert.deepEqual(r, { description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }], pages: [{ title: 'P', url: 'u', content: 'c' }] });
+});
+
+test('getContext: null description and a failed page are accepted', async () => {
+  const cmd = script(`process.stdout.write(JSON.stringify({ description: null, comments: [], pages: [{ title: 'Khoá', url: 'u', content: null, error: 'Không có quyền đọc' }] }));`);
+  const r = await scriptAdapter({ context: cmd }).getContext('A-1');
+  assert.equal(r.description, null);
+  assert.equal(r.pages[0].error, 'Không có quyền đọc');
+});
+
+test('getContext: bad stdout or a missing pages array is a format error', async () => {
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('hello');`) }).getContext('A-1'), /Script context trả về sai định dạng/);
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":"d","comments":[]}');`) }).getContext('A-1'), /Script context trả về sai định dạng/);
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":5,"comments":[],"pages":[]}');`) }).getContext('A-1'), /Script context trả về sai định dạng/);
+});
+
+test('getContext: without JIRA_SCRIPT_CONTEXT the adapter has no getContext', () => {
+  assert.equal(scriptAdapter({ sprint: 'x' }).getContext, undefined);
+  assert.equal(adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).getContext, undefined);
+  assert.equal(typeof adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_CONTEXT: 'x' }).getContext, 'function');
+});

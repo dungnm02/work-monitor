@@ -327,13 +327,18 @@ function sortCards(cards) {
   });
 }
 
-// Confluence page URLs in a Jira description (wiki string or ADF JSON) -> [{label: 'BA' | 'BA n', href}].
+// Confluence page URLs in a Jira text (wiki string or ADF JSON), deduped, in order of appearance.
 // `\` is excluded so an escaped newline (`\n`) in the ADF JSON ends the URL.
-function baLinks(description) {
+function confluenceUrls(description) {
   if (!description) return [];
   const text = typeof description === 'string' ? description : JSON.stringify(description);
   const found = (text.match(/https?:\/\/[^\s/"'<>|\]\[()\\]+\/wiki\/[^\s"'<>|\]\[()\\]+/gi) || []).map((u) => u.replace(/[.,;:!?]+$/, ''));
-  const urls = [...new Set(found)];
+  return [...new Set(found)];
+}
+
+// Confluence page URLs in a Jira description -> [{label: 'BA' | 'BA n', href}].
+function baLinks(description) {
+  const urls = confluenceUrls(description);
   return urls.map((href, i) => ({ label: urls.length > 1 ? `BA ${i + 1}` : 'BA', href }));
 }
 
@@ -343,4 +348,4 @@ function taskKeyFromBranch(branch) {
   return m ? m[1].toUpperCase() : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks };
+module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks, confluenceUrls };
