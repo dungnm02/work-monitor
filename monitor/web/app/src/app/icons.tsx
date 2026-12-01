@@ -98,3 +98,9 @@ export const Play = (p: IconProps) => (
     <path d="M7 4l13 8-13 8Z" />
   </Icon>
 );
+
+export const Check = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </Icon>
+);

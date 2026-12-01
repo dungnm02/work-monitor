@@ -5,6 +5,7 @@ import { Board } from './board/Board';
 import { Header } from './board/Header';
 import { JiraBanner } from './board/JiraBanner';
 import { ActivityPanel } from './features/activity';
+import { NeedsYou } from './features/needs-you';
 import { useNotifications } from './features/notify';
 import { WorklogReminder } from './features/worklog/reminder';
 
@@ -36,7 +37,17 @@ export function App() {
       <Header state={state} connected={connected} />
       {schemaError && <div className="mx-5 mt-3 rounded-xl bg-you px-3 py-2 text-xs text-you-line">{schemaError}</div>}
       {state && <JiraBanner state={state} />}
-      {state ? <Board state={state} /> : <p className="px-6 py-5 text-muted">Đang tải…</p>}
+      {state ? (
+        <div className="flex items-start pl-5">
+          {/* Left padding only: the board's own px-5 already spaces it from the tray and the right edge. */}
+          <NeedsYou state={state} />
+          <div className="min-w-0 flex-1">
+            <Board state={state} />
+          </div>
+        </div>
+      ) : (
+        <p className="px-6 py-5 text-muted">Đang tải…</p>
+      )}
       <WorklogReminder state={state} />
       <ActivityPanel />
     </div>

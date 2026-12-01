@@ -61,8 +61,8 @@ export function Board({ state }: { state: BoardState }) {
     const rail = col === 'done' ? !doneOpen : colCards.length === 0;
     return { col, colCards, rail };
   });
-  // 200px keeps five open columns plus a rail inside a 1280px window without horizontal scrolling.
-  const template = columns.map((c) => (c.rail ? '56px' : 'minmax(200px, 1fr)')).join(' ');
+  // 180px keeps four open columns plus two rails next to the 264px "Cần bạn" tray inside a 1280px window.
+  const template = columns.map((c) => (c.rail ? '56px' : 'minmax(180px, 1fr)')).join(' ');
   return (
     // No auto-scroll: a wide card dragged right overflows <main>, which then scrolled and slid the next rail under the pointer.
     // The board fits the window and any point of a column takes the drop, so there is nothing to scroll to.
