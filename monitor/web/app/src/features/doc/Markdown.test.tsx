@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mermaid = vi.hoisted(() => ({
@@ -103,5 +103,54 @@ describe('Markdown', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Sơ đồ lỗi: Parse error');
     expect(screen.getByText('Trước')).toBeInTheDocument();
     expect(screen.getByText('Sau')).toBeInTheDocument();
+  });
+});
+
+describe('Markdown in sections', () => {
+  // 40 sections of about 1 KB: the first paint holds about 16 KB of them.
+  const big = Array.from({ length: 40 }, (_, i) => `## Mục ${i}\n\nSECTION_${i} ${'x'.repeat(1000)}\n`).join('\n');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('first paint shows the first section and not the last one', () => {
+    const { container } = render(<Markdown source={big} />);
+
+    expect(container.textContent).toContain('SECTION_0 ');
+    expect(container.textContent).not.toContain('SECTION_39 ');
+  });
+
+  it('after the idle batches run, every section is rendered', () => {
+    const { container } = render(<Markdown source={big} />);
+
+    act(() => {
+      vi.runAllTimers();
+    });
+
+    for (let i = 0; i < 40; i += 1) expect(container.textContent).toContain(`SECTION_${i} `);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('unmounting cancels the pending batches', () => {
+    const { unmount } = render(<Markdown source={big} />);
+    expect(vi.getTimerCount()).toBe(1);
+
+    unmount();
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a new source drops the old batches and shows its own first section', () => {
+    const { container, rerender } = render(<Markdown source={big} />);
+    rerender(<Markdown source={'## Mới\n\nNỘI DUNG MỚI'} />);
+
+    expect(container.textContent).toContain('NỘI DUNG MỚI');
+    expect(container.textContent).not.toContain('SECTION_0 ');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

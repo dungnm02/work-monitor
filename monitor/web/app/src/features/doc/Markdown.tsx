@@ -1,8 +1,9 @@
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
+import { type ComponentPropsWithoutRef, memo, type ReactNode, startTransition, useEffect, useMemo, useState } from 'react';
 import type { ExtraProps } from 'react-markdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Mermaid } from './Mermaid';
+import { splitSections } from './sections';
 
 type CodeProps = ComponentPropsWithoutRef<'code'> & ExtraProps;
 
@@ -69,13 +70,71 @@ function isMermaidNode(className: unknown): boolean {
   return list.some((c) => c === 'language-mermaid');
 }
 
+// Long docs render in pieces: the first ~16 KB at once, then ~16 KB per idle callback, so the first paint stays
+// short. Each section is its own memoised ReactMarkdown, so sections already shown are not re-rendered.
+const FIRST_BYTES = 16 * 1024;
+const BATCH_BYTES = 16 * 1024;
+
+// End index (exclusive) of the sections from `from` that together reach `budget` characters. Always at least one.
+function sectionsUpTo(sections: string[], from: number, budget: number): number {
+  let end = from;
+  let total = 0;
+  while (end < sections.length && (end === from || total < budget)) {
+    total += (sections[end] ?? '').length;
+    end += 1;
+  }
+  return end;
+}
+
+// Runs `fn` when the browser is idle (setTimeout 0 where requestIdleCallback is missing). Returns a cancel function.
+function whenIdle(fn: () => void): () => void {
+  if (typeof requestIdleCallback === 'function') {
+    const id = requestIdleCallback(fn);
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(fn, 0);
+  return () => clearTimeout(id);
+}
+
+const Section = memo(function Section({ text }: { text: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      {text}
+    </ReactMarkdown>
+  );
+});
+
 // Markdown of an agent doc. GFM (tables, task lists, strikethrough) on; raw HTML and unsafe links are never active.
 export function Markdown({ source }: { source: string }) {
+  const sections = useMemo(() => splitSections(source), [source]);
+  const firstEnd = sectionsUpTo(sections, 0, FIRST_BYTES);
+  // `progress` belongs to one source: after the source changes, the first batch is shown until new batches arrive.
+  const [progress, setProgress] = useState({ source, end: firstEnd });
+  const end = progress.source === source ? progress.end : firstEnd;
+
+  useEffect(() => {
+    let cancelled = false;
+    let cancelPending: (() => void) | undefined;
+    const step = (from: number) => {
+      if (cancelled || from >= sections.length) return;
+      const to = sectionsUpTo(sections, from, BATCH_BYTES);
+      startTransition(() => setProgress({ source, end: to }));
+      cancelPending = whenIdle(() => step(to));
+    };
+    if (firstEnd < sections.length) cancelPending = whenIdle(() => step(firstEnd));
+    return () => {
+      cancelled = true;
+      cancelPending?.();
+    };
+  }, [sections, source, firstEnd]);
+
   return (
     <div className="doc-md text-sm leading-relaxed">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-        {source}
-      </ReactMarkdown>
+      {sections.slice(0, end).map((text, i) => (
+        // Sections only ever append, so the index is a stable key.
+        // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
+        <Section key={i} text={text} />
+      ))}
     </div>
   );
 }
