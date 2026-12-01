@@ -16,6 +16,12 @@
 - Behaviour reference = old `monitor/web/index.html`; line numbers given per track. Copy Vietnamese strings verbatim.
 - E2E ports: A 4394, B 4395, C 4396, D 4397.
 
+## Shared e2e fixtures (lead-owned, on main — do not edit)
+
+- `monitor/e2e/prepare-fixtures.cjs` runs before the e2e server: card ABC-101 lists 📄 analysis.md / review-findings.md / implement-report.md; the runner is ON with repo `.tmp/runner/repo`, ABC-102 has a worktree (🔀 Diff: big package-lock.json change + src/app.ts + untracked src/filter.ts); `claude` on PATH is a fake that prints a line and exits 0; agents file is `.tmp/agents.json`; editor command is `echo`.
+- Dialog contract: dialogs receive `{ request }: DialogProps<'<kind>'>` (see `app/dialog.tsx`); dialogs are lazy-loaded, so tests use `findBy…`.
+- Track C also adds `monitor/e2e/diff.spec.ts` (open 🔀 Diff on ABC-102: src files expanded, lockfile collapsed, mode toggle persists) and a diff case in `perf.spec.ts` (click 🔀 → first diff line visible, cold < 1500 ms, warm < 1000 ms at CPU x6) — both files are Track C's for this wave.
+
 ## Review Focus
 
 - Double submit: double-click on worklog submit / transition confirm sends one request (button disabled while pending), and a failure re-enables it with the server `reason`.
