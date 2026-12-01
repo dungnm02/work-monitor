@@ -1,0 +1,49 @@
+// Builds the e2e fixtures, then exits. Run by the Playwright webServer command right before the board starts, so the
+// server never sees a half-built fixture (Playwright may start webServer before globalSetup).
+// - .tmp/events.jsonl: one runner event per fixtures/agent-work/<KEY>/ pointing the card at .tmp/repo, whose
+//   .agent-work/<KEY>/ holds a copy of those docs (the board lists them as 📄 docs);
+// - .tmp/runner/repo: git repo on `main`; .tmp/runner/repo-worktrees/ABC-102 on feature/ABC-102 with a ~300 KB
+//   package-lock.json change, a source change and an untracked file (🔀 Diff with a collapsed lockfile);
+// - .tmp/fakebin: a fake `claude` (sh + .cmd) first on PATH, so ▶ in a test never starts a real agent.
+'use strict';
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const dir = path.join(__dirname, '.tmp');
+fs.mkdirSync(dir, { recursive: true });
+
+const docsRepo = path.join(dir, 'repo');
+fs.rmSync(docsRepo, { recursive: true, force: true });
+const fixtures = path.join(__dirname, 'fixtures', 'agent-work');
+const keys = fs.existsSync(fixtures) ? fs.readdirSync(fixtures) : [];
+const ts = new Date().toISOString();
+const lines = keys.map((key) => {
+  fs.cpSync(path.join(fixtures, key), path.join(docsRepo, '.agent-work', key), { recursive: true });
+  return JSON.stringify({ source: 'runner', event: 'run-end', task: key, ts, cwd: docsRepo });
+});
+fs.writeFileSync(path.join(dir, 'events.jsonl'), lines.map((l) => `${l}\n`).join(''));
+
+const root = path.join(dir, 'runner');
+fs.rmSync(root, { recursive: true, force: true });
+const repo = path.join(root, 'repo');
+fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+git(repo, 'init', '-q', '-b', 'main');
+git(repo, 'config', 'user.email', 'e2e@example.invalid');
+git(repo, 'config', 'user.name', 'e2e');
+fs.writeFileSync(path.join(repo, 'package-lock.json'), '{\n  "lockfileVersion": 3\n}\n');
+fs.writeFileSync(path.join(repo, 'src', 'app.ts'), 'export const greet = (name: string) => "Hello " + name;\n');
+git(repo, 'add', '-A');
+git(repo, 'commit', '-q', '-m', 'init');
+const wt = path.join(root, 'repo-worktrees', 'ABC-102');
+git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-102', wt, 'main');
+const packages = Array.from({ length: 3000 }, (_, i) => `    "node_modules/pkg-${i}": { "version": "1.0.${i}" }`).join(',\n');
+fs.writeFileSync(path.join(wt, 'package-lock.json'), `{\n  "lockfileVersion": 3,\n  "packages": {\n${packages}\n  }\n}\n`);
+fs.writeFileSync(path.join(wt, 'src', 'app.ts'), 'export const greet = (name: string) => "Xin chào " + name;\n');
+fs.writeFileSync(path.join(wt, 'src', 'filter.ts'), 'export const active = (xs: { done: boolean }[]) => xs.filter((x) => !x.done);\n');
+
+const bin = path.join(dir, 'fakebin');
+fs.mkdirSync(bin, { recursive: true });
+fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "fake claude: run accepted"\nexit 0\n', { mode: 0o755 });
+fs.writeFileSync(path.join(bin, 'claude.cmd'), '@echo fake claude: run accepted\r\n@exit /b 0\r\n');

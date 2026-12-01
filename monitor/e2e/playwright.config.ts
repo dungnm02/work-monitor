@@ -17,7 +17,7 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'node monitor/server.js',
+    command: 'node monitor/e2e/prepare-fixtures.cjs && node monitor/server.js',
     cwd: repoRoot,
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,
@@ -25,8 +25,14 @@ export default defineConfig({
       JIRA_ADAPTER: 'mock',
       WORK_MONITOR_PORT: String(PORT),
       WORK_MONITOR_EVENTS: path.join(__dirname, '.tmp', 'events.jsonl'),
-      // Empty string disables the runner even if the shell sets RUNNER_REPO.
-      RUNNER_REPO: '',
+      // Runner fixture built by global-setup.ts: never the user's repo, agents file or real harness.
+      RUNNER_REPO: path.join(__dirname, '.tmp', 'runner', 'repo'),
+      RUNNER_BASE_BRANCH: 'main',
+      RUNNER_WORKTREE_ROOT: path.join(__dirname, '.tmp', 'runner', 'repo-worktrees'),
+      RUNNER_HARNESS: 'claude',
+      RUNNER_AGENTS_FILE: path.join(__dirname, '.tmp', 'agents.json'),
+      RUNNER_EDITOR: 'echo',
+      PATH: `${path.join(__dirname, '.tmp', 'fakebin')}${path.delimiter}${process.env.PATH ?? ''}`,
     },
   },
 });
