@@ -1,4 +1,5 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Card } from './Card';
 import { loadFixture, WithDialogs } from './test-utils';
@@ -43,6 +44,19 @@ describe('Card', () => {
     const { container } = renderCard(card);
     expect(screen.queryByText(/Xấu/)).toBeNull();
     expect(container.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
+  it('a card with Jira proposals opens the transition dialog from its confirm button', async () => {
+    const card = { ...abc101(), proposals: [{ issue: 'ABC-109', label: 'Implement', to: 'done' }] };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WithDialogs>
+          <Card card={card} />
+        </WithDialogs>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Xem & xác nhận' }));
+    expect(await screen.findByRole('heading', { name: 'Cập nhật trạng thái sub-task · ABC-101' })).toBeInTheDocument();
   });
 
   it('does not link a phase whose url is not http(s)', () => {

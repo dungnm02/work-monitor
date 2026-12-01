@@ -1,5 +1,6 @@
 import type { Card as CardData } from '@work-monitor/shared';
 import { memo } from 'react';
+import { useDialogActions } from '../app/dialog';
 import { CardActions } from '../features/run';
 import { DocLinks } from './DocLinks';
 import { ago, minutesSince, safeHttpUrl } from './format';
@@ -13,6 +14,7 @@ const labelOf = (p: { label: string; to: string }) => `${p.label} → ${p.to ===
 
 function CardBody({ card }: { card: CardData }) {
   renderCounts.set(card.key, (renderCounts.get(card.key) ?? 0) + 1);
+  const { open } = useDialogActions();
   const url = safeHttpUrl(card.url);
   const queued = card.queuedTransitions ?? [];
   const proposals = card.proposals ?? [];
@@ -41,7 +43,17 @@ function CardBody({ card }: { card: CardData }) {
         <div className="mb-1 text-xs font-semibold text-muted">{`⏳ Chờ đồng bộ: ${queued.map(labelOf).join(' · ')}`}</div>
       )}
       {proposals.length > 0 && (
-        <div className="mb-1 text-xs font-semibold text-accent">{`🔄 Đề xuất Jira: ${proposals.map(labelOf).join(' · ')}`}</div>
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-accent">
+          <span>{`🔄 Đề xuất Jira: ${proposals.map(labelOf).join(' · ')}`}</span>
+          <button
+            type="button"
+            data-act="transition"
+            onClick={() => open({ kind: 'transition', key: card.key })}
+            className="rounded-md border border-line bg-panel px-2 py-0.5 font-medium text-text hover:bg-chip"
+          >
+            Xem & xác nhận
+          </button>
+        </div>
       )}
       {card.silent && (
         <div className="mb-1 text-xs font-semibold text-danger">{`⚠ Có thể treo: ${minutesSince(card.lastOutputAt)} phút không có output`}</div>
