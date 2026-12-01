@@ -28,6 +28,8 @@ export default defineConfig({
       JIRA_ADAPTER: 'mock',
       WORK_MONITOR_PORT: String(PORT),
       WORK_MONITOR_EVENTS: path.join(__dirname, '.tmp', 'events.jsonl'),
+      // Task context cache: never ~/.work-monitor/context from a test run.
+      WORK_MONITOR_CONTEXT_DIR: path.join(__dirname, '.tmp', 'context'),
       // Runner fixture built by global-setup.ts: never the user's repo, agents file or real harness.
       RUNNER_REPO: path.join(__dirname, '.tmp', 'runner', 'repo'),
       RUNNER_BASE_BRANCH: 'main',

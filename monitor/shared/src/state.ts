@@ -23,9 +23,10 @@ export const ProposalSchema = z.object({ issue: z.string(), label: z.string(), t
 export type Proposal = z.infer<typeof ProposalSchema>;
 
 // Agent docs are files (open in the doc dialog); Jira/Confluence links are external (http(s) only, checked by the UI).
+// source 'context' marks a cached task-context file (file under context/); its href is the original page, or null.
 export const DocLinkSchema = z.union([
-  z.object({ label: z.string(), file: z.string() }).passthrough(),
-  z.object({ label: z.string(), href: z.string() }).passthrough(),
+  z.object({ label: z.string(), file: z.string(), href: z.string().nullish(), source: z.literal('context').optional(), error: z.string().optional() }).passthrough(),
+  z.object({ label: z.string(), href: z.string(), source: z.literal('context').optional(), error: z.string().optional() }).passthrough(),
 ]);
 export type DocLink = z.infer<typeof DocLinkSchema>;
 
@@ -85,6 +86,10 @@ export const CardSchema = z
     hasLog: z.boolean().optional(),
     resumable: z.array(z.string()).nullish(),
     suggest: z.string().nullish(),
+    // Task context cache (server.js buildState): status of the last fetch for this key.
+    context: z
+      .object({ status: z.enum(['none', 'fetching', 'ok', 'error']), fetchedAt: z.string().optional(), error: z.string().optional() })
+      .optional(),
   })
   .passthrough();
 export type Card = z.infer<typeof CardSchema>;
@@ -122,7 +127,7 @@ export const SprintSchema = z
   .nullable();
 
 export const JiraInfoSchema = z
-  .object({ adapter: z.string(), error: z.string().nullable() })
+  .object({ adapter: z.string(), error: z.string().nullable(), context: z.boolean().optional() })
   .passthrough();
 export type JiraInfo = z.infer<typeof JiraInfoSchema>;
 

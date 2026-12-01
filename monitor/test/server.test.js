@@ -8,6 +8,8 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
 const SERVER = path.join(__dirname, '..', 'server.js');
+// Task context cache: every spawned server writes here, never to ~/.work-monitor.
+const CONTEXT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
 
 // Polls until the spawned server answers GET /api/state with 200 (the port is up), then returns the state. A fixed
 // delay flaked under parallel load; this waits as long as the server needs, up to 10 s, and fails if it exited.
@@ -41,15 +43,24 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
   const port = 40000 + Math.floor(Math.random() * 20000);
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
-  const state = await waitForServer(base, child);
+  await waitForServer(base, child);
 
-  const card = state.cards.find((c) => c.key === 'ABC-101');
-  assert.deepEqual(card.docs.map((d) => d.label), ['BA 1', 'BA 2', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
-  assert.deepEqual(state.cards.find((c) => c.key === 'ABC-102').docs.map((d) => d.label), ['BA'], 'no event cwd → no agent docs');
+  // The mock adapter caches a context per card in the background: the cached docs replace the BA links.
+  const cached = async (key) => {
+    for (let i = 0; i < 100; i++) {
+      const c = (await (await fetch(`${base}/api/state`)).json()).cards.find((x) => x.key === key);
+      if (c.docs.some((d) => d.file === 'context/jira.md')) return c;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.fail(`${key}: context not cached`);
+  };
+  const card = await cached('ABC-101');
+  assert.deepEqual(card.docs.map((d) => d.label), ['Jira', 'Đặc tả luồng đăng nhập', 'Trang bị khoá', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
+  assert.deepEqual((await cached('ABC-102')).docs.map((d) => d.label), ['Jira'], 'empty cached context: no BA link, no agent docs (no event cwd)');
 
   const doc = async (key, file) => {
     const res = await fetch(`${base}/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}`);
@@ -78,7 +89,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
   const port = 40000 + Math.floor(Math.random() * 20000);
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -121,7 +132,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
 // WM-20 helpers: spawn a mock-Jira server (never the real Jira), wait for it, read the page token.
 async function startMock(t, events, extra = {}) {
   const port = 40000 + Math.floor(Math.random() * 20000);
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -277,7 +288,7 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
 
   const port = 40000 + Math.floor(Math.random() * 20000);
   // Harness pinned: a shell with RUNNER_HARNESS=gemini (company laptop) must not change the result.
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const state = await waitForServer(`http://127.0.0.1:${port}`, child);
@@ -308,7 +319,7 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   const file = path.join(skills, 'SKILL.md');
   fs.copyFileSync(path.join(__dirname, '..', '..', '.agents', 'skills', 'plan-writer', 'SKILL.md'), file);
   const events = path.join(tmp, 'events.jsonl');
-  const env = { ...process.env, WORK_MONITOR_PORT: String(40000 + Math.floor(Math.random() * 20000)), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(40000 + Math.floor(Math.random() * 20000)), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
   const port = env.WORK_MONITOR_PORT;
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
@@ -518,7 +529,7 @@ async function startWeb(t, dist) {
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
   const port = 40000 + Math.floor(Math.random() * 20000);
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_WEB_DIST: dist, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, WORK_MONITOR_WEB_DIST: dist, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -642,7 +653,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
   fs.writeFileSync(preload, `const ev = require(${JSON.stringify(eventsModule)});\nconst orig = ev.readEvents;\nev.readEvents = (...a) => { require('fs').appendFileSync(${JSON.stringify(spyLog)}, 'call\\n'); return orig(...a); };\n`);
 
   const port = 40000 + Math.floor(Math.random() * 20000);
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
   const child = spawn(process.execPath, ['--require', preload, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -655,4 +666,69 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
     assert.equal(await res.text(), 'analysis');
   }
   assert.equal(calls() - before, 0, 'doc requests read no events');
+});
+
+test('task context: cached docs on the card, /api/doc reads only listed files, refresh needs the token and a known key', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
+  const { base, post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const deadline = Date.now() + 5000;
+  let c = await card('ABC-101');
+  while (Date.now() < deadline && !(c.docs || []).some((d) => d.file === 'context/jira.md')) {
+    await new Promise((r) => setTimeout(r, 50));
+    c = await card('ABC-101');
+  }
+  assert.equal(c.docs.find((d) => d.file === 'context/jira.md').label, 'Jira');
+  assert.ok(c.docs.some((d) => d.label === 'Đặc tả luồng đăng nhập' && d.file.startsWith('context/')), 'page doc listed');
+  assert.equal(c.docs.some((d) => d.href && !d.file), false, 'BA links are dropped once the context exists');
+  assert.equal(c.context.status, 'ok');
+  assert.equal((await (await fetch(`${base}/api/state`)).json()).jira.context, true);
+
+  const doc = async (file) => {
+    const res = await fetch(`${base}/api/doc?key=ABC-101&file=${encodeURIComponent(file)}`);
+    return [res.status, await res.text()];
+  };
+  const [status, text] = await doc('context/jira.md');
+  assert.equal(status, 200);
+  assert.match(text, /# ABC-101 — Jira/);
+  for (const file of ['context/../index.json', 'context/nope.md']) assert.equal((await doc(file))[0], 404, file);
+
+  assert.equal((await post('/api/context/refresh', { key: 'ABC-101' }, {}))[0], 403, 'no token');
+  assert.equal((await post('/api/context/refresh', { key: '../ABC-1' }))[0], 400, 'bad key');
+  assert.equal((await post('/api/context/refresh', { key: 'ABC-999' }))[0], 400, 'unknown key');
+  const [ok, body] = await post('/api/context/refresh', { key: 'ABC-101' });
+  assert.equal(ok, 200);
+  assert.equal(body.ok, true);
+});
+
+test('task context: an adapter without getContext says so and refuses a refresh', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
+  const sprint = path.join(tmp, 'sprint.js');
+  fs.writeFileSync(sprint, `process.stdout.write(JSON.stringify({ sprint: null, issues: [] }));`);
+  const { base, post } = await startMock(t, path.join(tmp, 'events.jsonl'), { JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: '' });
+  assert.equal((await (await fetch(`${base}/api/state`)).json()).jira.context, false);
+  const [status, body] = await post('/api/context/refresh', { key: 'ABC-101' });
+  assert.equal(status, 400);
+  assert.equal(body.reason, 'Adapter Jira không hỗ trợ lấy tài liệu');
+});
+
+test('task context: a failing script is called once across polls, and the card shows the error', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
+  const sprint = path.join(tmp, 'sprint.js');
+  fs.writeFileSync(sprint, `process.stdout.write(JSON.stringify({ sprint: null, issues: [{ key: 'ABC-101', summary: 'T', statusCategory: 'new' }] }));`);
+  const calls = path.join(tmp, 'calls.txt');
+  const ctx = path.join(tmp, 'ctx.js');
+  fs.writeFileSync(ctx, `require('fs').appendFileSync(${JSON.stringify(calls)}, 'x\\n'); process.stderr.write('boom\\n'); process.exit(1);`);
+  const { post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: `"${process.execPath}" "${ctx}"`, WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const deadline = Date.now() + 5000;
+  let c = await card('ABC-101');
+  while (Date.now() < deadline && c.context?.status !== 'error') {
+    await new Promise((r) => setTimeout(r, 50));
+    c = await card('ABC-101');
+  }
+  assert.equal(c.context.status, 'error');
+  assert.equal(c.context.error, 'boom');
+  const [status] = await post('/api/refresh', {});
+  assert.equal(status, 200);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 1, 'no second call without ↻');
 });

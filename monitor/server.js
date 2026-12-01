@@ -12,6 +12,7 @@ const { listAgents, saveAgent } = require('./lib/agents');
 const { parseSkill, applyEdits } = require('./lib/skill-form');
 const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { mdToHtml } = require('./lib/markdown');
+const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue } = require('./lib/task-context');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 const { harnessNames, HARNESSES } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
@@ -36,6 +37,13 @@ const CLASSIFY = {
 };
 const adapter = adapterFromEnv(process.env, { onDone: () => pollJira() });
 const POLL_MS = Number(process.env.JIRA_POLL_SECONDS || (adapter.name === 'mock' || adapter.name === 'agent' ? 10 : 300)) * 1000;
+// Task context cache (lib/task-context.js): only when the adapter has getContext. Fetches run in the background, one at a time.
+const CONTEXT_ROOT = contextRoot(process.env);
+const contextQueue = typeof adapter.getContext === 'function'
+  ? createContextQueue({ getContext: (key) => adapter.getContext(key), root: CONTEXT_ROOT, onChange: () => broadcast() })
+  : null;
+// Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
+const CONTEXT_ORDER = ['you', 'ai', 'doing'];
 // The old board (one HTML file), served at /legacy until it is removed.
 const LEGACY_INDEX = path.join(__dirname, 'legacy', 'index.html');
 // Per-start secret: a page from another site cannot read it, so it cannot POST to this server.
@@ -75,7 +83,11 @@ function readDoc(key, file) {
   const card = cardFor(key);
   if (!card || !card.docs.some((d) => d.file === file)) return null;
   let buf;
-  try { buf = fs.readFileSync(path.join(docsDir(card), file)); } catch { return null; } // deleted or locked since listing
+  if (file.startsWith('context/')) buf = readContextFile(CONTEXT_ROOT, key, file.slice('context/'.length));
+  else {
+    try { buf = fs.readFileSync(path.join(docsDir(card), file)); } catch { return null; } // deleted or locked since listing
+  }
+  if (!buf) return null;
   const text = buf.subarray(0, DOC_MAX).toString('utf8');
   return buf.length > DOC_MAX ? `${text}\n\n… (cắt bớt, file dài ${buf.length} byte)` : text;
 }
@@ -102,6 +114,12 @@ function state() {
 function cardFor(key) {
   return (lastState || state()).cards.find((c) => c.key === key);
 }
+function contextState(key, index) {
+  const q = contextQueue ? contextQueue.status(key) : { status: 'none' };
+  // A cache from an earlier run counts as ok while nothing newer is fetching or failed.
+  const status = q.status === 'none' && index ? 'ok' : q.status;
+  return { status, ...(index && { fetchedAt: index.fetchedAt }), ...(q.error && { error: q.error }) };
+}
 function buildState() {
   const events = readEvents(EVENTS);
   const board = buildBoard({ ...jira, events, classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
@@ -115,7 +133,10 @@ function buildState() {
     const isQueued = (p) => queued.get(p.issue) === p.to;
     c.queuedTransitions = (c.proposals || []).filter(isQueued).map(({ issue, label, to }) => ({ issue, label, to }));
     c.proposals = (c.proposals || []).filter((p) => !isQueued(p));
-    c.docs = [...c.docs, ...agentDocs(c)];
+    const index = readIndex(CONTEXT_ROOT, c.key);
+    // A cached context replaces the BA links (its pages hold them, with their errors); agent docs stay as they are.
+    c.docs = index ? [...contextDocs(index), ...c.docs.filter((d) => !d.href || d.file), ...agentDocs(c)] : [...c.docs, ...agentDocs(c)];
+    c.context = contextState(c.key, index);
     c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
     c.time = timeBadge(c, { today, daysOff, calib });
     c.stall = stallInfo(c, nowMs, STALL_MIN);
@@ -141,7 +162,7 @@ function buildState() {
   }
   return {
     ...board,
-    jira: { adapter: adapter.name, error: jiraError, ...(adapter.syncState ? adapter.syncState() : {}) },
+    jira: { adapter: adapter.name, error: jiraError, ...(adapter.syncState ? adapter.syncState() : {}), context: !!contextQueue },
     runner: runner
       ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: harnessNames(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running }
       : { enabled: false },
@@ -270,12 +291,25 @@ function broadcast(force = false) {
   for (const res of clients) res.write(msg);
 }
 
+// After a good sprint: queue every open card without a cached context. Queuing only starts work in the background.
+function queueContext() {
+  if (!contextQueue) return;
+  const rank = (c) => (CONTEXT_ORDER.includes(c.column) ? CONTEXT_ORDER.indexOf(c.column) : CONTEXT_ORDER.length);
+  const cards = state().cards.filter((c) => c.column !== 'done').sort((a, b) => rank(a) - rank(b));
+  for (const c of cards) {
+    if (!readIndex(CONTEXT_ROOT, c.key)) contextQueue.enqueue(c.key); // enqueue refuses keys already queued or failed
+  }
+}
+
 async function pollJira() {
   try {
     jira = await adapter.getSprint();
     jiraError = null;
   } catch (e) {
     jiraError = e.message; // keep the last good sprint on screen
+  }
+  if (!jiraError) {
+    try { queueContext(); } catch (e) { console.error('queueContext failed:', e); }
   }
   try {
     broadcast();
@@ -419,6 +453,14 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === '/api/transition') {
         const [code, out] = await transitionIssues(body);
         return send(res, code, out);
+      }
+      if (url.pathname === '/api/context/refresh') {
+        const key = body?.key;
+        if (typeof key !== 'string' || !KEY_RE.test(key)) return send(res, 400, { ok: false, reason: 'Mã task không hợp lệ' });
+        if (!contextQueue) return send(res, 400, { ok: false, reason: 'Adapter Jira không hỗ trợ lấy tài liệu' });
+        if (!cardFor(key)) return send(res, 400, { ok: false, reason: `Không có thẻ ${key}` });
+        // Forced: a failed key is fetched again. A key already queued or running is not queued twice.
+        return send(res, 200, { ok: true, queued: contextQueue.enqueue(key, { force: true }) });
       }
       if (url.pathname === '/api/refresh') {
         if (adapter.sync) {

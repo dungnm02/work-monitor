@@ -9,6 +9,7 @@ const { taskKeyFromBranch } = require('./board');
 const { agentSettings, readAgents, settingsOf } = require('./agents');
 const { QUERY, HARNESSES, getHarness } = require('./harnesses');
 const { childEnv } = require('./harnesses/shared');
+const { contextRoot, readIndex } = require('./task-context');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,13 +83,14 @@ function jiraLines(action, jiraBase, key) {
   }
 }
 
-function buildPrompt({ skillText, skillDir, action, key, title, note, base, jiraBase }) {
+function buildPrompt({ skillText, skillDir, action, key, title, note, base, jiraBase, contextAt }) {
   return [
     'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.',
     `Task key: ${key}`,
     `Task title: ${title || '(unknown)'}`,
     `Skill input: ${key} ${action.input}`,
     jiraLines(action, jiraBase, key),
+    contextAt ? `Jira description, comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them instead of calling Jira/Confluence tools; call the tools only for something missing there.` : '',
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
     note ? `Note from the human:\n${note}` : '',
     `Files bundled with the skill are in: ${skillDir}`,
@@ -225,6 +227,22 @@ function addExclude(dir, line) {
   fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + line + '\n');
 }
 
+// Cached task context (lib/task-context.js) -> <worktree>/.agent-work/<KEY>/context/, replaced on every run.
+// Returns { fetchedAt } when the copy is there; { fetchedAt: null, warning } when copying failed. Never throws.
+function copyContext(root, key, dir) {
+  const index = root ? readIndex(root, key) : null;
+  if (!index) return { fetchedAt: null };
+  const dest = path.join(dir, '.agent-work', key, 'context');
+  try {
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.cpSync(path.join(root, key), dest, { recursive: true });
+    return { fetchedAt: index.fetchedAt };
+  } catch (e) {
+    return { fetchedAt: null, warning: e.message };
+  }
+}
+
 function readStatus(dir, key, sinceMs) {
   const file = path.join(dir, '.agent-work', key, 'status.jsonl');
   try {
@@ -302,6 +320,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     wtCache = null;
     // Before diff.patch, so the copied files never show up as untracked changes.
     const localWarn = copyLocalFiles(config.repo, dir, config.localFiles || []);
+    const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     if (action.diff) {
@@ -311,7 +330,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     }
 
     const skillDir = path.join(config.skillsDir, action.skill);
-    const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase });
+    const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt });
     const harness = agent.harness;
     const runAction = agent.model ? { ...action, model: agent.model } : action;
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
@@ -326,6 +345,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
     const out = fs.createWriteStream(log);
     for (const w of localWarn) out.write(`# local files: ${w}\n`);
+    if (ctx.warning) out.write(`# context: ${ctx.warning}\n`);
     const sessLine = (s) => (s ? `# session: ${s.id} (${s.resume ? 'resumed' : 'new'})\n` : '');
     lastLog.set(key, log);
 
@@ -501,6 +521,8 @@ function runnerConfigFromEnv(env = process.env) {
     localFiles: (env.RUNNER_LOCAL_FILES || '').split(/\s+/).filter(Boolean),
     // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
     jiraBase: env.JIRA_BASE_URL || null,
+    // Task context cache: copied into each task worktree before a run (WORK_MONITOR_CONTEXT_DIR overrides, for tests).
+    contextRoot: contextRoot(env),
     editor: env.RUNNER_EDITOR || 'code',
     // Per-agent harness / model / enabled, set from the board's ⚙ Agents dialog.
     agentsFile: path.resolve(env.RUNNER_AGENTS_FILE || path.join(os.homedir(), '.work-monitor', 'agents.json')),
