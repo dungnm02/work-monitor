@@ -38,6 +38,9 @@ const INDEX = path.join(__dirname, 'web', 'index.html');
 // Per-start secret: a page from another site cannot read it, so it cannot POST to this server.
 const TOKEN = crypto.randomBytes(16).toString('hex');
 const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
+// The new web build (Vite base /next/). WORK_MONITOR_WEB_DIST is only for tests.
+const WEB_DIST = path.resolve(process.env.WORK_MONITOR_WEB_DIST || path.join(__dirname, 'web', 'dist'));
+const NEXT_TYPES = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.map': 'application/json; charset=utf-8' };
 
 let jira = { sprint: null, issues: [] };
 let jiraError = null;
@@ -283,6 +286,22 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
 }
 
+// /next/<path>: a file under WEB_DIST only. The resolved path must stay inside it (no ../, %2e%2e, absolute paths).
+function serveNext(res, rel) {
+  const plain = 'text/plain; charset=utf-8';
+  if (!fs.existsSync(path.join(WEB_DIST, 'index.html'))) return send(res, 503, 'Bản mới chưa được build — chạy: npm run build', plain);
+  if (rel === '' || rel === 'index.html') {
+    const html = fs.readFileSync(path.join(WEB_DIST, 'index.html'), 'utf8').replaceAll('__WM_TOKEN__', TOKEN);
+    return send(res, 200, html, 'text/html; charset=utf-8');
+  }
+  let file;
+  try { file = path.resolve(WEB_DIST, decodeURIComponent(rel)); } catch { return send(res, 404, 'Không có file này', plain); }
+  let isFile = false;
+  try { isFile = file.startsWith(WEB_DIST + path.sep) && fs.statSync(file).isFile(); } catch { isFile = false; }
+  if (!isFile) return send(res, 404, 'Không có file này', plain);
+  return send(res, 200, fs.readFileSync(file), NEXT_TYPES[path.extname(file)] || 'application/octet-stream');
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   // Blocks DNS rebinding: a foreign page re-pointed to 127.0.0.1 still sends its own Host.
@@ -293,6 +312,11 @@ const server = http.createServer(async (req, res) => {
       const html = fs.readFileSync(INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN).replace('/*__WM_PROMPT__*/', () => `${stepEnded}\n${shouldPrompt}\n${mdToHtml}`);
       return send(res, 200, html, 'text/html; charset=utf-8');
     }
+    if (req.method === 'GET' && url.pathname === '/next') {
+      res.writeHead(301, { Location: '/next/', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    if (req.method === 'GET' && url.pathname.startsWith('/next/')) return serveNext(res, url.pathname.slice('/next/'.length));
     if (req.method === 'GET' && url.pathname === '/api/worklog-draft') {
       const key = url.searchParams.get('key') || '';
       const date = url.searchParams.get('date') || localDate(new Date());
