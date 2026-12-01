@@ -99,6 +99,17 @@ function buildPrompt({ skillText, skillDir, action, key, title, note, base, jira
 }
 
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+// Async git for request paths: a hung git rejects after timeoutMs (readable message) instead of blocking the server.
+function gitAsync(cwd, args, { timeoutMs = 30000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+      if (err && err.killed) return reject(new Error(`git ${args[0]} quá ${Math.round(timeoutMs / 1000)} s — dừng`));
+      if (err) return reject(new Error(`git ${args[0]} lỗi: ${String(err.stderr || err.message).trim()}`));
+      resolve(stdout.trim());
+    });
+    child.stdin.end();
+  });
+}
 
 // Task key -> worktree dir, for every worktree on a task branch (the main repo included). Read only.
 function worktrees(repo) {
@@ -128,6 +139,15 @@ function ensureWorktree({ repo, base, root, key, title }) {
 }
 
 const UNTRACKED_MAX = 200000;
+// One untracked file as an all-added diff entry (shared by the sync and async diff: same text).
+function untrackedPart(f, buf) {
+  // Real git headers (hunk / "Binary files") so diff2html on the board parses untracked files like tracked ones.
+  const lines = buf.toString('utf8').replace(/\r?\n$/, '').split('\n');
+  const body = buf.length > UNTRACKED_MAX || buf.includes(0)
+    ? `Binary files /dev/null and b/${f} differ (binary or large file, not shown)`
+    : `--- /dev/null\n+++ b/${f}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => '+' + l).join('\n')}`;
+  return `diff --git a/${f} b/${f}\nnew file mode 100644 (untracked)\n${body}`;
+}
 // Worktree changes since it branched off `base` (merge-base, so later commits on base do not show as reverts),
 // with a --stat summary first and untracked text files shown as all-added. Read only.
 function worktreeDiff(dir, base) {
@@ -135,13 +155,23 @@ function worktreeDiff(dir, base) {
   for (const f of git(dir, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)) {
     let buf;
     try { buf = fs.readFileSync(path.join(dir, f)); } catch { continue; }
-    // Real git headers (hunk / "Binary files") so diff2html on the board parses untracked files like tracked ones.
-    const lines = buf.toString('utf8').replace(/\r?\n$/, '').split('\n');
-    const body = buf.length > UNTRACKED_MAX || buf.includes(0)
-      ? `Binary files /dev/null and b/${f} differ (binary or large file, not shown)`
-      : `--- /dev/null\n+++ b/${f}\n@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => '+' + l).join('\n')}`;
-    parts.push(`diff --git a/${f} b/${f}\nnew file mode 100644 (untracked)\n${body}`);
+    parts.push(untrackedPart(f, buf));
   }
+  return parts.filter(Boolean).join('\n\n');
+}
+
+// Same output as worktreeDiff; the git calls run in parallel and nothing blocks the event loop.
+async function worktreeDiffAsync(dir, base, opts) {
+  const g = (args) => gitAsync(dir, args, opts);
+  const [stat, diff, untracked] = await Promise.all([
+    g(['diff', '--merge-base', base, '--stat']),
+    g(['diff', '--merge-base', base]),
+    g(['ls-files', '--others', '--exclude-standard']),
+  ]);
+  const files = untracked.split('\n').filter(Boolean);
+  const bufs = await Promise.all(files.map((f) => fs.promises.readFile(path.join(dir, f)).catch(() => null)));
+  const parts = [stat, diff];
+  files.forEach((f, i) => { if (bufs[i]) parts.push(untrackedPart(f, bufs[i])); });
   return parts.filter(Boolean).join('\n\n');
 }
 
@@ -269,6 +299,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
 
     const { dir } = ensureWorktree({ repo: config.repo, base: config.base, root: config.worktreeRoot, key, title });
+    wtCache = null;
     // Before diff.patch, so the copied files never show up as untracked changes.
     const localWarn = copyLocalFiles(config.repo, dir, config.localFiles || []);
     const work = path.join(dir, '.agent-work', key);
@@ -408,12 +439,23 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
   }
 
   // Task key -> worktree dir; a git error (repo moved / not a repo) hides the buttons instead of breaking the board.
+  // Cached 5 s: state() runs on every change, and `git worktree list` is a process spawn. start() drops the cache.
+  let wtCache = null;
   function worktreeMap() {
-    try { return worktrees(config.repo); } catch { return new Map(); }
+    const t = now();
+    if (wtCache && t - wtCache.at < 5000) return wtCache.map;
+    let map;
+    try { map = worktrees(config.repo); } catch { map = new Map(); }
+    wtCache = { at: t, map };
+    return map;
   }
   function diff(key) {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
     return dir ? worktreeDiff(dir, config.base) : null;
+  }
+  async function diffAsync(key) {
+    const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
+    return dir ? worktreeDiffAsync(dir, config.base) : null;
   }
   function openEditor(key) {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
@@ -434,7 +476,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     lastOutputAt: new Date(r.lastOutputAt).toISOString(),
     silent: now() - r.lastOutputAt >= silentMs,
   }));
-  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), resumable, worktreeMap, diff, openEditor };
+  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), resumable, worktreeMap, diff, diffAsync, openEditor };
 }
 
 // Minutes from env: non-positive, NaN or empty -> the default.
@@ -468,4 +510,4 @@ function runnerConfigFromEnv(env = process.env) {
   };
 }
 
-module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, copyLocalFiles, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };
+module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, copyLocalFiles, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };
