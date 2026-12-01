@@ -241,3 +241,10 @@ test('rest getContext: a /wiki/ link on another host is never fetched, so the Ji
   assert.deepEqual(foreign, { title: evil, url: evil, content: null, error: 'Trang ngoài site Jira — không đọc' });
   assert.equal(ctx.pages.find((p) => p.url === own).content, 'ok');
 });
+
+test('adapterFromEnv JIRA_ADAPTER=mcp builds the agent adapter (name stays agent) and needs the board id', () => {
+  const a = adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_BASE_URL: 'https://acme.atlassian.net', JIRA_BOARD_ID: '34', JIRA_SPRINT_FILE: path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'wm-mcp-')), 'sprint.json') });
+  assert.equal(a.name, 'agent');
+  assert.equal(typeof a.sync, 'function');
+  assert.throws(() => adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_BASE_URL: 'https://acme.atlassian.net' }), /JIRA_BOARD_ID/);
+});

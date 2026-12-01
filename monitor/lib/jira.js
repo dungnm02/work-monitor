@@ -163,16 +163,27 @@ function scriptTimeoutMs(value) {
   return (Number.isFinite(sec) && sec > 0 ? sec : 60) * 1000;
 }
 
+// JIRA_ADAPTER=mcp: the sync run reaches Jira through the Atlassian MCP; the site and board come from env, no token.
+function mcpConfig(env) {
+  for (const k of ['JIRA_BASE_URL', 'JIRA_BOARD_ID']) {
+    if (!env[k]) throw new Error(`Thiếu biến môi trường ${k}`);
+  }
+  return { site: new URL(env.JIRA_BASE_URL).host, boardId: env.JIRA_BOARD_ID, startField: env.JIRA_START_FIELD || 'customfield_10015' };
+}
+
 function adapterFromEnv(env = process.env, opts = {}) {
-  if (env.JIRA_ADAPTER === 'agent') {
+  if (env.JIRA_ADAPTER === 'agent' || env.JIRA_ADAPTER === 'mcp') {
+    // mcp: the same agent adapter (name stays 'agent'), with the headless run reaching Jira through the Atlassian MCP.
+    const mcp = env.JIRA_ADAPTER === 'mcp' ? mcpConfig(env) : null;
     // Lazy require: agent-jira -> runner; keeps this file free of that chain.
     return require('./agent-jira').agentAdapter({
       file: env.JIRA_SPRINT_FILE || path.join(os.homedir(), '.work-monitor', 'sprint.json'),
       harness: env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude',
-      skill: env.JIRA_SYNC_SKILL || null,
-      skillDir: env.JIRA_SYNC_SKILL_DIR || null,
+      skill: mcp ? null : env.JIRA_SYNC_SKILL || null,
+      skillDir: mcp ? null : env.JIRA_SYNC_SKILL_DIR || null,
       tools: (env.JIRA_SYNC_TOOLS || '').split(/\s+/).filter(Boolean),
       onDone: opts.onDone,
+      mcp,
     });
   }
   if (env.JIRA_ADAPTER === 'script') {

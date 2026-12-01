@@ -174,3 +174,8 @@ test('Web build check sits right after Dependencies and is ok for a fresh build'
   assert.equal(checks[i + 1].name, 'Web build');
   assert.equal(checks[i + 1].level, 'ok');
 });
+
+test('mcp adapter: the sync harness is checked like the agent one', async () => {
+  const fine = await runChecks({ JIRA_ADAPTER: 'mcp', RUNNER_HARNESS: 'gemini' }, okDeps());
+  assert.equal(find(fine, 'Harness đồng bộ gemini').level, 'ok');
+});
