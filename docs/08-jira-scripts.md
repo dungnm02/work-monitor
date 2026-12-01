@@ -32,7 +32,7 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 | Đầu vào | Đúng **một** object JSON (UTF-8) qua stdin, sau đó stdin đóng |
 | Đầu ra | Thành công: exit `0`. Script lấy sprint phải in JSON ra stdout. Script ghi có thể in gì ra stdout/stderr, monitor bỏ qua |
 | Lỗi | Exit khác `0`. **Dòng không rỗng cuối cùng của stderr** là thông báo hiện trên board, cắt còn 300 ký tự. Nếu stderr rỗng thì hiện `Script lỗi (exit N)` |
-| Timeout | Quá `JIRA_SCRIPT_TIMEOUT_SECONDS` (mặc định 60) thì monitor dừng script và báo `Script quá N giây, đã dừng` |
+| Timeout | Quá `JIRA_SCRIPT_TIMEOUT_SECONDS` (mặc định 60) thì monitor dừng script cùng mọi process con của nó và báo `Script quá N giây, đã dừng`. Script ghi có thể đã gửi lên Jira trước khi bị dừng: kiểm tra Jira trước khi bấm lại |
 | Lặp lại | Monitor gọi mỗi thao tác ghi **một lần**, không tự thử lại. Script không cần tự xử lý gọi trùng |
 
 ## 1. Lấy sprint: `JIRA_SCRIPT_SPRINT`

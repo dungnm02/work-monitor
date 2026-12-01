@@ -104,3 +104,12 @@ test('missing command: adapter builds, each call names its own variable', async 
 test('adapterFromEnv picks the script adapter', () => {
   assert.equal(adapterFromEnv({ JIRA_ADAPTER: 'script' }).name, 'script');
 });
+
+test('timeout: the script started by the shell is killed too (no late Jira write)', async () => {
+  const marker = path.join(dir, `late-${seq++}.txt`);
+  // Two commands: the shell cannot exec the script in place, so the script is a grandchild of spawn.
+  const cmd = `${script(`setTimeout(() => require('fs').writeFileSync(${JSON.stringify(marker)}, 'x'), 800);`)} && echo done`;
+  await assert.rejects(scriptAdapter({ worklog: cmd, timeoutMs: 200 }).logWork('A-1', { minutes: 1 }), /Script quá/);
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(fs.existsSync(marker), false);
+});
