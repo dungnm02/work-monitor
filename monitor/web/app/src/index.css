@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+/* Colours ported from the old board (monitor/web/index.html :root). */
+@theme {
+  --color-bg: #fafafa;
+  --color-panel: #ffffff;
+  --color-line: #e4e4e7;
+  --color-text: #18181b;
+  --color-muted: #71717a;
+  --color-chip: #f4f4f5;
+  --color-accent: #4f46e5;
+  --color-danger: #dc2626;
+  --color-ok: #16a34a;
+  --color-warn: #f59e0b;
+  --color-you: #fef3c7;
+  --color-you-line: #f59e0b;
+  --color-ai: #eef2ff;
+  --color-ai-line: #4f46e5;
+  --color-on-accent: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #0f0f11;
+    --color-panel: #18181b;
+    --color-line: #27272a;
+    --color-text: #f4f4f5;
+    --color-muted: #a1a1aa;
+    --color-chip: #27272a;
+    --color-accent: #818cf8;
+    --color-danger: #f87171;
+    --color-ok: #4ade80;
+    --color-warn: #fbbf24;
+    --color-you: #3a2a08;
+    --color-you-line: #fbbf24;
+    --color-ai: #1e1b4b;
+    --color-ai-line: #818cf8;
+    --color-on-accent: #0f0f11;
+    color-scheme: dark;
+  }
+}
+
+:root {
+  color-scheme: light;
+}

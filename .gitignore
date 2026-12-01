@@ -13,3 +13,10 @@ monitor/.env
 
 # Local review exports
 reports/
+
+# Dependencies, build output and test artifacts (npm ci / npm run build)
+node_modules/
+monitor/web/dist/
+test-results/
+playwright-report/
+monitor/e2e/.tmp/

@@ -29,10 +29,18 @@ function defaultDeps() {
 function nodeCheck(deps) {
   const v = deps.nodeVersion;
   const m = /^v?(\d+)\.(\d+)/.exec(v || '');
-  if (!m || Number(m[1]) < 22 || (Number(m[1]) === 22 && Number(m[2]) < 9)) {
-    return { name: 'Node', level: 'fail', detail: `${v} (cần 22.9+)`, fix: 'Cài Node 22.9+ (cần --env-file-if-exists)' };
+  if (!m || Number(m[1]) < 22 || (Number(m[1]) === 22 && Number(m[2]) < 12)) {
+    return { name: 'Node', level: 'fail', detail: `${v} (cần 22.12+)`, fix: 'Cài Node 22.12+' };
   }
   return { name: 'Node', level: 'ok', detail: v, fix: '' };
+}
+
+// npm dependencies (npm ci) must be installed before the web build and the workspace tests work.
+function depsCheck(deps) {
+  const dir = path.join(__dirname, '..', 'node_modules');
+  return deps.exists(dir)
+    ? { name: 'Dependencies', level: 'ok', detail: 'node_modules', fix: '' }
+    : { name: 'Dependencies', level: 'warn', detail: 'chưa có node_modules', fix: 'Chạy npm ci rồi npm run build ở thư mục gốc repo' };
 }
 
 // Jira: build the adapter, then ask it for the active sprint (bounded by a timeout).
@@ -150,7 +158,7 @@ function hookChecks(env, deps) {
 
 async function runChecks(env, deps) {
   const d = { ...defaultDeps(), ...deps };
-  const checks = [nodeCheck(d)];
+  const checks = [nodeCheck(d), depsCheck(d)];
   checks.push({ name: 'Profile', level: 'ok', detail: env.WORK_MONITOR_PROFILE || 'không có (chỉ monitor/.env)', fix: '' });
   checks.push(await jiraCheck(env, d));
   checks.push(...runnerChecks(env, d));

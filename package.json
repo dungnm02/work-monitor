@@ -2,6 +2,12 @@
   "name": "work-monitor",
   "private": true,
   "description": "Personal kanban monitor for an AI-assisted FE workflow",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "monitor/web"
+  ],
   "scripts": {
     "start": "node --env-file-if-exists=monitor/.env monitor/server.js",
     "start:home": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/home.env monitor/server.js",
@@ -9,7 +15,17 @@
     "doctor": "node --env-file-if-exists=monitor/.env monitor/doctor.js",
     "doctor:home": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/home.env monitor/doctor.js",
     "doctor:company": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/company.env monitor/doctor.js",
-    "test": "node --test monitor/test/*.test.js",
+    "build": "npm run build -w @work-monitor/web",
+    "dev": "npm run dev -w @work-monitor/web",
+    "typecheck": "npm run typecheck -w @work-monitor/web",
+    "lint": "biome check monitor/web/app monitor/e2e",
+    "test": "node --test monitor/test/*.test.js && npm run test -w @work-monitor/web",
+    "e2e": "playwright test -c monitor/e2e",
     "verify": "npm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^22.20.7"
   }
 }
