@@ -124,3 +124,22 @@ test('agent adapter: sync harness must be claude or gemini and answer --version'
   const fine = await runChecks({ JIRA_ADAPTER: 'agent', RUNNER_HARNESS: 'gemini' }, okDeps());
   assert.equal(find(fine, 'Harness đồng bộ gemini').level, 'ok');
 });
+
+test('Node v22.11 -> Node fail, detail names the 22.12 minimum', async () => {
+  const checks = await runChecks({}, okDeps({ nodeVersion: 'v22.11.0' }));
+  const node = find(checks, 'Node');
+  assert.equal(node.level, 'fail');
+  assert.match(node.detail, /22\.12/);
+});
+
+test('Node v22.12.0 -> Node ok', async () => {
+  const checks = await runChecks({}, okDeps({ nodeVersion: 'v22.12.0' }));
+  assert.equal(find(checks, 'Node').level, 'ok');
+});
+
+test('no node_modules -> Dependencies warn with the npm ci fix', async () => {
+  const checks = await runChecks({}, okDeps({ exists: (p) => !p.endsWith('node_modules') }));
+  const deps = find(checks, 'Dependencies');
+  assert.equal(deps.level, 'warn');
+  assert.equal(deps.fix, 'Chạy npm ci rồi npm run build ở thư mục gốc repo');
+});
