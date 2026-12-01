@@ -1,5 +1,6 @@
 import type { BoardState } from '@work-monitor/shared';
 import { useDialogActions } from '../app/dialog';
+import { DaysOff } from '../features/days-off';
 import { CapacityBar } from './CapacityBar';
 import { sprintText } from './format';
 
@@ -44,6 +45,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
       </span>
       {state && <WipChip wip={state.wip} />}
       {state?.capacity && <CapacityBar cap={state.capacity} />}
+      {state?.capacity && <DaysOff cap={state.capacity} />}
       {runner && <RunnerInfo runner={runner} />}
       <span className="flex-1" />
       <span className="inline-flex items-center gap-1.5 text-xs text-muted">
