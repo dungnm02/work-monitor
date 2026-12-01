@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test';
 
 // Run by `npm run perf` only (tag @perf): the normal e2e run skips it. CPU is throttled ×6 through CDP, the way a
-// slow laptop sees the board. Budget for the doc dialog: click → marker visible in under 500 ms.
-const DOC_BUDGET_MS = 500;
+// slow laptop sees the board. Budgets for the doc dialog, click → marker visible (user decision 2026-12-01):
+// first open < 800 ms (mounts the dialog the first time), later opens < 500 ms.
+const COLD_BUDGET_MS = 800;
+const WARM_BUDGET_MS = 500;
 const CPU_THROTTLE = 6;
 const RUNS = 3; // run 1 is cold (loads the dialog chunk); runs 2-3 are warm.
 
 test.describe('@perf', () => {
-  test('a 194 KB doc is visible within 500 ms at CPU x6', async ({ page }) => {
+  test('a 194 KB doc is visible within 800 ms cold and 500 ms warm at CPU x6', async ({ page }) => {
     await page.goto('/next/');
     const card = page.locator('article[data-key="ABC-101"]');
     await expect(card).toBeVisible();
@@ -30,9 +32,9 @@ test.describe('@perf', () => {
     console.log(
       `[perf] doc review-findings.md (194 KB), CPU x${CPU_THROTTLE}, click → marker visible: ${timings
         .map((ms, i) => `${i === 0 ? 'cold' : 'warm'} ${ms} ms`)
-        .join(', ')} (budget ${DOC_BUDGET_MS} ms)`,
+        .join(', ')} (budget cold ${COLD_BUDGET_MS} ms, warm ${WARM_BUDGET_MS} ms)`,
     );
-    for (const ms of timings) expect(ms).toBeLessThan(DOC_BUDGET_MS);
+    timings.forEach((ms, i) => expect(ms).toBeLessThan(i === 0 ? COLD_BUDGET_MS : WARM_BUDGET_MS));
 
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await cdp.detach();
