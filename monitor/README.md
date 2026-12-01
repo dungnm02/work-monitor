@@ -19,19 +19,21 @@ Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
-Cần `npm ci` và `npm run build` một lần sau khi clone hoặc pull (Node 22.12+).
+Cần `npm ci` và `npm run build` một lần sau khi clone (Node 22.12+). Sau mỗi `git pull`, chạy lại `npm ci && npm run build`.
 
-## Bản mới (/next)
+## Giao diện mới (/) và bản cũ (/legacy)
 
-Bản viết lại bằng React chạy song song với board cũ, cùng server và cùng API. Hiện chỉ có phần đọc (header, cột, thẻ, link doc); popup, form và thao tác sẽ có ở các bước sau. Board cũ vẫn là mặc định.
+Board ở `http://localhost:4317/` là giao diện viết lại bằng React, cùng server và cùng API. Bản cũ (một file HTML) chạy ở `/legacy` trong một tuần để so sánh, sau đó sẽ bị xoá. `/next` và `/next/...` chuyển sang `/` để bookmark cũ vẫn mở được.
 
 ```bash
-npm ci               # lần đầu (hoặc sau khi pull có đổi package)
-npm run build        # build bản mới vào monitor/web/dist
-npm start            # rồi mở http://localhost:4317/next/
+npm ci               # lần đầu, hoặc sau khi pull có đổi package
+npm run build        # build vào monitor/web/dist
+npm start            # rồi mở http://localhost:4317/
 ```
 
-Khi sửa bản mới: `npm run dev` build lại web khi đổi mã, và khởi động lại server khi đổi `monitor/server.js`. Chưa build mà mở `/next/` thì trang báo cần chạy `npm run build`.
+- `npm start` tự build khi chưa có `monitor/web/dist` (cần `node_modules`; thiếu thì in lệnh `npm ci && npm run build` và thoát).
+- Bản build cũ hơn mã nguồn (thường sau `git pull`): server vẫn chạy bản đang có và in cảnh báo. Chạy `npm run build` để cập nhật. `npm run doctor` báo mục `Web build`.
+- Khi sửa giao diện mới: `npm run dev` build lại web khi đổi mã, và khởi động lại server khi đổi `monitor/server.js`.
 
 ## Tự chạy khi mở máy (Windows)
 
@@ -158,7 +160,8 @@ Board lấy: sprint **active** của board đó · issue **giao cho bạn** · t
 ```
 monitor/
   server.js            web server + SSE + API (/api/state, /api/stream, /api/move, /api/days-off, /api/refresh)
-  web/index.html       giao diện kanban (1 file, không framework)
+  web/app/             giao diện mới (React + Vite), build vào web/dist
+  legacy/index.html    giao diện cũ (1 file), chạy ở /legacy đến khi bỏ
   lib/board.js         logic thuần: cột, WIP, ưu tiên — có test
   lib/time.js          logic thuần: ngày làm việc, badge thời gian, capacity tuần — có test
   lib/events.js        đọc / ghi events.jsonl

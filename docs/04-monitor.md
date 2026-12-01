@@ -5,7 +5,7 @@ Mục tiêu: **AI xong → bạn biết ngay**, và dùng thời gian chờ AI �
 | Quyết định | Giá trị |
 |---|---|
 | Người dùng | Chỉ mình bạn |
-| Hiển thị | Web board chạy local trên laptop công ty (trình duyệt, `localhost`) |
+| Hiển thị | Web board chạy local trên laptop công ty (trình duyệt, `localhost`): giao diện mới ở `/`, bản cũ ở `/legacy` trong một tuần |
 | Harness hỗ trợ trước | Claude Code |
 | Nguồn task | Jira Cloud — sprint hằng tuần, issue giao cho bạn |
 | Giới hạn WIP | 2 slot: **2 task**, hoặc **1 task + 1 review** |

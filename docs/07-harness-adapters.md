@@ -9,7 +9,7 @@ Bản đầu của monitor được dựng cho riêng Claude Code. Các harness 
 | `runner.js` `harnessCommand` | Chuỗi `if claude / if gemini`; tên tool MCP kiểu Claude (`mcp__atlassian__*`), cú pháp `Bash(npm run verify)` |
 | `runner.js` phiên | `harness === 'claude'` viết cứng; nhận diện "phiên không còn" bằng câu chữ của Claude |
 | `runner.js` hết quota | Regex câu chữ Claude + Gemini chung một hàm |
-| `agents.js`, `doctor.js`, `web/index.html` | Mỗi nơi tự giữ danh sách `['claude', 'gemini']` |
+| `agents.js`, `doctor.js`, `legacy/index.html` (bản cũ) | Mỗi nơi tự giữ danh sách `['claude', 'gemini']` |
 | Hook + board | Tên sự kiện của board **chính là** tên hook Claude (`UserPromptSubmit` / `Notification` / `Stop`); đoán "xin quyền" bằng regex trên message của Claude ngay trong board |
 | `doctor.js` hook | Chỉ biết `~/.claude/settings.json` |
 
@@ -101,7 +101,7 @@ Tương thích ngược: board vẫn đọc các dòng cũ mang tên Claude (`Us
 5. Chạy thật một hành động từ board (ví dụ `analyze`), xem log của lượt chạy. Cờ nào chưa chạy thật → ghi **chưa kiểm chứng** trong code và trong bảng mục 6.
 6. (Tuỳ chọn) Hook: nếu harness có hook dạng lệnh nhận stdin JSON, chỉ cần thêm trường `hook` vào adapter (mục 4), rồi `node monitor/install-hooks.js <tên>`. Harness chỉ có plugin (như OpenCode) thì viết plugin gọi `recordHookEvent`.
 
-Không cần sửa `runner.js`, `agents.js`, `doctor.js`, `server.js` hay `web/index.html`. ⚙ Agents và doctor tự nhận harness mới.
+Không cần sửa `runner.js`, `agents.js`, `doctor.js`, `server.js` hay `legacy/index.html`. ⚙ Agents và doctor tự nhận harness mới.
 
 ## 6. Trạng thái các harness
 

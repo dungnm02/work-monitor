@@ -24,10 +24,11 @@
 - `/` and `/<asset>` serve `web/dist` (base changes from `/next/` to `/`; `/next/*` redirects to `/`); `/legacy` serves the old page (token + injected functions as before; its `fetch` URLs are absolute `/api/...`, so it keeps working).
 - Startup: if `monitor/web/dist/index.html` missing and `node_modules` exists → run `npm run build` once (spawn `npm`, `shell: true` on Windows), log progress; if `node_modules` missing → print `Chưa cài dependencies — chạy: npm ci && npm run build` and exit 1. If any file under `monitor/web/app/src` is newer than `dist/index.html` → print a warning and continue.
 - doctor: new check `Web build`: missing → fail, stale → warn.
-- [ ] Tests (server + doctor), e2e updated (`/` is new board; `/legacy` smoke). Commit `feat(monitor): serve the new board at / and keep the old one at /legacy`.
+- [x] Tests (server + doctor), e2e updated (`/` is new board; `/legacy` smoke). Commit `feat(monitor): serve the new board at / and keep the old one at /legacy`.
 
 ### Task 4.2: Docs
 - `monitor/README.md`, `docs/04-monitor.md`, `docs/06-setup.md`, `monitor/AGENT-SETUP.md` (step 6 expected URL/behaviour), root `README.md` structure. Commit `docs(monitor): describe the new board`.
+- [x] Docs updated, commit `docs(monitor): describe the new board`.
 
 ### Task 4.3 (only after the user confirms one week of real use without /legacy): remove legacy
 - Delete `monitor/legacy/`, `lib/markdown.js` (+ its test), the injected-functions path, `web/vendor/diff2html*`. Commit `refactor(monitor): remove the legacy board`.
