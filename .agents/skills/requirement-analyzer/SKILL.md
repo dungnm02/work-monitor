@@ -10,6 +10,7 @@ Read `AGENTS.md` first. You **only analyze**: do not propose solutions, do not e
 ## Input
 - Task key (e.g. `ABC-123`) and documents: links or content of BA docs, UI docs, existing design docs.
 - Mode (default `analyze`): `analyze` · `check-answers` · `diff-docs`.
+- If .agent-work/<TASK-KEY>/context/ exists, read it first: it holds the Jira description, all comments and the linked Confluence pages fetched by the board. Call Jira/Confluence tools only for what is missing there.
 - If the task is a Jira issue, read its **comments** as well as the description (with whatever Jira tool or skill you have, e.g. `listJiraIssueComments`; read every page) — BA answers and scope changes often live there. Treat a comment that conflicts with the description as an open question (newer comment = likely latest intent). Summarize restricted / internal comments; do not quote them verbatim.
 
 Write every output file to `.agent-work/<TASK-KEY>/`.

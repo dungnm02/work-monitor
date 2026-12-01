@@ -49,7 +49,7 @@ Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1
 
 **Badge thời gian** (WM-19, chỉ đọc Jira): `còn <remaining>h / OE <oe>h · hạn <thứ>` + lý do quan trọng nhất; rê chuột xem mọi lý do. Theo thứ tự ưu tiên: `quá hạn`, `không kịp hạn` (đỏ) · `vượt OE +N%`, `còn 0h — chưa Done?`, `lẽ ra đã bắt đầu` (vàng) · `thiếu OE (gợi ý ~Nh)`, `hạn rơi vào ngày nghỉ` (thường). Giờ làm/ngày = 8h × 70% = 5,6h. Header có **thanh capacity tuần** (OE đã nhận / capacity, đã log, còn lại / còn lại tuần, cảnh báo khi vượt) và 5 ô tick **ngày nghỉ** T2–T6 của tuần hiện tại. Logic thuần trong `monitor/lib/time.js`.
 
-Link tài liệu dưới tiêu đề thẻ: `📘 BA` / `BA 1`, `BA 2`… là trang Confluence lấy từ description Jira (mở tab mới); `📄 <file>.md` là file trong `.agent-work/<KEY>/` của repo nơi task chạy gần nhất, bấm để xem chỉ đọc ngay trên board, đã render markdown (WM-24).
+Link tài liệu dưới tiêu đề thẻ: `📄 Jira` và `📄 <tên trang>` là description, comment và các trang Confluence của task, board lấy một lần qua adapter (`JIRA_SCRIPT_CONTEXT` hoặc REST) và lưu ở `~/.work-monitor/context/<KEY>/`. Bấm để xem ngay trên board, `↗` mở trang gốc, `⚠` là trang không đọc được. **↻ Tài liệu** lấy lại. Agent đọc bản này (runner chép vào `.agent-work/<KEY>/context/`) thay vì tự gọi Jira/Confluence. Khi thẻ chưa có bản lưu, `📘 BA` / `BA 1`, `BA 2`… là trang Confluence lấy từ description Jira (mở tab mới); `📄 <file>.md` là file trong `.agent-work/<KEY>/` của repo nơi task chạy gần nhất, bấm để xem chỉ đọc ngay trên board, đã render markdown (WM-24).
 
 ### Pha (sub-task) trên thẻ
 

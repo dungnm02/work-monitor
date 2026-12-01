@@ -37,4 +37,30 @@ describe('BoardStateSchema', () => {
     state.cards[0] = { ...state.cards[0], key: 123 };
     expect(BoardStateSchema.safeParse(state).success).toBe(false);
   });
+
+  it('accepts context docs (with an error or an href) and the card context status', () => {
+    const state = cloneFixture();
+    state.jira = { ...(state.jira as object), context: true };
+    state.cards[0] = {
+      ...state.cards[0],
+      docs: [
+        { label: 'Jira', file: 'context/jira.md', href: null, source: 'context' },
+        { label: 'Khoá', file: 'context/khoa.md', href: 'https://x/wiki/2', source: 'context', error: 'Không có quyền đọc' },
+      ],
+      context: { status: 'error', error: 'boom', fetchedAt: '2026-12-01T01:00:00.000Z' },
+    };
+    expect(BoardStateSchema.safeParse(state).success).toBe(true);
+  });
+
+  it('rejects an unknown doc source, card context status, or a non-boolean jira.context', () => {
+    const doc = cloneFixture();
+    doc.cards[0] = { ...doc.cards[0], docs: [{ label: 'x', file: 'context/x.md', source: 'other' }] };
+    expect(BoardStateSchema.safeParse(doc).success).toBe(false);
+    const status = cloneFixture();
+    status.cards[0] = { ...status.cards[0], context: { status: 'weird' } };
+    expect(BoardStateSchema.safeParse(status).success).toBe(false);
+    const jira = cloneFixture();
+    jira.jira = { ...(jira.jira as object), context: 'yes' };
+    expect(BoardStateSchema.safeParse(jira).success).toBe(false);
+  });
 });

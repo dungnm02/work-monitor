@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
+const { writeContext } = require('../lib/task-context');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -709,4 +710,37 @@ test('gitAsync: a git call past its timeout rejects with a readable message (Vie
   } finally {
     process.env.PATH = oldPath;
   }
+});
+
+test('context: the cached task context is copied into the worktree and the prompt names it', async () => {
+  const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
+  writeContext(ctxRoot, 'ABC-101', { key: 'ABC-101', description: 'Mô tả cached', comments: [], pages: [] }, new Date('2026-12-01T01:00:00Z'));
+  const { events, ended, runner } = setup({ config: { contextRoot: ctxRoot } });
+  const info = runner.start({ key: 'ABC-101', title: 'Màn hình', action: 'analyze' });
+  const end = await ended;
+  assert.equal(end.exitCode, 0);
+  const work = path.join(info.dir, '.agent-work', 'ABC-101');
+  assert.match(fs.readFileSync(path.join(work, 'context', 'jira.md'), 'utf8'), /Mô tả cached/);
+  assert.ok(fs.existsSync(path.join(work, 'context', 'index.json')));
+  const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /Jira description, comments and linked Confluence pages \(fetched 2026-12-01T01:00:00\.000Z\) are in \.agent-work\/ABC-101\/context\/\. Read them instead of calling Jira\/Confluence tools; call the tools only for something missing there\./);
+  assert.equal(events.filter((e) => e.event === 'run-end').length, 1);
+});
+
+test('context: no cached folder means no prompt line and no warning', async () => {
+  const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
+  const { ended, runner } = setup({ config: { contextRoot: ctxRoot } });
+  const info = runner.start({ key: 'ABC-102', title: 'Trống', action: 'analyze' });
+  assert.equal((await ended).exitCode, 0);
+  const work = path.join(info.dir, '.agent-work', 'ABC-102');
+  assert.equal(fs.existsSync(path.join(work, 'context')), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Jira description, comments/);
+  assert.doesNotMatch(runner.logTail('ABC-102'), /# context:/);
+});
+
+test('context: buildPrompt adds the context line only with a fetchedAt; config carries WORK_MONITOR_CONTEXT_DIR', () => {
+  const base = { skillText: 'SKILL', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main', jiraBase: null };
+  assert.doesNotMatch(buildPrompt(base), /Jira description, comments/);
+  assert.match(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z' }), /\(fetched 2026-12-01T01:00:00\.000Z\)/);
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', WORK_MONITOR_CONTEXT_DIR: '/c' }).contextRoot, '/c');
 });

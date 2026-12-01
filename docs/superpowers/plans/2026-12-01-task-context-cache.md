@@ -59,7 +59,7 @@
   - `onChange()` is called after each status change;
   - `idle()` resolves when the queue is empty (for tests).
 
-- [ ] **Step 1: Failing tests** (`node:test`, temp dir as root):
+- [x] **Step 1: Failing tests** (`node:test`, temp dir as root):
   - `slugify('Đặc tả màn hình X / v2') === 'dac-ta-man-hinh-x-v2'`;
   - two pages titled the same give `<slug>.md` and `<slug>-2.md`;
   - a 600 000-character page is cut and noted;
@@ -71,10 +71,10 @@
   - queue: two `enqueue('ABC-1')` calls give one `getContext` call;
   - queue: a throwing `getContext` gives status `error`, the old folder is byte-equal, a later `enqueue` without force returns false, and with force runs again;
   - queue: keys run one after another (the second starts after the first resolves).
-- [ ] **Step 2:** `node --test monitor/test/task-context.test.js` → FAIL (module missing).
-- [ ] **Step 3:** Implement per Interfaces.
-- [ ] **Step 4:** Same command → PASS.
-- [ ] **Step 5:** Commit `feat(monitor): store task context as markdown with a fetch queue`.
+- [x] **Step 2:** `node --test monitor/test/task-context.test.js` → FAIL (module missing).
+- [x] **Step 3:** Implement per Interfaces.
+- [x] **Step 4:** Same command → PASS.
+- [x] **Step 5:** Commit `feat(monitor): store task context as markdown with a fetch queue`.
 
 ### Task 2: Adapters `getContext` + docs/08
 
@@ -104,15 +104,15 @@
   - that without this variable the board just does not fetch context.
   Also add the variable to the config block, and a line to `## Kiểm tra`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - script with a fake command printing valid JSON returns it;
   - invalid JSON or a missing `pages` throws the format error;
   - no `context` means `getContext` is undefined;
   - mock ABC-101 has 2 pages and one has an error;
   - rest, with a stubbed `fetch` the same way the existing rest tests stub it: wiki description + 1 comment containing `https://x.atlassian.net/wiki/spaces/A/pages/123/Title` produces one page with text from storage HTML `<p>a&amp;b</p><p>c</p>` → `a&b\nc`;
   - `confluenceUrls` finds URLs in both.
-- [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** run `npm test` → PASS.
-- [ ] **Step 5:** Commit `feat(monitor): fetch task context through the jira adapters`.
+- [x] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** run `npm test` → PASS.
+- [x] **Step 5:** Commit `feat(monitor): fetch task context through the jira adapters`.
 
 ### Task 3: Server + runner + shared schema
 
@@ -145,7 +145,7 @@
   - `CardSchema` gets `context: z.object({ status: z.enum(['none','fetching','ok','error']), fetchedAt: z.string().optional(), error: z.string().optional() }).optional()`;
   - `JiraInfoSchema` gets `context: z.boolean().optional()`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - server (mock adapter, `WORK_MONITOR_CONTEXT_DIR` temp): after start, ABC-101 eventually has docs `context/jira.md` labelled `Jira` and the page doc (poll `/api/state` up to 5 s);
   - `/api/doc?key=ABC-101&file=context/jira.md` → 200;
   - `file=context/../index.json` → 404;
@@ -155,8 +155,8 @@
   - runner: start on a temp repo with a context folder → `.agent-work/<KEY>/context/jira.md` exists and the prompt has the line;
   - without a folder: no line, no error;
   - shared schema accepts a card with context docs and `context` status.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** `npm test` → PASS.
-- [ ] **Step 5:** Commit `feat(monitor): show and hand over the cached task context`.
+- [x] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** `npm test` → PASS.
+- [x] **Step 5:** Commit `feat(monitor): show and hand over the cached task context`.
 
 ### Task 4: Web UI
 
@@ -174,15 +174,15 @@
   - status line on the card: `⏳ Đang lấy tài liệu` when fetching; `⚠ Không lấy được tài liệu: <error>` when error, plus ` (đang dùng bản <ago(fetchedAt)> trước)` when fetchedAt exists.
 - Card places the button in the action row before ⏱ Giờ, and the status line right under DocLinks.
 
-- [ ] **Step 1: Failing Vitest:** context doc renders its title and ↗ with the href; an error doc shows ⚠ and the title attribute; clicking opens the doc dialog with `file: 'context/…'`; the button posts to `/api/context/refresh` with `{ key }`; disabled while fetching; error line text.
-- [ ] **Step 2: Failing e2e** `context.spec.ts`, on `/`:
+- [x] **Step 1: Failing Vitest:** context doc renders its title and ↗ with the href; an error doc shows ⚠ and the title attribute; clicking opens the doc dialog with `file: 'context/…'`; the button posts to `/api/context/refresh` with `{ key }`; disabled while fetching; error line text.
+- [x] **Step 2: Failing e2e** `context.spec.ts`, on `/`:
   - ABC-101 shows `📄 Jira` and `📄 Đặc tả luồng đăng nhập`;
   - opening the page doc shows `CONTEXT_PAGE_MARKER` and an `svg` (mermaid);
   - `⚠ Trang bị khoá` is visible;
   - clicking `↻ Tài liệu` then shows the docs again (the status may flash ⏳; assert the final state).
   - Rebuild before e2e (`npm run build`).
-- [ ] **Step 3:** implement. **Step 4:** `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run e2e` → PASS.
-- [ ] **Step 5:** Commit `feat(monitor): show task context docs and refresh on the card`.
+- [x] **Step 3:** implement. **Step 4:** `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm run e2e` → PASS.
+- [x] **Step 5:** Commit `feat(monitor): show task context docs and refresh on the card`.
 
 ### Task 5: Skills and docs
 
@@ -198,4 +198,4 @@
   - `📄 Jira` and `📄 <tên trang>` are the cached description/comments and Confluence pages (↗ opens the original);
   - ↻ Tài liệu refetches;
   - 📘 BA still shows while a card has no context.
-- [ ] Commits: `docs(skills): read the cached task context first` and `docs(monitor): describe the task context docs`.
+- [x] Commits: `docs(skills): read the cached task context first` and `docs(monitor): describe the task context docs`.

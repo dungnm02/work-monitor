@@ -3,8 +3,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { confluenceUrls } = require('./board');
 
-function mockAdapter(file = path.join(__dirname, '..', 'mock', 'sprint.json')) {
+function mockAdapter(file = path.join(__dirname, '..', 'mock', 'sprint.json'), contextFile = path.join(__dirname, '..', 'mock', 'context.json')) {
   const logs = new Map(); // key -> [{ sec, remainingSec }]; in memory only, sprint.json is never written
   const moves = new Map(); // key -> statusCategory set by transition(); in memory only, applied on the next getSprint
   return {
@@ -28,7 +29,23 @@ function mockAdapter(file = path.join(__dirname, '..', 'mock', 'sprint.json')) {
     async transition(key, to) {
       moves.set(key, to);
     },
+    // Fixed sample per key (mock/context.json); any other key has no context.
+    async getContext(key) {
+      const all = JSON.parse(fs.readFileSync(contextFile, 'utf8'));
+      return all[key] || { description: '', comments: [], pages: [] };
+    },
   };
+}
+
+// Confluence storage HTML -> plain text: block tags become newlines, other tags are dropped, entities decoded.
+function htmlToText(html) {
+  return String(html)
+    .replace(/<br\s*\/?>|<\/(p|li|h[1-6])>|<h[1-6][^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 // Jira Cloud REST, auth = account email + personal API token.
@@ -54,6 +71,20 @@ function restAdapter({ base, email, token, boardId, startField = 'customfield_10
     }
   };
 
+  // One Confluence page as { title, url, content } or, when it cannot be read, { title: url, url, content: null, error }.
+  const confluencePage = async (url) => {
+    try {
+      const id = (/\/pages\/(\d+)/.exec(url) || /[?&]pageId=(\d+)/.exec(url) || [])[1];
+      if (!id) return { title: url, url, content: null, error: 'Không tìm thấy mã trang trong URL' };
+      const res = await fetch(`${new URL(url).origin}/wiki/rest/api/content/${id}?expand=body.storage`, { headers });
+      if (!res.ok) throw new Error(`Confluence ${res.status} ${res.statusText}`);
+      const j = await res.json();
+      return { title: j.title || url, url, content: htmlToText((j.body && j.body.storage && j.body.storage.value) || '') };
+    } catch (e) {
+      return { title: url, url, content: null, error: e.message };
+    }
+  };
+
   return {
     name: 'rest',
     // adjustEstimate=new and auto both verified on the home site (2026-11-29).
@@ -71,6 +102,22 @@ function restAdapter({ base, email, token, boardId, startField = 'customfield_10
       const t = (transitions || []).find((x) => x.to && x.to.statusCategory && x.to.statusCategory.key === to);
       if (!t) throw new Error(`Không có transition sang ${to === 'done' ? 'Done' : 'In Progress'} cho ${key}`);
       await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: t.id } });
+    },
+    // Description, comments and the Confluence pages linked from either. UNVERIFIED against the company Confluence:
+    // GET <origin>/wiki/rest/api/content/<id>?expand=body.storage as documented for Confluence Cloud.
+    async getContext(key) {
+      const issue = await get(`/rest/api/2/issue/${encodeURIComponent(key)}?fields=description,comment`);
+      const f = issue.fields || {};
+      const description = typeof f.description === 'string' ? f.description : null;
+      const comments = ((f.comment && f.comment.comments) || []).map((c) => ({
+        author: (c.author && c.author.displayName) || '',
+        created: c.created || '',
+        body: typeof c.body === 'string' ? c.body : '',
+      }));
+      const urls = [...new Set([...confluenceUrls(description), ...comments.flatMap((c) => confluenceUrls(c.body))])];
+      const pages = [];
+      for (const url of urls) pages.push(await confluencePage(url));
+      return { description, comments, pages };
     },
     async getSprint() {
       const sprints = await get(`/rest/agile/1.0/board/${boardId}/sprint?state=active`);
@@ -126,6 +173,7 @@ function adapterFromEnv(env = process.env, opts = {}) {
       sprint: env.JIRA_SCRIPT_SPRINT,
       worklog: env.JIRA_SCRIPT_WORKLOG,
       transition: env.JIRA_SCRIPT_TRANSITION,
+      context: env.JIRA_SCRIPT_CONTEXT,
       timeoutMs: Number(env.JIRA_SCRIPT_TIMEOUT_SECONDS || 60) * 1000,
     });
   }

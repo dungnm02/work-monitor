@@ -55,8 +55,8 @@ function run(cmd, varName, input, timeoutMs) {
   });
 }
 
-function scriptAdapter({ sprint, worklog, transition, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  return {
+function scriptAdapter({ sprint, worklog, transition, context, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const adapter = {
     name: 'script',
     async getSprint() {
       const out = await run(sprint, 'JIRA_SCRIPT_SPRINT', {}, timeoutMs);
@@ -78,6 +78,18 @@ function scriptAdapter({ sprint, worklog, transition, timeoutMs = DEFAULT_TIMEOU
       await run(transition, 'JIRA_SCRIPT_TRANSITION', { key, to }, timeoutMs);
     },
   };
+  // Optional: only with JIRA_SCRIPT_CONTEXT. Without it the board does not fetch context (no error).
+  if (context) {
+    adapter.getContext = async (key) => {
+      const out = await run(context, 'JIRA_SCRIPT_CONTEXT', { key }, timeoutMs);
+      let data = null;
+      try { data = JSON.parse(out); } catch { /* not JSON: handled below */ }
+      const descOk = typeof data?.description === 'string' || data?.description === null;
+      if (!data || !descOk || !Array.isArray(data.comments) || !Array.isArray(data.pages)) throw new Error('Script context trả về sai định dạng');
+      return { description: data.description, comments: data.comments, pages: data.pages };
+    };
+  }
+  return adapter;
 }
 
 module.exports = { scriptAdapter };

@@ -1,0 +1,22 @@
+{
+  "ABC-101": {
+    "description": "Luồng đăng nhập SSO. Spec gốc: https://example.atlassian.net/wiki/spaces/ABC/pages/101/SSO-login",
+    "comments": [
+      { "author": "Lan (BA)", "created": "2026-11-30T09:12:00+07:00", "body": "Đã cập nhật luồng SSO: https://example.atlassian.net/wiki/spaces/ABC/pages/101/SSO-login" },
+      { "author": "Minh (Dev)", "created": "2026-11-30T14:40:00+07:00", "body": "Cần làm rõ trang bị khoá: https://example.atlassian.net/wiki/spaces/ABC/pages/102/Locked" }
+    ],
+    "pages": [
+      {
+        "title": "Đặc tả luồng đăng nhập",
+        "url": "https://example.atlassian.net/wiki/spaces/ABC/pages/101/SSO-login",
+        "content": "Người dùng đăng nhập bằng SSO. Nếu đã có phiên thì vào thẳng màn chính.\n\n```mermaid\nflowchart TD\n  A[Mở trang] --> B{Đã có phiên?}\n  B -- Có --> C[Màn chính]\n  B -- Không --> D[Chuyển sang SSO]\n  D --> C\n```\n\nCONTEXT_PAGE_MARKER"
+      },
+      {
+        "title": "Trang bị khoá",
+        "url": "https://example.atlassian.net/wiki/spaces/ABC/pages/102/Locked",
+        "content": null,
+        "error": "Không có quyền đọc"
+      }
+    ]
+  }
+}

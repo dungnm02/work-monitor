@@ -2,6 +2,7 @@ import type { Card as CardData } from '@work-monitor/shared';
 import { memo } from 'react';
 import { useDialogActions } from '../app/dialog';
 import { CardActions } from '../features/run';
+import { ContextRefresh, ContextStatus } from './ContextRefresh';
 import { DocLinks } from './DocLinks';
 import { ago, minutesSince, safeHttpUrl } from './format';
 import { PhaseStrip } from './PhaseStrip';
@@ -62,6 +63,7 @@ function CardBody({ card }: { card: CardData }) {
         <div className="mb-1 text-xs font-semibold text-danger">{`⚠ AI chạy ${card.stall.minutes} phút chưa có tin — vào terminal bấm Esc / Ctrl+C nếu treo`}</div>
       )}
       <DocLinks card={card} />
+      <ContextStatus card={card} />
       {card.reason && (
         <div className="flex justify-between gap-1.5 text-xs text-muted">
           <span>{card.reason}</span>
@@ -73,6 +75,7 @@ function CardBody({ card }: { card: CardData }) {
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5 border-t border-chip pt-2">
         <CardActions card={card} />
+        <ContextRefresh card={card} />
         <button
           type="button"
           title="Log giờ làm vào Jira"

@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
-const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, parsePhases, STEP_LABELS, STEP_PHASE, columnFromEvent, stallInfo } = require('../lib/board');
+const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, columnFromEvent, stallInfo } = require('../lib/board');
 const { suggestAction } = require('../lib/runner');
 
 const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));
@@ -505,4 +505,13 @@ test('proposals: none when the phases are consistent, none without a phase', () 
   assert.equal(card.phase, null);
   assert.deepEqual(card.proposals, []);
   assert.deepEqual(phaseCard(buildBoard({ sprint: {}, issues: [task('Q-8')], events: [] }), 'Q-8').proposals, []);
+});
+
+test('confluenceUrls: Confluence URLs from a wiki string or ADF, deduped', () => {
+  assert.deepEqual(confluenceUrls(null), []);
+  assert.deepEqual(confluenceUrls('no links, https://figma.com/file/1'), []);
+  assert.deepEqual(confluenceUrls('[spec|https://x.atlassian.net/wiki/spaces/S/pages/1/Spec].'), ['https://x.atlassian.net/wiki/spaces/S/pages/1/Spec']);
+  const adf = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a https://x.atlassian.net/wiki/x/AbC and https://x.atlassian.net/wiki/x/AbC' }] }] };
+  assert.deepEqual(confluenceUrls(adf), ['https://x.atlassian.net/wiki/x/AbC']);
+  assert.deepEqual(confluenceUrls('see https://x.atlassian.net/wiki/spaces/S/pages/2/B'), ['https://x.atlassian.net/wiki/spaces/S/pages/2/B']);
 });
