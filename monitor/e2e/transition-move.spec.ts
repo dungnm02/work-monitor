@@ -3,6 +3,13 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 // Drag & drop of cards and the days-off boxes on /, against the mock adapter. The shared fixtures
 // (prepare-fixtures.cjs) give ABC-101 in "Bạn đang làm" (doing), which can move to "Chờ người khác" (others).
 
+// The days-off boxes sit in the Capacity popover of the header.
+async function openCapacity(page: Page) {
+  await page.getByRole('button', { name: 'Capacity tuần' }).click();
+  // The popover is placed after it mounts: wait until its first day chip is on screen before a click.
+  await expect(page.getByTitle('Ngày nghỉ', { exact: true }).first()).toBeInViewport();
+}
+
 async function dragTo(page: Page, card: Locator, column: Locator) {
   const from = await card.boundingBox();
   const to = await column.boundingBox();
@@ -99,17 +106,25 @@ test('drag ABC-101 to another column: it stays there after a reload', async ({ p
 test('a days-off box is saved and still ticked after a reload; it is put back afterwards', async ({ page }) => {
   await page.goto('/');
   // The week is the server's current week, so the first box (Monday) is taken from the page, not hard-coded.
+  await openCapacity(page);
   const monday = page.locator('input[data-act="day-off"]').first();
   await expect(monday).toBeVisible();
   const before = await monday.isChecked();
 
-  await monday.click();
+  // The box is visually hidden inside its chip: click the chip (the label), as a user does.
+  // Wait for the save itself: a reload while the POST is in flight would drop it.
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/days-off') && r.ok());
+  await page.getByTitle('Ngày nghỉ', { exact: true }).first().click();
+  await saved;
   await expect(monday).toBeChecked({ checked: !before });
 
   await page.reload();
+  await openCapacity(page);
   await expect(page.locator('input[data-act="day-off"]').first()).toBeChecked({ checked: !before });
 
-  await page.locator('input[data-act="day-off"]').first().click();
+  const restored = page.waitForResponse((r) => r.url().endsWith('/api/days-off') && r.ok());
+  await page.getByTitle('Ngày nghỉ', { exact: true }).first().click();
+  await restored;
   await expect(page.locator('input[data-act="day-off"]').first()).toBeChecked({ checked: before });
 });
 

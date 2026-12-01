@@ -2,7 +2,9 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { BoardState, Card } from '@work-monitor/shared';
 import { type ReactNode, useState } from 'react';
 import { useDialogActions } from '../../app/dialog';
+import { Diff, Editor, Log, Play, Stop } from '../../app/icons';
 import { useToast } from '../../app/toast';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../../app/ui';
 import { postTracked } from '../activity/store';
 import { jsonEqual, useBoardSelect } from './boardSelect';
 import { RunNoteDialog, type RunRequest } from './RunNoteDialog';
@@ -27,14 +29,11 @@ const runnerMenu = (state: BoardState): RunnerMenu | undefined =>
     : undefined;
 
 // The old board's card actions: plain muted buttons, a bordered ⋯ menu, and the accent ▶ action; all 32 px high.
-const GHOST = 'inline-flex min-h-8 items-center rounded-md px-2 text-xs text-muted hover:bg-chip';
-const MENU = 'inline-flex min-h-8 items-center rounded-md border border-line bg-panel px-2 text-xs hover:bg-chip';
-const PRIMARY =
-  'inline-flex min-h-8 items-center rounded-md border border-accent bg-accent px-3 text-xs font-medium text-on-accent hover:opacity-90';
+const MENU = BTN_SECONDARY;
 
 function Btn({ onClick, title, primary, children }: { onClick: () => void; title?: string; primary?: boolean; children: ReactNode }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={primary ? PRIMARY : GHOST}>
+    <button type="button" title={title} onClick={onClick} className={primary ? BTN_PRIMARY : BTN_SECONDARY}>
       {children}
     </button>
   );
@@ -69,17 +68,24 @@ export function CardActions({ card }: { card: Card }) {
     setRequest(null);
   };
 
-  const log = card.hasLog ? <Btn onClick={() => open({ kind: 'log', key })}>📜 Log</Btn> : null;
+  const log = card.hasLog ? (
+    <Btn onClick={() => open({ kind: 'log', key })}>
+      <Log />
+      Log
+    </Btn>
+  ) : null;
   const worktree = card.worktree ? (
     <>
       <Btn title="Thay đổi trong worktree so với nhánh gốc" onClick={() => open({ kind: 'diff', key })}>
-        🔀 Diff
+        <Diff />
+        Diff
       </Btn>
       <Btn
         title="Mở worktree bằng RUNNER_EDITOR"
         onClick={() => tracked(`Mở editor · ${key}`, '/api/open-editor', { key }, 'Không mở được editor')}
       >
-        📝 Editor
+        <Editor />
+        Editor
       </Btn>
     </>
   ) : null;
@@ -88,7 +94,10 @@ export function CardActions({ card }: { card: Card }) {
   if (card.running) {
     return (
       <>
-        <Btn onClick={() => tracked(`Huỷ agent · ${key}`, '/api/cancel', { key }, 'Không huỷ được')}>⏹ Huỷ</Btn>
+        <Btn onClick={() => tracked(`Huỷ agent · ${key}`, '/api/cancel', { key }, 'Không huỷ được')}>
+          <Stop />
+          Huỷ
+        </Btn>
         {log}
         {worktree}
         {note}
@@ -101,7 +110,8 @@ export function CardActions({ card }: { card: Card }) {
   const cont = suggest !== null && resumable.includes(suggest);
   const primary = suggest ? (
     <Btn primary title={`${skillOf(suggest)}${cont ? ' · Tiếp tục phiên trước' : ''}`} onClick={() => setRequest({ key, action: suggest })}>
-      {`▶ ${cont ? '↻ ' : ''}${label(suggest)}`}
+      <Play />
+      {`${cont ? '↻ ' : ''}${label(suggest)}`}
     </Btn>
   ) : null;
 
@@ -131,7 +141,7 @@ export function CardActions({ card }: { card: Card }) {
             align="start"
             // Capped to the room Radix finds, so a long menu scrolls instead of running off the screen.
             style={{ maxHeight: 'var(--radix-dropdown-menu-content-available-height)' }}
-            className="z-30 min-w-[200px] overflow-y-auto rounded-md border border-line bg-panel p-1 shadow-lg"
+            className="z-30 min-w-[200px] overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-card"
           >
             {[...groups].map(([skill, actions]) => (
               <DropdownMenu.Group key={skill} aria-label={skill}>

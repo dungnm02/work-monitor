@@ -32,9 +32,9 @@ export function App() {
   }, [state]);
 
   return (
-    <div className="min-h-screen bg-bg text-text">
+    <div className="min-h-screen bg-bg font-sans pb-6 text-text">
       <Header state={state} connected={connected} />
-      {schemaError && <div className="mx-6 mt-2.5 rounded-lg border border-warn px-3 py-2 text-xs text-muted">{schemaError}</div>}
+      {schemaError && <div className="mx-5 mt-3 rounded-xl bg-you px-3 py-2 text-xs text-you-line">{schemaError}</div>}
       {state && <JiraBanner state={state} />}
       {state ? <Board state={state} /> : <p className="px-6 py-5 text-muted">Đang tải…</p>}
       <WorklogReminder state={state} />

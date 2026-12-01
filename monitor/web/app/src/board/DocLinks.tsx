@@ -2,10 +2,10 @@ import type { Card } from '@work-monitor/shared';
 import { useDialogActions } from '../app/dialog';
 import { safeHttpUrl } from './format';
 
-const DOC_CLASS = 'max-w-[140px] truncate rounded-md px-1.5 py-px text-[11px] text-muted hover:bg-chip hover:underline';
-// Doc buttons are 32 px high, as on the old board (a native button keeps its min-height there).
-const DOC_BUTTON = 'inline-flex min-h-8 max-w-[140px] items-center rounded-md px-1.5 text-[11px] text-muted hover:bg-chip hover:underline';
-const OPEN_ORIGINAL = 'inline-flex min-h-8 items-center rounded-md px-1 text-[11px] text-muted hover:bg-chip hover:underline';
+const DOC_CLASS = 'max-w-[160px] truncate rounded-lg bg-bg px-2.5 py-1 text-xs font-semibold text-muted hover:underline';
+// Doc chips: a soft tinted pill; the text is the doc's label.
+const DOC_BUTTON = 'inline-flex max-w-[160px] items-center rounded-lg bg-bg px-2.5 py-1 text-xs font-semibold text-text hover:underline';
+const OPEN_ORIGINAL = 'inline-flex items-center rounded-lg bg-bg px-2 py-1 text-xs font-semibold text-muted hover:underline';
 
 // Agent docs open in the doc dialog (📄). Jira / Confluence links open in a new tab (📘), http(s) only.
 // Cached task context (source 'context') opens in the doc dialog too; its page keeps a ↗ to the original and a failed page shows ⚠.

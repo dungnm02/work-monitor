@@ -8,7 +8,7 @@ import { expect, type Page, test } from '@playwright/test';
 const DIALOG_TITLE = '⏱ Log giờ · ABC-101';
 
 async function openWorklog(page: Page): Promise<string> {
-  await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: '⏱ Giờ' }).click();
+  await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: 'Giờ' }).click();
   await expect(page.getByRole('heading', { name: DIALOG_TITLE })).toBeVisible();
   const target = await page.getByLabel('Log vào').inputValue();
   expect(target).toMatch(/^ABC-1(09|14)$/);

@@ -1,5 +1,7 @@
 import type { BoardState } from '@work-monitor/shared';
 import { useEffect, useRef, useState } from 'react';
+import { Bell } from '../../app/icons';
+import { BTN_SECONDARY } from '../../app/ui';
 import { minutesSince } from '../../board/format';
 
 // Browser notifications, with the old board's three kinds and tags. Denied or unsupported notifications are silent.
@@ -68,7 +70,7 @@ export function NotifyButton() {
       setPermission(currentPermission());
     }
   };
-  const label = permission === 'granted' ? '🔔 Đã bật' : permission === 'denied' ? '🔕 Bị chặn' : '🔔 Bật thông báo';
+  const label = permission === 'granted' ? 'Đã bật' : permission === 'denied' ? 'Bị chặn' : 'Bật thông báo';
   const unsupported = permission === 'unsupported';
   return (
     <button
@@ -76,8 +78,9 @@ export function NotifyButton() {
       disabled={unsupported}
       title={unsupported ? 'Trình duyệt không hỗ trợ thông báo' : 'Thông báo khi có agent treo hoặc thẻ chờ bạn'}
       onClick={() => void ask()}
-      className="min-h-8 rounded-lg border border-line bg-panel px-3 text-sm hover:bg-chip disabled:cursor-not-allowed disabled:opacity-50"
+      className={BTN_SECONDARY}
     >
+      <Bell />
       {label}
     </button>
   );

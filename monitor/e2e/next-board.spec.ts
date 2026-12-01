@@ -23,6 +23,8 @@ test('the new board at / shows the same sprint and cards as /legacy', async ({ p
 
   await page.goto('/');
   await expect(page.locator('article[data-key]').first()).toBeVisible();
+  // Xong is folded on the new board; open it so its cards are compared too.
+  await page.getByRole('button', { name: 'Mở cột Xong' }).click();
   const next = await snapshot(page, '[data-testid="sprint"]');
 
   expect(old.sprint).toContain('Sprint 48 (mock)');

@@ -84,15 +84,15 @@ describe('notifications', () => {
   it('the bell asks for permission and shows the answer', async () => {
     permission = 'default';
     render(<NotifyButton />);
-    fireEvent.click(screen.getByRole('button', { name: '🔔 Bật thông báo' }));
-    expect(await screen.findByRole('button', { name: '🔔 Đã bật' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Bật thông báo' }));
+    expect(await screen.findByRole('button', { name: 'Đã bật' })).toBeInTheDocument();
     expect(FakeNotification.requestPermission).toHaveBeenCalledTimes(1);
   });
 
   it('the bell says so when permission was refused', () => {
     permission = 'denied';
     render(<NotifyButton />);
-    expect(screen.getByRole('button', { name: '🔕 Bị chặn' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bị chặn' })).toBeInTheDocument();
   });
 
   it('the bell is disabled where the browser has no notifications', () => {

@@ -1,5 +1,7 @@
 import type { BoardState, Running } from '@work-monitor/shared';
 import { type ReactNode, useEffect, useState } from 'react';
+import { Activity } from '../../app/icons';
+import { BTN_SECONDARY } from '../../app/ui';
 import { minutesSince } from '../../board/format';
 import { jsonEqual, useBoardSelect } from '../run/boardSelect';
 import { type ActivityItem, clearFinished, retryItem, setActivityOpen, useActivityState } from './store';
@@ -22,8 +24,6 @@ function visibleItems(items: readonly ActivityItem[], runKeys: Set<string>): Act
   return items.filter((a) => !(a.kind === 'run' && a.status === 'running' && a.key !== undefined && runKeys.has(a.key)));
 }
 
-const BUTTON = 'min-h-8 rounded-lg border border-line bg-panel px-3 text-sm hover:bg-chip';
-
 // Header button: the running count, ⚠ when the newest finished request failed and the panel was not opened since.
 export function ActivityButton() {
   const { items, open, seen } = useActivityState();
@@ -38,9 +38,10 @@ export function ActivityButton() {
       aria-expanded={open}
       title="Lệnh đang chạy và kết quả gần đây"
       onClick={() => setActivityOpen(!open)}
-      className={BUTTON}
+      className={BTN_SECONDARY}
     >
-      {(running ? `⏳ Tiến trình (${running})` : '✓ Tiến trình') + (unseen ? ' ⚠' : '')}
+      <Activity />
+      {(running ? `Tiến trình (${running})` : 'Tiến trình') + (unseen ? ' ⚠' : '')}
     </button>
   );
 }

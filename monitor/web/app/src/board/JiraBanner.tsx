@@ -6,7 +6,7 @@ export function JiraBanner({ state }: { state: BoardState }) {
   const error = [state.jira?.error, syncError].filter(Boolean).join(' · ');
   if (!error) return null;
   return (
-    <div role="alert" className="mx-6 mt-2.5 rounded-lg bg-danger px-3 py-2 text-on-accent">
+    <div role="alert" className="mx-5 mt-3 rounded-xl bg-danger px-3 py-2 text-on-accent">
       {`Không tải được Jira (${state.jira?.adapter ?? '?'}): ${error}`}
     </div>
   );

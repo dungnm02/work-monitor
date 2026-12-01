@@ -142,10 +142,10 @@ export function DialogHost() {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/40" />
+        <Dialog.Overlay className="fixed inset-0 bg-[#2b2620]/30" />
         {current && Current && (
           <Dialog.Content
-            className={`fixed left-1/2 top-1/2 max-h-[90vh] ${WIDE.has(current.kind) ? 'w-[96vw]' : 'w-[min(960px,94vw)]'} -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-lg bg-panel text-text shadow-xl`}
+            className={`fixed left-1/2 top-1/2 max-h-[90vh] ${WIDE.has(current.kind) ? 'w-[96vw]' : 'w-[min(960px,94vw)]'} -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card`}
             aria-describedby={undefined}
           >
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>

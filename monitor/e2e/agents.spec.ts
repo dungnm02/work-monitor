@@ -5,7 +5,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 const MODEL = 'e2e-model-4397';
 
 async function openAgents(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: '⚙ Agents' }).click();
+  await page.getByRole('button', { name: 'Agents' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('⚙ Agents', { exact: true })).toBeVisible();
   return dialog;

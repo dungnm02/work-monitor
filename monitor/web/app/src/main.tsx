@@ -1,6 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/plus-jakarta-sans';
 import { App } from './App';
 import { DialogHost, DialogProvider } from './app/dialog';
 import { createQueryClient } from './app/queryClient';

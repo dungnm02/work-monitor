@@ -1,18 +1,19 @@
 import type { Card } from '@work-monitor/shared';
+import { PILL } from '../app/ui';
 
 type Time = NonNullable<Card['time']>;
 
-// The old board's chip colours: light tints in both themes, the danger tint darkens in dark mode.
+// Time chip colours: warn uses the "you" tint, danger a red tint that darkens in dark mode.
 const LEVEL: Record<string, string> = {
-  warn: 'bg-[#FEF3C7] text-[#92400E]',
-  danger: 'bg-[#FEE2E2] text-[#991B1B] dark:bg-[#450A0A] dark:text-[#FECACA]',
+  warn: 'bg-you text-you-line',
+  danger: 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]',
 };
 
 // Time chip on a card: the badge label, with the flags as its tooltip.
 export function TimeBadge({ time }: { time: Time }) {
   const title = time.flags.map((f) => f.text).join('\n');
   return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${LEVEL[time.level] ?? 'bg-chip'}`} title={title}>
+    <span className={`${PILL} ${LEVEL[time.level] ?? 'bg-chip'}`} title={title}>
       {time.label}
     </span>
   );
