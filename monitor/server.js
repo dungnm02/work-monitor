@@ -182,7 +182,9 @@ function worklogTarget(key, date) {
 
 // Log targets of a card: the card itself (Task cha), then its phase sub-tasks. The default is the current phase's sub-task.
 function worklogTargets(card) {
-  const parent = { key: card.key, label: 'Task (cha)', statusCategory: card.column === 'done' ? 'done' : card.column === 'todo' ? 'new' : 'indeterminate', oe: card.oe, logged: card.logged, remaining: card.remaining };
+  // The Jira status when the card has one; the column only guesses it for a card without a statusCategory.
+  const guess = card.column === 'done' ? 'done' : card.column === 'todo' ? 'new' : 'indeterminate';
+  const parent = { key: card.key, label: 'Task (cha)', statusCategory: card.statusCategory || guess, oe: card.oe, logged: card.logged, remaining: card.remaining };
   const phases = (card.phases || []).map((p) => ({ key: p.key, label: p.label, statusCategory: p.statusCategory, oe: p.oe, logged: p.logged, remaining: p.remaining }));
   const current = (card.phases || []).find((p) => p.id === card.phase);
   return { targets: [parent, ...phases], target: current ? current.key : card.key };
