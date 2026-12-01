@@ -45,3 +45,6 @@
 - **S3 Runner:** `lib/runner.js`, `lib/agents.js`, `lib/skill-form.js` → `runner/` (execa for git and harness spawns; keep `killTree` semantics incl. Windows `taskkill /T`).
 - Then (lead) **S4 Routes:** move each route handler to `routes/*.ts` with zod request validation from `shared`; delete `server-legacy.js` when all routes ported and e2e green. `doctor.js` keeps loading compiled server modules for its Jira check (warn if no build).
 - [ ] Each track: commit `refactor(monitor): port <area> to typescript`; after all: `npm test`, `npm run e2e`, `npm run perf` green on Linux, then the user runs them on the company Windows laptop.
+
+### Carry-over noted during G3
+- S1 (board + time): `stepEnded` / `shouldPrompt` exist twice — `monitor/lib/time.js` (server, injected into the legacy page) and `monitor/web/app/src/features/worklog/format.ts` (new web). When `time.js` moves to TS, make `format.ts` import the shared TS version and delete the copy.

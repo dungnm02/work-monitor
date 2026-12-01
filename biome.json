@@ -19,7 +19,8 @@
       "monitor/e2e/**",
       "biome.json",
       "monitor/web/*.json",
-      "monitor/e2e/*.json"
+      "monitor/e2e/*.json",
+      "!monitor/e2e/.tmp"
     ]
   },
   "css": {
