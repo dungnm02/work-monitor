@@ -789,10 +789,12 @@ test('task context: a failing script is called once across polls, and the card s
   const { post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: `"${process.execPath}" "${ctx}"`, WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
-  while (Date.now() < deadline && c.context?.status !== 'error') {
+  // The card appears only after the sprint script answered (slow on a busy machine): wait for it too.
+  while (Date.now() < deadline && c?.context?.status !== 'error') {
     await new Promise((r) => setTimeout(r, 50));
     c = await card('ABC-101');
   }
+  assert.ok(c, 'card ABC-101 on the board');
   assert.equal(c.context.status, 'error');
   assert.equal(c.context.error, 'boom');
   const [status] = await post('/api/refresh', {});
