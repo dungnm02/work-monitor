@@ -15,6 +15,8 @@ Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 **Công ty (`JIRA_ADAPTER=agent`):** board không gọi Jira. Bấm **↻ Tải lại sprint** để agent headless chạy skill Jira và ghi file sprint; log giờ xếp hàng và agent gửi ở lần đồng bộ tới. Chi tiết: [docs/06-setup.md](../docs/06-setup.md).
 
+**MCP (`JIRA_ADAPTER=mcp`):** hoạt động như `agent` (bấm Tải lại sprint, log giờ xếp hàng và agent gửi ở lần đồng bộ tới), nhưng lần chạy headless của `claude` đi qua Atlassian MCP thay vì skill. MCP phải được cấu hình ở phạm vi user trong Claude Code (ví dụ `claude mcp list` thấy `atlassian`). Cần `JIRA_BASE_URL` và `JIRA_BOARD_ID`, không cần token. Chưa kiểm chứng trên Jira công ty; chỉ harness `claude` (tên tool MCP của gemini/codex/opencode chưa kiểm chứng). Lưu ý: `executeWrite` cho phép agent đồng bộ ghi mọi thao tác Jira không phá huỷ, không chỉ log giờ và chuyển trạng thái.
+
 **Script (`JIRA_ADAPTER=script`):** board chạy ba lệnh bạn tự viết (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), trao đổi JSON qua stdin/stdout. Nhanh hơn `agent` vì không qua browser; ghi lên Jira ngay khi bạn xác nhận. Lệnh thứ tư `JIRA_SCRIPT_CONTEXT` (tuỳ chọn) lấy description, comment và trang Confluence của task một lần, cho thẻ (`📄 Jira`, `📄 <tên trang>`) và cho agent. Contract: [docs/08-jira-scripts.md](../docs/08-jira-scripts.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.

@@ -128,7 +128,7 @@ function inUseHarnesses(env) {
   return [
     env.RUNNER_HARNESS || 'claude',
     env.RUNNER_REVIEW_HARNESS,
-    env.JIRA_ADAPTER === 'agent' ? (env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude') : null,
+    ['agent', 'mcp'].includes(env.JIRA_ADAPTER) ? (env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude') : null,
   ];
 }
 
@@ -174,7 +174,7 @@ async function runChecks(env, deps) {
   checks.push(await jiraCheck(env, d));
   checks.push(...runnerChecks(env, d));
   // The sync run (agent adapter) uses its own harness, which may differ from the runner's.
-  if (env.JIRA_ADAPTER === 'agent') {
+  if (['agent', 'mcp'].includes(env.JIRA_ADAPTER)) {
     const h = env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude';
     checks.push(harnessCheck(`Harness đồng bộ ${h}`, h, d));
   }

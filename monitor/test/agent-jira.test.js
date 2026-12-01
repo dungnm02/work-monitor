@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { agentAdapter, buildSyncPrompt, normaliseIssues } = require('../lib/agent-jira');
+const { agentAdapter, buildSyncPrompt, normaliseIssues, MCP_TOOLS } = require('../lib/agent-jira');
 const { adapterFromEnv } = require('../lib/jira');
 const { harnessCommand } = require('../lib/runner');
 
@@ -182,4 +182,21 @@ test('pendingTransitions: issue -> to of unfinished transition lines (newest win
   assert.deepEqual([...a.pendingTransitions()], [['ABC-2', 'indeterminate']], 'ABC-3 is done now; the newer ABC-2 line is still pending');
   fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), outbox.map((o) => `${JSON.stringify({ id: o.id, ok: true })}\n`).join(''));
   assert.equal(a.pendingTransitions().size, 0, 'all done');
+});
+
+test('buildSyncPrompt with mcp reaches Jira through the Atlassian MCP, not the company skill', () => {
+  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira', mcp: { site: 'x.atlassian.net', boardId: '34', startField: 'customfield_10015' } });
+  assert.match(p, /"x\.atlassian\.net" as cloudId/);
+  assert.match(p, /addOrEditJiraIssueWorklog/);
+  assert.match(p, /listJiraIssueTransitions/);
+  assert.match(p, /boardId: 34/);
+  assert.doesNotMatch(p, /company Jira skill/);
+});
+
+test('agentAdapter with mcp passes MCP_TOOLS then the extra tools, and no skill dirs', () => {
+  const seen = [];
+  const commandFor = (h, action) => { seen.push(action); return { cmd: process.execPath, args: ['-e', ''] }; };
+  agentAdapter({ file: tmpFile(), harness: 'claude', commandFor, tools: ['Bash'], skillDir: '/s', mcp: { site: 'x.atlassian.net', boardId: '34', startField: 'customfield_10015' } }).sync();
+  assert.deepEqual(seen[0].tools, [...MCP_TOOLS, 'Bash']);
+  assert.deepEqual(seen[0].dirs, []);
 });
