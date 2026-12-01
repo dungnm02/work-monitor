@@ -24,7 +24,7 @@ function CardBody({ card }: { card: CardData }) {
     <b className="font-mono text-xs font-medium text-muted">{card.key}</b>
   );
   return (
-    <article className={`rounded-xl border bg-panel p-3 shadow-sm ${card.blocked ? 'border-danger' : 'border-line'}`}>
+    <article data-key={card.key} className={`rounded-xl border bg-panel p-3 shadow-sm ${card.blocked ? 'border-danger' : 'border-line'}`}>
       <div className="flex flex-wrap items-center gap-1.5">
         {keyEl}
         {card.type === 'review' && <span className="rounded-full bg-[#F3E8FF] px-2 py-0.5 text-xs font-medium text-[#6B21A8]">Review</span>}

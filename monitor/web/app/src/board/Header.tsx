@@ -39,7 +39,9 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
   return (
     <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-panel px-6 py-3.5">
       <h1 className="text-[15px] font-bold">Work Monitor</h1>
-      <span className="text-sm text-muted">{state ? sprintText(state.sprint) : '—'}</span>
+      <span className="text-sm text-muted" data-testid="sprint">
+        {state ? sprintText(state.sprint) : '—'}
+      </span>
       {state && <WipChip wip={state.wip} />}
       {state?.capacity && <CapacityBar cap={state.capacity} />}
       {runner && <RunnerInfo runner={runner} />}

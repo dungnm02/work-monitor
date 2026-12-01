@@ -17,7 +17,7 @@
     "doctor:home": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/home.env monitor/doctor.js",
     "doctor:company": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/company.env monitor/doctor.js",
     "build": "npm run build -w @work-monitor/web",
-    "dev": "npm run dev -w @work-monitor/web",
+    "dev": "node monitor/dev.js",
     "typecheck": "npm run typecheck -w @work-monitor/web",
     "lint": "biome check monitor/web/app monitor/e2e",
     "test": "node --test monitor/test/*.test.js && npm run test -w @work-monitor/web && npm run test -w @work-monitor/shared",
