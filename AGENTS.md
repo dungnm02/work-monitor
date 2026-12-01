@@ -11,6 +11,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 - `docs/08-jira-scripts.md` — the `JIRA_ADAPTER=script` contract: three client-written commands (sprint, worklog, transition) with a JSON stdin/stdout contract.
 - `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
+- `.claude/agents/implementer.md` — Claude Code subagent (Haiku) that codes a settled change and runs the checks; holds the clean-code rules.
 - New docs go in `docs/`, numbered in stage order (next: `09-...md`).
 - `monitor/` — the Work Monitor: plain-Node board server (`npm start`), Claude Code hook, agent runner (headless skills in per-task git worktrees), harness adapters in `monitor/lib/harnesses/` (one file per agent CLI, contract in docs/07-harness-adapters.md), Jira adapters, tests (`npm test`).
 - `monitor/web/app/` — the new UI (Vite + React + TypeScript, builds to `monitor/web/dist`); `monitor/e2e/` — Playwright tests (`npm run e2e`).
