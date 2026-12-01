@@ -74,6 +74,8 @@ function restAdapter({ base, email, token, boardId, startField = 'customfield_10
   // One Confluence page as { title, url, content } or, when it cannot be read, { title: url, url, content: null, error }.
   const confluencePage = async (url) => {
     try {
+      // The Basic auth header is for the Jira site only: a link to another host (pasted into the ticket) is never fetched.
+      if (new URL(url).origin !== new URL(root).origin) return { title: url, url, content: null, error: 'Trang ngoài site Jira — không đọc' };
       const id = (/\/pages\/(\d+)/.exec(url) || /[?&]pageId=(\d+)/.exec(url) || [])[1];
       if (!id) return { title: url, url, content: null, error: 'Không tìm thấy mã trang trong URL' };
       const res = await fetch(`${new URL(url).origin}/wiki/rest/api/content/${id}?expand=body.storage`, { headers });
