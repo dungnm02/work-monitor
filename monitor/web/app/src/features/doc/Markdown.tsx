@@ -20,9 +20,21 @@ function Link({ href, children }: { href?: string; children?: ReactNode }) {
   );
 }
 
+// Images are never loaded: an agent doc must not reach arbitrary URLs. The alt text and the URL are shown instead,
+// the URL as a link under the same rule as Link.
+function Image({ src, alt }: ComponentPropsWithoutRef<'img'> & ExtraProps) {
+  return (
+    <span className="text-muted">
+      {alt && <span>{alt} </span>}
+      <Link href={src}>{src}</Link>
+    </span>
+  );
+}
+
 // Raw HTML is not rendered (no rehype-raw): react-markdown shows it as text.
 const components = {
   a: Link,
+  img: Image,
   code({ className, children, node: _node, ...rest }: CodeProps) {
     if (isMermaid(className)) return <Mermaid code={String(children).replace(/\n$/, '')} />;
     return (

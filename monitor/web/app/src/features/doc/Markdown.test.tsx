@@ -63,6 +63,22 @@ describe('Markdown', () => {
     expect(container.textContent).toContain('bấm');
   });
 
+  it('never loads an image: the alt text and the URL are shown, with no img element', () => {
+    const { container } = render(<Markdown source={'Ảnh: ![sơ đồ](https://example.com/a.png)'} />);
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.textContent).toContain('sơ đồ');
+    expect(screen.getByRole('link', { name: 'https://example.com/a.png' })).toHaveAttribute('href', 'https://example.com/a.png');
+  });
+
+  it('shows a relative image URL as plain text, not a link', () => {
+    const { container } = render(<Markdown source={'![logo](./logo.png)'} />);
+
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(container.textContent).toContain('./logo.png');
+  });
+
   it('renders a mermaid block as a diagram', async () => {
     mermaid.render.mockResolvedValue({ svg: '<svg data-testid="diagram"></svg>' });
 
