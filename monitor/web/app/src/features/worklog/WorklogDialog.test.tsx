@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { DialogHost, DialogProvider, type DialogRequest, useDialog } from '../../app/dialog';
+import { ToastProvider } from '../../app/toast';
 import { WorklogReminder } from './reminder';
 import { resetWorklogStore } from './store';
 
@@ -53,11 +54,13 @@ function renderWorklog(request: DialogRequest = { kind: 'worklog', key: 'ABC-101
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <DialogProvider>
-        <Opener request={request} />
-        <DialogHost />
-        <WorklogReminder state={undefined} />
-      </DialogProvider>
+      <ToastProvider>
+        <DialogProvider>
+          <Opener request={request} />
+          <DialogHost />
+          <WorklogReminder state={undefined} />
+        </DialogProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }

@@ -2,6 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { BoardState, Card } from '@work-monitor/shared';
 import { type ReactNode, useState } from 'react';
 import { useDialogActions } from '../../app/dialog';
+import { useToast } from '../../app/toast';
 import { postTracked } from '../activity/store';
 import { jsonEqual, useBoardSelect } from './boardSelect';
 import { RunNoteDialog, type RunRequest } from './RunNoteDialog';
@@ -41,7 +42,13 @@ function Btn({ onClick, title, primary, children }: { onClick: () => void; title
 export function CardActions({ card }: { card: Card }) {
   const menu = useBoardSelect(runnerMenu, jsonEqual);
   const { open } = useDialogActions();
+  const toast = useToast();
   const [request, setRequest] = useState<RunRequest | null>(null);
+  // A refused request stays on the activity row (⚠) and is toasted with the same reason (old board's toast).
+  const tracked = (...args: Parameters<typeof postTracked>) =>
+    void postTracked(...args).then((out) => {
+      if (!out.ok) toast(out.detail || args[3]);
+    });
   if (!menu || card.column === 'done') return null;
 
   const { key } = card;
@@ -49,7 +56,7 @@ export function CardActions({ card }: { card: Card }) {
   const skillOf = (id: string) => menu.actions.find((a) => a.id === id)?.skill ?? '';
   const run = (note: string) => {
     if (!request) return;
-    void postTracked(
+    tracked(
       `Chạy ${request.action} · ${key}`,
       '/api/run',
       { key, action: request.action, note, session: request.session },
@@ -67,7 +74,7 @@ export function CardActions({ card }: { card: Card }) {
       </Btn>
       <Btn
         title="Mở worktree bằng RUNNER_EDITOR"
-        onClick={() => void postTracked(`Mở editor · ${key}`, '/api/open-editor', { key }, 'Không mở được editor')}
+        onClick={() => tracked(`Mở editor · ${key}`, '/api/open-editor', { key }, 'Không mở được editor')}
       >
         📝 Editor
       </Btn>
@@ -78,7 +85,7 @@ export function CardActions({ card }: { card: Card }) {
   if (card.running) {
     return (
       <>
-        <Btn onClick={() => void postTracked(`Huỷ agent · ${key}`, '/api/cancel', { key }, 'Không huỷ được')}>⏹ Huỷ</Btn>
+        <Btn onClick={() => tracked(`Huỷ agent · ${key}`, '/api/cancel', { key }, 'Không huỷ được')}>⏹ Huỷ</Btn>
         {log}
         {worktree}
         {note}

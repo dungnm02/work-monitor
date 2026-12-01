@@ -1,8 +1,9 @@
 import type { DragEndEvent } from '@dnd-kit/core';
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, screen } from '@testing-library/react';
 import type { Card } from '@work-monitor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, postJson } from '../../api/client';
+import { ToastProvider } from '../../app/toast';
 import { loadFixture } from '../test-utils';
 import { useCardMoves } from './useCardMoves';
 
@@ -32,12 +33,13 @@ describe('useCardMoves', () => {
     postMock.mockReset();
   });
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
   });
 
   it('shows the card in the target column at once and posts the old board body', () => {
     postMock.mockReturnValue(new Promise(() => {}));
-    const { result } = renderHook(() => useCardMoves(fixtureCards()));
+    const { result } = renderHook(() => useCardMoves(fixtureCards()), { wrapper: ToastProvider });
     expect(columnOf(result.current.cards, 'ABC-101')).toBe('doing');
     act(() => {
       void result.current.move('ABC-101', 'others');
@@ -46,19 +48,22 @@ describe('useCardMoves', () => {
     expect(postMock).toHaveBeenCalledWith('/api/move', { key: 'ABC-101', column: 'others' });
   });
 
-  it('a refused move puts the card back and shows the server reason', async () => {
+  it('a refused move puts the card back and toasts the server reason', async () => {
     postMock.mockRejectedValue(new ApiError(409, 'Đã đủ 2 slot. Xong hoặc chuyển 1 việc sang "Chờ người khác" trước.'));
-    const { result } = renderHook(() => useCardMoves(fixtureCards()));
+    const { result } = renderHook(() => useCardMoves(fixtureCards()), { wrapper: ToastProvider });
     await act(async () => {
       await result.current.move('ABC-101', 'todo');
     });
     expect(columnOf(result.current.cards, 'ABC-101')).toBe('doing');
-    expect(result.current.error).toBe('Đã đủ 2 slot. Xong hoặc chuyển 1 việc sang "Chờ người khác" trước.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Đã đủ 2 slot. Xong hoặc chuyển 1 việc sang "Chờ người khác" trước.');
   });
 
   it('an SSE update during the move keeps the card once, in the target column', () => {
     postMock.mockReturnValue(new Promise(() => {}));
-    const { result, rerender } = renderHook(({ cards }) => useCardMoves(cards), { initialProps: { cards: fixtureCards() } });
+    const { result, rerender } = renderHook(({ cards }) => useCardMoves(cards), {
+      initialProps: { cards: fixtureCards() },
+      wrapper: ToastProvider,
+    });
     act(() => {
       void result.current.move('ABC-101', 'others');
     });
@@ -70,7 +75,10 @@ describe('useCardMoves', () => {
 
   it('a confirmed move stays in the target column until a newer server state arrives', async () => {
     postMock.mockResolvedValue({ ok: true });
-    const { result, rerender } = renderHook(({ cards }) => useCardMoves(cards), { initialProps: { cards: fixtureCards() } });
+    const { result, rerender } = renderHook(({ cards }) => useCardMoves(cards), {
+      initialProps: { cards: fixtureCards() },
+      wrapper: ToastProvider,
+    });
     await act(async () => {
       await result.current.move('ABC-101', 'others');
     });
@@ -78,12 +86,12 @@ describe('useCardMoves', () => {
     const moved = fixtureCards().map((c) => (c.key === 'ABC-101' ? { ...c, column: 'others' } : c));
     rerender({ cards: moved });
     expect(columnOf(result.current.cards, 'ABC-101')).toBe('others');
-    expect(result.current.error).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('a drop on another column posts the move; a drop on its own column posts nothing', () => {
     postMock.mockReturnValue(new Promise(() => {}));
-    const { result } = renderHook(() => useCardMoves(fixtureCards()));
+    const { result } = renderHook(() => useCardMoves(fixtureCards()), { wrapper: ToastProvider });
     act(() => result.current.onDragEnd(dragEnd('ABC-101', 'others')));
     expect(postMock).toHaveBeenLastCalledWith('/api/move', { key: 'ABC-101', column: 'others' });
     // The card now sits in 'others' (shown at once): a drop there again, or outside any column, posts nothing.
@@ -92,17 +100,17 @@ describe('useCardMoves', () => {
     expect(postMock).toHaveBeenCalledTimes(1);
   });
 
-  it('the error message clears by itself after a few seconds', async () => {
+  it('the error toast clears by itself after 5 s', async () => {
     postMock.mockRejectedValue(new ApiError(409, 'Không được'));
-    const { result } = renderHook(() => useCardMoves(fixtureCards()));
+    const { result } = renderHook(() => useCardMoves(fixtureCards()), { wrapper: ToastProvider });
     vi.useFakeTimers();
     await act(async () => {
       await result.current.move('ABC-101', 'todo');
     });
-    expect(result.current.error).toBe('Không được');
+    expect(screen.getByRole('alert')).toHaveTextContent('Không được');
     act(() => {
       vi.advanceTimersByTime(5000);
     });
-    expect(result.current.error).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

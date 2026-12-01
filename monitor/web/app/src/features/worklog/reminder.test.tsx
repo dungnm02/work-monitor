@@ -3,9 +3,10 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { BoardState } from '@work-monitor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DialogHost, DialogProvider } from '../../app/dialog';
+import { ToastProvider } from '../../app/toast';
 import { loadFixture } from '../../board/test-utils';
 import { WorklogReminder } from './reminder';
-import { resetWorklogStore, showToast } from './store';
+import { resetWorklogStore } from './store';
 
 const api = vi.hoisted(() => ({
   getJson: vi.fn<(url: string, schema?: unknown, signal?: AbortSignal) => Promise<unknown>>(),
@@ -26,10 +27,12 @@ function renderReminder(state: BoardState | undefined) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ui = (s: BoardState | undefined) => (
     <QueryClientProvider client={client}>
-      <DialogProvider>
-        <WorklogReminder state={s} />
-        <DialogHost />
-      </DialogProvider>
+      <ToastProvider>
+        <DialogProvider>
+          <WorklogReminder state={s} />
+          <DialogHost />
+        </DialogProvider>
+      </ToastProvider>
     </QueryClientProvider>
   );
   const view = render(ui(state));
@@ -105,15 +108,5 @@ describe('WorklogReminder', () => {
 
     expect(await screen.findByText('⏱ Log giờ · ABC-101')).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
-  });
-
-  it('shows a toast for a result and clears it after 5 s', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    renderReminder(undefined);
-    await act(async () => showToast('Đã log 1h cho ABC-109 (ABC-101)', true));
-    expect(screen.getByText('Đã log 1h cho ABC-109 (ABC-101)')).toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
-    expect(screen.queryByText('Đã log 1h cho ABC-109 (ABC-101)')).toBeNull();
-    vi.useRealTimers();
   });
 });

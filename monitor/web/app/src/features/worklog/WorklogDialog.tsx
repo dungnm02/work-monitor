@@ -2,9 +2,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
+import { useToast } from '../../app/toast';
 import { type Draft, DraftSchema, type WorklogReply } from './draft';
 import { fmtH, targetText } from './format';
-import { dismissed, markPending, showToast, useWorklogStore } from './store';
+import { dismissed, markPending, useWorklogStore } from './store';
 
 // The form's values as text (the inputs), seeded from the draft of one date.
 interface FormState {
@@ -37,6 +38,7 @@ function errorText(err: unknown, fallback: string): string {
 export function WorklogDialog({ request }: DialogProps<'worklog'>) {
   const { key } = request;
   const { close } = useDialogActions();
+  const toast = useToast();
   const { pending } = useWorklogStore();
   const [date, setDate] = useState<string | undefined>(request.date);
   const [form, setForm] = useState<FormState | null>(null);
@@ -122,7 +124,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
       const text = reply.queued
         ? ['Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới', reply.warning].filter(Boolean).join(' · ')
         : reply.warning || `Đã log ${body.hours}h cho ${label}`;
-      showToast(text, true);
+      toast(text, { ok: true });
       if (mounted.current) close();
     } catch (err) {
       if (!mounted.current) return;

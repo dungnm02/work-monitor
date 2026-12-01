@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { BoardState } from '@work-monitor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
 import { loadFixture, WithDialogs } from '../../board/test-utils';
 import { clearFinished, getActivityState, setActivityOpen } from '../activity/store';
@@ -116,6 +117,16 @@ describe('CardActions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
     await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
     expect(postJson.mock.calls[0]?.[1]).toMatchObject({ key: 'ABC-101', action: 'analyze', session: 'new' });
+  });
+
+  it('toasts the server reason when a run is refused, besides the activity row', async () => {
+    postJson.mockRejectedValueOnce(new ApiError(409, 'Đang chạy rồi'));
+    renderActions(abc101());
+    fireEvent.click(screen.getByRole('button', { name: /Phân tích/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Đang chạy rồi');
+    expect(getActivityState().items.at(-1)?.status).toBe('error');
   });
 
   it('shows ⏹ Huỷ while the card runs and posts the cancel', async () => {

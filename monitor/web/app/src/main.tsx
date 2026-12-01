@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { DialogHost, DialogProvider } from './app/dialog';
 import { createQueryClient } from './app/queryClient';
+import { ToastProvider } from './app/toast';
 import './index.css';
 
 const container = document.getElementById('root');
@@ -14,10 +15,12 @@ const queryClient = createQueryClient();
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <DialogProvider>
-        <App />
-        <DialogHost />
-      </DialogProvider>
+      <ToastProvider>
+        <DialogProvider>
+          <App />
+          <DialogHost />
+        </DialogProvider>
+      </ToastProvider>
     </QueryClientProvider>
   </StrictMode>,
 );
