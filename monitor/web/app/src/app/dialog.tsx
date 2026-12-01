@@ -38,7 +38,9 @@ const TITLES: Record<DialogKind, string> = {
 const WIDE: ReadonlySet<DialogKind> = new Set<DialogKind>(['diff']);
 
 // One component per kind. Each feature folder exports its own <Kind>Dialog.
-const DIALOGS: { [K in DialogKind]: ComponentType<DialogOf<K>> } = {
+// Each dialog gets the whole request as `request`: spreading it would lose `key` (React reserves that prop name).
+export type DialogProps<K extends DialogKind> = { request: DialogOf<K> };
+const DIALOGS: { [K in DialogKind]: ComponentType<DialogProps<K>> } = {
   doc: DocDialog,
   log: LogDialog,
   diff: DiffDialog,
@@ -87,7 +89,7 @@ export function useDialog(): DialogApi {
 export function DialogHost() {
   const { current, close } = useDialog();
   const key = current ? JSON.stringify(current) : 'closed';
-  const Current = current ? (DIALOGS[current.kind] as ComponentType<DialogRequest>) : null;
+  const Current = current ? (DIALOGS[current.kind] as ComponentType<{ request: DialogRequest }>) : null;
   return (
     <Dialog.Root
       key={key}
@@ -104,7 +106,7 @@ export function DialogHost() {
             aria-describedby={undefined}
           >
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
-            <Current {...current} />
+            <Current request={current} />
           </Dialog.Content>
         )}
       </Dialog.Portal>
