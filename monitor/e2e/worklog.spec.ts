@@ -2,13 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 
-// The new board (/next/) with the mock adapter. ABC-101 is in `doing`, its current phase is Implement (ABC-109).
+// The new board (/next/) with the mock adapter. ABC-101's current phase is Self test (ABC-114) or Implement (ABC-109):
+// the default target follows the phase, and the transition spec moves ABC-101 between phases, so the target is read
+// from the dialog instead of being fixed here.
 const DIALOG_TITLE = '⏱ Log giờ · ABC-101';
 
-async function openWorklog(page: Page) {
+async function openWorklog(page: Page): Promise<string> {
   await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: '⏱ Giờ' }).click();
   await expect(page.getByRole('heading', { name: DIALOG_TITLE })).toBeVisible();
-  await expect(page.getByLabel('Log vào')).toHaveValue('ABC-109');
+  const target = await page.getByLabel('Log vào').inputValue();
+  expect(target).toMatch(/^ABC-1(09|14)$/);
+  return target;
 }
 
 test.beforeEach(async ({ page }) => {
@@ -27,14 +31,14 @@ function worklogEvents(): Array<Record<string, unknown>> {
 }
 
 test('log 1.5 h on ABC-101: success toast, and the worklog event is recorded', async ({ page }) => {
-  await openWorklog(page);
+  const target = await openWorklog(page);
   await page.getByLabel('Số giờ').fill('1.5');
   await page.getByRole('dialog').getByRole('button', { name: 'Log' }).click();
 
   await expect(page.getByRole('heading', { name: DIALOG_TITLE })).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'Đã log 1.5h cho ABC-109 (ABC-101)' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: `Đã log 1.5h cho ${target} (ABC-101)` })).toBeVisible();
   // The card's time badge comes from Jira figures, which the mock adapter does not change; the event is what the board records.
-  await expect.poll(() => worklogEvents().some((ev) => ev.task === 'ABC-101' && ev.issue === 'ABC-109' && ev.minutes === 90)).toBe(true);
+  await expect.poll(() => worklogEvents().some((ev) => ev.task === 'ABC-101' && ev.issue === target && ev.minutes === 90)).toBe(true);
 });
 
 test('double click on Log sends one request to Jira', async ({ page }) => {
