@@ -278,6 +278,24 @@ test('second run reuses the worktree; self-review writes diff.patch and uses the
   assert.equal(events.filter((e) => e.event === 'run-end').length, 2);
 });
 
+test('self-review diff.patch is against the merge-base: a commit added to base later is not a revert', async () => {
+  const { repo, runner, root, ended } = setup();
+  runner.start({ key: 'ABC-105', title: 'Base', action: 'analyze' });
+  await ended;
+  const dir = path.join(root, 'wt', 'ABC-105');
+  fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(2)\n');
+  // The base moves on after the task branch was created: its new file must not show up in the review diff.
+  fs.writeFileSync(path.join(repo, 'base-only.js'), 'export {}\n');
+  git(repo, 'add', 'base-only.js');
+  git(repo, 'commit', '-q', '-m', 'base moves on');
+  const next = new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-105')) { clearInterval(t); r(); } }, 50); });
+  runner.start({ key: 'ABC-105', title: 'Base', action: 'self-review' });
+  await next;
+  const patch = fs.readFileSync(path.join(dir, '.agent-work', 'ABC-105', 'diff.patch'), 'utf8');
+  assert.match(patch, /console\.log\(2\)/);
+  assert.doesNotMatch(patch, /base-only\.js/);
+});
+
 test('main repo already on the task branch is used directly', async () => {
   const { repo, runner, ended } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-103-x');
