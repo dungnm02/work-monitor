@@ -33,8 +33,27 @@ const WIDE: ReadonlySet<DialogKind> = new Set<DialogKind>(['diff']);
 // Each dialog gets the whole request as `request`: spreading it would lose `key` (React reserves that prop name).
 export type DialogProps<K extends DialogKind> = { request: DialogOf<K> };
 // Each dialog is its own chunk (diff, markdown and the rest are heavy): it loads the first time it is opened.
+// The doc dialog is also preloaded when the board is idle (preloadDialogs), so its loader is shared and memoised.
+function once<T>(fn: () => T): () => T {
+  let value: T | undefined;
+  let called = false;
+  return () => {
+    if (!called) {
+      value = fn();
+      called = true;
+    }
+    return value as T;
+  };
+}
+const loadDoc = once(() => import('../features/doc'));
+
+// Warms the doc dialog's chunk. Safe to call many times: the chunk is requested once. Diff and mermaid are not preloaded.
+export function preloadDialogs(): Promise<unknown> {
+  return loadDoc();
+}
+
 const DIALOGS: { [K in DialogKind]: ComponentType<DialogProps<K>> } = {
-  doc: lazy(() => import('../features/doc').then((m) => ({ default: m.DocDialog }))),
+  doc: lazy(() => loadDoc().then((m) => ({ default: m.DocDialog }))),
   log: lazy(() => import('../features/log').then((m) => ({ default: m.LogDialog }))),
   diff: lazy(() => import('../features/diff').then((m) => ({ default: m.DiffDialog }))),
   report: lazy(() => import('../features/report').then((m) => ({ default: m.ReportDialog }))),

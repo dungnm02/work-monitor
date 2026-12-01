@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DialogHost, DialogProvider, useDialog } from './dialog';
+import { DialogHost, DialogProvider, preloadDialogs, useDialog } from './dialog';
 
 // The report dialog loads /api/report; keep it pending so only the dialog's title is checked here.
 vi.mock('../api/client', () => ({ getText: () => new Promise<string>(() => {}) }));
@@ -53,6 +53,14 @@ function renderHost() {
     </QueryClientProvider>,
   );
 }
+
+describe('preloadDialogs', () => {
+  it('requests the doc chunk once: a second call returns the same promise', async () => {
+    const first = preloadDialogs();
+    expect(preloadDialogs()).toBe(first);
+    await expect(first).resolves.toBeDefined();
+  });
+});
 
 describe('DialogHost', () => {
   // Vitest runs without globals, so Testing Library does not clean up between tests by itself.

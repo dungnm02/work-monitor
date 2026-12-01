@@ -70,9 +70,9 @@ function isMermaidNode(className: unknown): boolean {
   return list.some((c) => c === 'language-mermaid');
 }
 
-// Long docs render in pieces: the first ~16 KB at once, then ~16 KB per idle callback, so the first paint stays
+// Long docs render in pieces: the first ~8 KB at once, then ~16 KB per idle callback, so the first paint stays
 // short. Each section is its own memoised ReactMarkdown, so sections already shown are not re-rendered.
-const FIRST_BYTES = 16 * 1024;
+const FIRST_BYTES = 8 * 1024;
 const BATCH_BYTES = 16 * 1024;
 
 // End index (exclusive) of the sections from `from` that together reach `budget` characters. Always at least one.
