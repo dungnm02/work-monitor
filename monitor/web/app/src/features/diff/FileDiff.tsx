@@ -10,7 +10,7 @@ export type DiffLayout = 'side-by-side' | 'line-by-line';
 export function FileDiff({ chunk, layout }: { chunk: DiffChunk; layout: DiffLayout }) {
   const [open, setOpen] = useState(() => !shouldCollapse(chunk.path, chunk.text));
   const counts = useMemo(() => countChanges(chunk.text), [chunk.text]);
-  const hunks = useMemo(() => hunksOf(chunk.text), [chunk.text]);
+  const hunks = useMemo(() => hunksOf(chunk.text, chunk.path), [chunk.text, chunk.path]);
 
   return (
     <section className="rounded-md border border-line">

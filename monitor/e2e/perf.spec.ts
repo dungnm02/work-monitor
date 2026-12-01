@@ -7,7 +7,7 @@ const COLD_BUDGET_MS = 800;
 const WARM_BUDGET_MS = 500;
 const CPU_THROTTLE = 6;
 const RUNS = 3; // run 1 is cold (loads the dialog chunk); runs 2-3 are warm.
-// Diff dialog: click → first line of src/app.ts visible (ABC-102 in the runner fixture). Same CPU ×6 as the doc case.
+// Diff dialog: click → first changed row of src/app.ts ('Xin chào') visible (ABC-102 in the runner fixture). Same CPU ×6 as the doc case.
 const DIFF_BUDGET_MS = 1000;
 const DIFF_CPU_THROTTLE = 6;
 const DIFF_RUNS = 3;
@@ -53,6 +53,7 @@ test.describe('@perf', () => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: DIFF_CPU_THROTTLE });
     const diff = card.getByRole('button', { name: '🔀 Diff' });
+    // A real diff row (library output), not the file header: the text is in the changed line of src/app.ts.
     const firstLine = page.getByRole('dialog').getByText(DIFF_FIRST_LINE, { exact: false });
 
     const timings: number[] = [];
