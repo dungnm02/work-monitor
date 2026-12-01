@@ -1,5 +1,7 @@
 import type { BoardState } from '@work-monitor/shared';
 import { useDialogActions } from '../app/dialog';
+import { ActivityButton } from '../features/activity';
+import { NotifyButton } from '../features/notify';
 import { CapacityBar } from './CapacityBar';
 import { sprintText } from './format';
 
@@ -50,9 +52,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
         <span className={`inline-block h-2 w-2 rounded-full ${connected ? 'bg-ok' : 'bg-danger'}`} aria-hidden="true" />
         {connected ? 'Đang kết nối' : 'Mất kết nối — đang thử lại'}
       </span>
-      <button type="button" className={BUTTON} disabled title="Thông báo trình duyệt (bản sau)">
-        🔔 Bật thông báo
-      </button>
+      <NotifyButton />
       {runner && (
         <button type="button" className={BUTTON} title="Agent: harness, model, bật/tắt" onClick={() => open({ kind: 'agents' })}>
           ⚙ Agents
@@ -66,9 +66,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
       >
         📋 Báo cáo
       </button>
-      <button type="button" className={BUTTON} disabled title="Lệnh đang chạy và kết quả gần đây (bản sau)">
-        ✓ Tiến trình
-      </button>
+      <ActivityButton />
       <button type="button" className={BUTTON} disabled title="Tải lại sprint (bản sau)">
         ↻ Tải lại sprint
       </button>

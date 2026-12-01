@@ -4,6 +4,7 @@ import { preloadDialogs } from './app/dialog';
 import { Board } from './board/Board';
 import { Header } from './board/Header';
 import { JiraBanner } from './board/JiraBanner';
+import { ActivityPanel } from './features/activity';
 import { useNotifications } from './features/notify';
 
 export function App() {
@@ -35,6 +36,7 @@ export function App() {
       {schemaError && <div className="mx-6 mt-2.5 rounded-lg border border-warn px-3 py-2 text-xs text-muted">{schemaError}</div>}
       {state && <JiraBanner state={state} />}
       {state ? <Board state={state} /> : <p className="px-6 py-5 text-muted">Đang tải…</p>}
+      <ActivityPanel />
     </div>
   );
 }
