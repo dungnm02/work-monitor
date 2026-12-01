@@ -22,6 +22,8 @@ test.describe('run actions', () => {
     const panel = page.getByRole('complementary', { name: 'Tiến trình' });
     await expect(panel.getByText(/Chạy .+ · ABC-111/).first()).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Thử lại' })).toHaveCount(0);
+    // Wait for the fake run to finish (its card moves to "Chờ bạn"): a run still holding a WIP slot makes later specs fail.
+    await expect(page.locator('section[data-col="you"] article[data-key="ABC-111"]')).toBeVisible({ timeout: 20_000 });
   });
 
   test('a refused run shows the server reason in the panel, and Thử lại sends it again', async ({ page }) => {
@@ -32,7 +34,7 @@ test.describe('run actions', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Chạy' }).click();
 
     // The header shows ⚠ until the panel is opened (the old board's unseen-error mark).
-    await expect(page.getByRole('button', { name: /Tiến trình ⚠/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Tiến trình.*⚠/ })).toBeVisible();
     await page.getByRole('button', { name: /Tiến trình/ }).click();
     const panel = page.getByRole('complementary', { name: 'Tiến trình' });
     await expect(panel.getByText(/Đã đủ \d slot/)).toBeVisible();
@@ -56,7 +58,7 @@ test.describe('run actions', () => {
   test('📝 Editor opens the worktree and the panel records it', async ({ page }) => {
     await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
-    await card.getByRole('button', { name: '📝 Editor' }).click();
+    await card.getByRole('button', { name: 'Editor' }).click();
 
     await page.getByRole('button', { name: /Tiến trình/ }).click();
     const panel = page.getByRole('complementary', { name: 'Tiến trình' });

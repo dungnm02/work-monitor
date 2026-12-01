@@ -4,7 +4,9 @@ import { useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
+import { Editor, Gear } from '../../app/icons';
 import { useToast } from '../../app/toast';
+import { BTN_GHOST, PILL } from '../../app/ui';
 
 type Runner = Extract<NonNullable<BoardState['runner']>, { enabled: true }>;
 type HarnessInfo = { scoped?: boolean; summary?: string | null };
@@ -57,8 +59,9 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
       </div>
       {agent.description && <div className="text-xs text-muted">{agent.description}</div>}
       <div>
-        <button type="button" className="text-xs underline" onClick={() => onEdit(agent.name)}>
-          ✎ Sửa skill
+        <button type="button" className={BTN_GHOST} onClick={() => onEdit(agent.name)}>
+          <Editor />
+          Sửa skill
         </button>
       </div>
     </>
@@ -66,7 +69,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
 
   if (!agent.actions.length) {
     return (
-      <div data-agent={agent.name} className="grid gap-1.5 rounded-lg border border-line p-3">
+      <div data-agent={agent.name} className="grid gap-2 rounded-xl bg-bg p-3">
         {head}
         <div className="text-xs text-muted">Chưa có nút trên board</div>
       </div>
@@ -74,11 +77,11 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
   }
 
   return (
-    <div data-agent={agent.name} className="grid gap-1.5 rounded-lg border border-line p-3">
+    <div data-agent={agent.name} className="grid gap-2 rounded-xl bg-bg p-3">
       {head}
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1.5">
         {agent.actions.map((id) => (
-          <span key={id} className="rounded-full bg-chip px-2 py-0.5 text-xs font-medium">
+          <span key={id} className={`${PILL} bg-chip`}>
             {labelOf(id)}
           </span>
         ))}
@@ -87,7 +90,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
         <label className="flex items-center gap-1.5">
           Harness
           <select
-            className="min-h-8 rounded-md border border-line bg-panel px-2"
+            className="min-h-8"
             value={draft.harness}
             disabled={pending}
             onChange={(e) => void save({ ...draft, harness: e.target.value })}
@@ -103,7 +106,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
           Model
           <input
             type="text"
-            className="w-[150px] max-w-full rounded-md border border-line bg-panel px-2 py-1"
+            className="w-[150px] max-w-full"
             placeholder="mặc định"
             maxLength={80}
             value={draft.model}
@@ -129,7 +132,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
         </label>
       </div>
       {info && !info.scoped && (
-        <div className="text-xs font-semibold text-warn">
+        <div className="rounded-xl bg-you px-3 py-2 text-xs font-semibold text-you-line">
           ⚠️ Quyền do {agent.harness} tự quyết — board không giới hạn được (verify / đọc Jira / lệnh shell theo config của {agent.harness})
           <br />
           {info.summary ?? 'Chưa khai báo — chạy setup theo monitor/AGENT-SETUP.md'}
@@ -153,9 +156,12 @@ export function AgentsDialog(_: DialogProps<'agents'>) {
   return (
     <div className="flex max-h-[90vh] flex-col gap-3 p-5">
       <div className="flex items-center gap-3">
-        <p className="font-semibold">⚙ Agents</p>
+        <h2 className="flex items-center gap-2 text-[17px] font-bold">
+          <Gear className="h-5 w-5" />
+          Agents
+        </h2>
         <span className="flex-1" />
-        <button type="button" className="rounded-md border border-line bg-panel px-3 py-1.5 text-xs hover:bg-chip" onClick={close}>
+        <button type="button" className={BTN_GHOST} onClick={close}>
           Đóng
         </button>
       </div>

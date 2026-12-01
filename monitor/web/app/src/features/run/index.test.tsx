@@ -78,9 +78,9 @@ describe('CardActions', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('shows the suggested action as ▶ with ↻ when it resumes a session', () => {
+  it('shows the suggested action as ↻ when it resumes a session', () => {
     renderActions(abc101());
-    const primary = screen.getByRole('button', { name: '▶ ↻ Phân tích' });
+    const primary = screen.getByRole('button', { name: '↻ Phân tích' });
     expect(primary).toHaveAttribute('title', 'analyzer · Tiếp tục phiên trước');
   });
 
@@ -132,26 +132,26 @@ describe('CardActions', () => {
   it('shows ⏹ Huỷ while the card runs and posts the cancel', async () => {
     renderActions(abc101({ running: true }));
     expect(screen.queryByRole('button', { name: /▶/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '⏹ Huỷ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ' }));
     await vi.waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/cancel', { key: 'ABC-101' }));
   });
 
-  it('opens the log dialog from 📜 Log', () => {
+  it('opens the log dialog from the Log button', () => {
     renderActions(abc101());
-    fireEvent.click(screen.getByRole('button', { name: '📜 Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('opens the editor with a tracked POST, and shows the diff button for a worktree', async () => {
     renderActions(abc101());
-    fireEvent.click(screen.getByRole('button', { name: '📝 Editor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Editor' }));
     await vi.waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/open-editor', { key: 'ABC-101' }));
-    expect(screen.getByRole('button', { name: '🔀 Diff' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Diff' })).toBeInTheDocument();
   });
 
   it('hides Diff and Editor without a worktree', () => {
     renderActions(abc101({ worktree: false }));
-    expect(screen.queryByRole('button', { name: '🔀 Diff' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '📝 Editor' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Diff' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Editor' })).toBeNull();
   });
 });

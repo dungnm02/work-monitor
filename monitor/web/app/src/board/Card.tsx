@@ -1,6 +1,8 @@
 import type { Card as CardData } from '@work-monitor/shared';
 import { memo } from 'react';
 import { useDialogActions } from '../app/dialog';
+import { Clock } from '../app/icons';
+import { BTN_GHOST, PILL } from '../app/ui';
 import { CardActions } from '../features/run';
 import { ContextRefresh, ContextStatus } from './ContextRefresh';
 import { DocLinks } from './DocLinks';
@@ -20,25 +22,41 @@ function CardBody({ card }: { card: CardData }) {
   const queued = card.queuedTransitions ?? [];
   const proposals = card.proposals ?? [];
   const keyEl = url ? (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="font-mono text-xs font-medium text-muted hover:underline">
+    <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-muted hover:underline">
       {card.key}
     </a>
   ) : (
-    <b className="font-mono text-xs font-medium text-muted">{card.key}</b>
+    <b className="text-xs font-semibold text-muted">{card.key}</b>
   );
   return (
-    <article data-key={card.key} className={`rounded-xl border bg-panel p-3 shadow-sm ${card.blocked ? 'border-danger' : 'border-line'}`}>
+    <article
+      data-key={card.key}
+      className={`rounded-[18px] border bg-panel p-4 shadow-card ${card.blocked ? 'border-danger' : 'border-transparent'}`}
+    >
       <div className="flex flex-wrap items-center gap-1.5">
         {keyEl}
-        {card.type === 'review' && <span className="rounded-full bg-[#F3E8FF] px-2 py-0.5 text-xs font-medium text-[#6B21A8]">Review</span>}
-        {card.step && !card.stepLabel && <span className="rounded-full bg-chip px-2 py-0.5 text-xs font-medium">{card.step}</span>}
-        {card.blocked && <span className="rounded-full bg-chip px-2 py-0.5 text-xs font-medium">⛔ Kẹt</span>}
-        {card.urgent && <span className="rounded-full bg-chip px-2 py-0.5 text-xs font-medium">🔥 Xin quyền</span>}
+        {card.type === 'review' && <span className={`${PILL} bg-others text-others-ink`}>Review</span>}
+        {card.step && !card.stepLabel && <span className={`${PILL} bg-chip`}>{card.step}</span>}
+        {card.blocked && <span className={`${PILL} bg-chip`}>⛔ Kẹt</span>}
+        {card.urgent && <span className={`${PILL} bg-chip`}>🔥 Xin quyền</span>}
         {card.time && <TimeBadge time={card.time} />}
       </div>
-      <div className="my-1 font-medium leading-snug">{card.title}</div>
+      <button
+        type="button"
+        onClick={() => open({ kind: 'card', key: card.key })}
+        className="my-1.5 block w-full text-left text-[15px] font-bold leading-snug hover:underline"
+      >
+        {card.title}
+      </button>
       <PhaseStrip card={card} />
-      {card.stepLabel && <div className="mb-0.5 text-xs font-medium">{`Bước: ${card.stepLabel} (${card.step})`}</div>}
+      {card.running ? (
+        <div className="mt-2 flex items-center gap-2.5 rounded-xl bg-ai px-3 py-2 text-xs font-medium text-ai-line">
+          <span className="h-2.5 w-2.5 flex-none animate-pulse rounded-full bg-ai-line" aria-hidden="true" />
+          {`Agent đang chạy${card.stepLabel ? ` · ${card.stepLabel}` : ''}`}
+        </div>
+      ) : (
+        card.stepLabel && <div className="mt-1 mb-0.5 text-xs font-medium">{`Bước: ${card.stepLabel} (${card.step})`}</div>
+      )}
       {card.phaseHint && <div className="mb-1 text-xs font-semibold text-warn">{`⚠ ${card.phaseHint}`}</div>}
       {queued.length > 0 && (
         <div className="mb-1 text-xs font-semibold text-muted">{`⏳ Chờ đồng bộ: ${queued.map(labelOf).join(' · ')}`}</div>
@@ -50,7 +68,7 @@ function CardBody({ card }: { card: CardData }) {
             type="button"
             data-act="transition"
             onClick={() => open({ kind: 'transition', key: card.key })}
-            className="rounded-md border border-line bg-panel px-2 py-0.5 font-semibold text-text hover:bg-chip"
+            className="rounded-lg bg-chip px-2.5 py-1 font-semibold text-text hover:brightness-95"
           >
             Xem & xác nhận
           </button>
@@ -73,16 +91,12 @@ function CardBody({ card }: { card: CardData }) {
         <span>{card.repo || card.skill || ''}</span>
         <span>{ago(card.since)}</span>
       </div>
-      <div className="mt-2 flex flex-wrap gap-1.5 border-t border-chip pt-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <CardActions card={card} />
         <ContextRefresh card={card} />
-        <button
-          type="button"
-          title="Log giờ làm vào Jira"
-          onClick={() => open({ kind: 'worklog', key: card.key })}
-          className="inline-flex min-h-8 items-center rounded-md px-2 text-xs text-muted hover:bg-chip"
-        >
-          ⏱ Giờ
+        <button type="button" title="Log giờ làm vào Jira" onClick={() => open({ kind: 'worklog', key: card.key })} className={BTN_GHOST}>
+          <Clock />
+          Giờ
         </button>
       </div>
     </article>

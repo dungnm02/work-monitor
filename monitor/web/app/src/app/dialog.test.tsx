@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STATE_KEY } from '../api/useBoardState';
+import { loadFixture } from '../board/test-utils';
 import { DialogHost, DialogProvider, preloadDialogs, useDialog } from './dialog';
 
 // The report dialog loads /api/report; keep it pending so only the dialog's title is checked here.
@@ -25,6 +27,14 @@ vi.mock('../features/doc', async () => {
   }
   return { DocDialog };
 });
+
+// The card and worklog dialogs stand in for the real ones: the drawer's tabs are what is tested here.
+vi.mock('../features/card', () => ({
+  CardDialog: ({ request }: { request: { key: string } }) => <p>tổng quan {request.key}</p>,
+}));
+vi.mock('../features/worklog', () => ({
+  WorklogDialog: ({ request }: { request: { key: string } }) => <p>giờ {request.key}</p>,
+}));
 
 // The log chunk fails to load, as it does when the web build changed while the page was open (the old chunk is gone).
 // The lazy loader reads `LogDialog` from the module, so the read is what fails: the import promise rejects as it would.
@@ -192,7 +202,7 @@ describe('DialogHost', () => {
     fireEvent.click(screen.getByText('mở báo cáo'));
     expect(seen.aborted).toEqual(['analysis.md']);
     expect(screen.queryByText('tài liệu analysis.md của ABC-1')).not.toBeInTheDocument();
-    expect(await screen.findByText('📋 Báo cáo estimate')).toBeInTheDocument();
+    expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('closing aborts the open dialog and removes it', () => {
@@ -258,5 +268,99 @@ describe('a dialog chunk that fails to load', () => {
     fireEvent.click(screen.getByText('mở log'));
     fireEvent.click(await screen.findByRole('button', { name: 'Tải lại trang' }));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The board state the drawer reads its card from: ABC-101 with the given flags, or no card at all.
+function renderDrawer(cards: Array<Record<string, unknown>>) {
+  const client = new QueryClient();
+  const base = loadFixture();
+  const abc = base.cards.find((c) => c.key === 'ABC-101');
+  if (!abc) throw new Error('fixture has no ABC-101');
+  client.setQueryData(STATE_KEY, { ...base, cards: cards.map((flags) => ({ ...abc, ...flags })) });
+  return render(
+    <QueryClientProvider client={client}>
+      <DialogProvider>
+        <OpenCard />
+        <DialogHost />
+      </DialogProvider>
+    </QueryClientProvider>,
+  );
+}
+
+function OpenCard() {
+  const { open } = useDialog();
+  return (
+    <>
+      <button type="button" onClick={() => open({ kind: 'card', key: 'ABC-101' })}>
+        mở thẻ
+      </button>
+      <button type="button" onClick={() => open({ kind: 'report' })}>
+        mở báo cáo
+      </button>
+    </>
+  );
+}
+
+const TABS_OF_CARD = { docs: [{ label: 'analysis.md', file: 'analysis.md' }], hasLog: true, worktree: true };
+const PLAIN_CARD = { docs: [], hasLog: false, worktree: false };
+
+describe('card drawer', () => {
+  afterEach(cleanup);
+
+  it('shows the tabs the card has: Tổng quan and Giờ, plus Tài liệu, Log and Diff when it has them', async () => {
+    renderDrawer([TABS_OF_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Tài liệu', 'Log', 'Diff', 'Giờ']);
+    expect(screen.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('tổng quan ABC-101')).toBeInTheDocument();
+  });
+
+  it('a card without those views shows only Tổng quan and Giờ', async () => {
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Giờ']);
+  });
+
+  it('the header shows the card key and title', async () => {
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('ABC-101');
+    expect(dialog).toHaveTextContent('Màn hình đăng nhập bằng SSO');
+  });
+
+  it('a card that left the board keeps its key and the tabs that need no card', async () => {
+    renderDrawer([]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+
+    expect(await screen.findByRole('tab', { name: 'Giờ' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveTextContent('ABC-101');
+    expect(screen.queryByText('Màn hình đăng nhập bằng SSO')).not.toBeInTheDocument();
+  });
+
+  it('clicking a tab shows its view in the drawer and selects that tab', async () => {
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+    await screen.findByText('tổng quan ABC-101');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Giờ' }));
+    expect(await screen.findByText('giờ ABC-101')).toBeInTheDocument();
+    expect(screen.queryByText('tổng quan ABC-101')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Giờ' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('a global dialog stays a centered modal: no tab bar', async () => {
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở báo cáo'));
+
+    expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 });

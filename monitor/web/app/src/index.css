@@ -1,41 +1,62 @@
 @import "tailwindcss";
 
-/* Colours ported from the old board (monitor/legacy/index.html :root). */
+/* "Soft" look: warm cream ground, white-ish panels, teal accent. Every token name is used by the board. */
 @theme {
-  --color-bg: #fafafa;
-  --color-panel: #ffffff;
-  --color-line: #e4e4e7;
-  --color-text: #18181b;
-  --color-muted: #71717a;
-  --color-chip: #f4f4f5;
-  --color-accent: #4f46e5;
-  --color-danger: #dc2626;
-  --color-ok: #16a34a;
-  --color-warn: #f59e0b;
-  --color-you: #fef3c7;
-  --color-you-line: #f59e0b;
-  --color-ai: #eef2ff;
-  --color-ai-line: #4f46e5;
+  --color-bg: #f6f3ee;
+  --color-panel: #fffdf9;
+  --color-line: #e8e1d6;
+  --color-line-strong: #c9bfb0;
+  --color-text: #2b2620;
+  --color-muted: #6e665b;
+  --color-chip: #efe9df;
+  --color-accent: #0f766e;
   --color-on-accent: #ffffff;
+  --color-danger: #b91c1c;
+  --color-ok: #15803d;
+  --color-warn: #b45309;
+  --color-you: #fdecc8;
+  --color-you-line: #92400e;
+  --color-ai: #e0ecff;
+  --color-ai-line: #1d4ed8;
+  --color-todo: #ede6da;
+  --color-todo-ink: #4a4339;
+  --color-doing: #e0f2fe;
+  --color-doing-ink: #0369a1;
+  --color-others: #efe4ff;
+  --color-others-ink: #6d28d9;
+  --color-done: #dcf5e3;
+  --color-done-ink: #166534;
+  --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(60 40 10 / 0.06), 0 6px 18px rgb(60 40 10 / 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #0f0f11;
-    --color-panel: #18181b;
-    --color-line: #27272a;
-    --color-text: #f4f4f5;
-    --color-muted: #a1a1aa;
-    --color-chip: #27272a;
-    --color-accent: #818cf8;
+  :root:not([data-theme="light"]) {
+    --color-bg: #1a1714;
+    --color-panel: #24201c;
+    --color-line: #3a332c;
+    --color-line-strong: #5a5047;
+    --color-text: #f3ede4;
+    --color-muted: #b3a998;
+    --color-chip: #2f2a24;
+    --color-accent: #2dd4bf;
+    --color-on-accent: #0b1f1c;
     --color-danger: #f87171;
     --color-ok: #4ade80;
     --color-warn: #fbbf24;
-    --color-you: #3a2a08;
-    --color-you-line: #fbbf24;
-    --color-ai: #1e1b4b;
-    --color-ai-line: #818cf8;
-    --color-on-accent: #0f0f11;
+    --color-you: #3d2e12;
+    --color-you-line: #fcd34d;
+    --color-ai: #1c2a44;
+    --color-ai-line: #93c5fd;
+    --color-todo: #2f2a24;
+    --color-todo-ink: #d6cdbf;
+    --color-doing: #0c2a3a;
+    --color-doing-ink: #7dd3fc;
+    --color-others: #2a1f3d;
+    --color-others-ink: #c4b5fd;
+    --color-done: #13301f;
+    --color-done-ink: #86efac;
+    --shadow-card: none;
     color-scheme: dark;
   }
 }
@@ -44,8 +65,118 @@
   color-scheme: light;
 }
 
-/* The old board's base size (14 px); cards, titles and headers are sized from it. */
 body {
+  font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.4;
+  line-height: 1.45;
+  background: var(--color-bg);
+}
+
+@layer base {
+  input[type="checkbox"] {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    border: 2px solid var(--color-line-strong);
+    border-radius: 6px;
+    background: var(--color-panel);
+    display: inline-grid;
+    place-content: center;
+    cursor: pointer;
+  }
+  input[type="checkbox"]::after {
+    content: "";
+    width: 9px;
+    height: 5px;
+    border-left: 2.5px solid var(--color-on-accent);
+    border-bottom: 2.5px solid var(--color-on-accent);
+    transform: rotate(-45deg) translateY(-1px);
+    opacity: 0;
+  }
+  input[type="checkbox"]:checked {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+  }
+  input[type="checkbox"]:checked::after {
+    opacity: 1;
+  }
+  input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  input[type="checkbox"]:disabled {
+    opacity: 0.5;
+  }
+
+  /* Text-like fields: one shared look. Components add only their layout classes. */
+  input[type="text"],
+  input[type="number"],
+  input[type="date"],
+  input[type="time"],
+  input[type="search"],
+  select,
+  textarea {
+    border: 1.5px solid var(--color-line);
+    border-radius: 10px;
+    background: var(--color-panel);
+    color: var(--color-text);
+    padding: 6px 10px;
+    font: inherit;
+  }
+  input[type="text"]:focus-visible,
+  input[type="number"]:focus-visible,
+  input[type="date"]:focus-visible,
+  input[type="time"]:focus-visible,
+  input[type="search"]:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+    border-color: var(--color-accent);
+  }
+  input[type="text"]:disabled,
+  input[type="number"]:disabled,
+  input[type="date"]:disabled,
+  input[type="time"]:disabled,
+  input[type="search"]:disabled,
+  select:disabled,
+  textarea:disabled {
+    opacity: 0.5;
+  }
+
+  /* Radio: round like the checkbox, with an accent dot when checked. */
+  input[type="radio"] {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    border: 2px solid var(--color-line-strong);
+    border-radius: 50%;
+    background: var(--color-panel);
+    display: inline-grid;
+    place-content: center;
+    cursor: pointer;
+  }
+  input[type="radio"]::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-accent);
+    transform: scale(0);
+  }
+  input[type="radio"]:checked {
+    border-color: var(--color-accent);
+  }
+  input[type="radio"]:checked::after {
+    transform: scale(1);
+  }
+  input[type="radio"]:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  input[type="radio"]:disabled {
+    opacity: 0.5;
+  }
 }

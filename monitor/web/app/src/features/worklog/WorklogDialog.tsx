@@ -3,9 +3,11 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
 import { useToast } from '../../app/toast';
+import { BTN_GHOST, BTN_PRIMARY, PILL } from '../../app/ui';
 import { type Draft, DraftSchema, type WorklogReply } from './draft';
 import { fmtH, targetText } from './format';
 import { dismissed, markPending, useWorklogStore } from './store';
+import { FIELD, TINT_ERR, TINT_WARN } from './styles';
 
 // The form's values as text (the inputs), seeded from the draft of one date.
 interface FormState {
@@ -78,16 +80,16 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
   if (!draft || !form || !current) {
     return (
       <div className="flex flex-col gap-3 p-5">
-        <h2 className="text-sm font-semibold">{`⏱ Log giờ · ${key}`}</h2>
+        <h2 className="text-base font-bold">{`⏱ Log giờ · ${key}`}</h2>
         {query.error ? (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>
             {errorText(query.error, 'Không tải được nháp giờ')}
           </p>
         ) : (
           <p className="text-sm text-muted">Đang tải nháp…</p>
         )}
         <div className="flex justify-end">
-          <button type="button" onClick={close} className="rounded-md border border-line px-3 py-1.5 text-sm">
+          <button type="button" onClick={close} className={BTN_GHOST}>
             Huỷ
           </button>
         </div>
@@ -144,13 +146,13 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3 p-5">
-      <h2 className="text-sm font-semibold">{`⏱ Log giờ · ${key}`}</h2>
+      <h2 className="text-base font-bold">{`⏱ Log giờ · ${key}`}</h2>
       <label className="flex flex-col gap-1 text-xs text-muted">
         Log vào
         <select
           value={form.target}
           onChange={(e) => set({ target: e.target.value })}
-          className="rounded-md border border-line bg-panel px-2 py-1.5 text-sm text-text"
+          className={FIELD}
         >
           {draft.targets.map((t) => (
             <option key={t.key} value={t.key}>
@@ -165,7 +167,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           value={form.date}
           disabled={query.isFetching}
           onChange={(e) => setDate(e.target.value)}
-          className="rounded-md border border-line bg-panel px-2 py-1.5 text-sm text-text"
+          className={FIELD}
         >
           {draft.dates.map((d) => (
             <option key={d} value={d}>
@@ -184,7 +186,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           required
           value={form.hours}
           onChange={(e) => set({ hours: e.target.value })}
-          className="rounded-md border border-line bg-panel px-2 py-1.5 text-sm text-text"
+          className={FIELD}
         />
       </label>
       <label className="flex flex-col gap-1 text-xs text-muted">
@@ -197,7 +199,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           placeholder="trống = auto"
           value={form.remaining}
           onChange={(e) => set({ remaining: e.target.value })}
-          className="rounded-md border border-line bg-panel px-2 py-1.5 text-sm text-text"
+          className={FIELD}
         />
       </label>
       <label className="flex flex-col gap-1 text-xs text-muted">
@@ -207,34 +209,34 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           rows={3}
           value={form.comment}
           onChange={(e) => set({ comment: e.target.value })}
-          className="rounded-md border border-line bg-panel px-2 py-1.5 text-sm text-text"
+          className={FIELD}
         />
       </label>
       <div className="text-xs text-muted">
         {info}
         {inFlight && !sending ? ' · đang gửi log trước đó…' : ''}
       </div>
-      {over && <div className="text-xs font-semibold text-warn">⚠ Vượt 1.5× OE</div>}
+      {over && <div className={`${PILL} ${TINT_WARN} self-start`}>⚠ Vượt 1.5× OE</div>}
       {query.error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>
           {errorText(query.error, 'Không tải được nháp giờ')}
         </p>
       )}
       {error && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>
           {error}
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={close} className="rounded-md border border-line px-3 py-1.5 text-sm">
+        <button type="button" onClick={close} className={BTN_GHOST}>
           Huỷ
         </button>
         <button
           type="submit"
           disabled={busy || noRetry}
-          className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-on-accent disabled:opacity-50"
+          className={BTN_PRIMARY}
         >
-          Log
+          Ghi lên Jira
         </button>
       </div>
     </form>

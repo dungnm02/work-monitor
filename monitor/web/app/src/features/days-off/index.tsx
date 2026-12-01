@@ -39,10 +39,21 @@ export function DaysOff({ cap }: { cap: Capacity }) {
 
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5 text-xs">
-      <span>Ngày nghỉ:</span>
+      <span className="text-muted">Ngày nghỉ</span>
       {week.map(({ label, iso }) => (
-        <label key={iso} title="Ngày nghỉ" className="inline-flex items-center gap-1">
-          <input type="checkbox" data-act="day-off" value={iso} checked={days.includes(iso)} onChange={() => toggle(iso)} />
+        <label
+          key={iso}
+          title="Ngày nghỉ"
+          className="cursor-pointer rounded-[10px] bg-bg px-3 py-1.5 text-xs font-semibold has-[:checked]:bg-you has-[:checked]:text-you-line has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+        >
+          <input
+            type="checkbox"
+            className="sr-only"
+            data-act="day-off"
+            value={iso}
+            checked={days.includes(iso)}
+            onChange={() => toggle(iso)}
+          />
           {label}
         </label>
       ))}

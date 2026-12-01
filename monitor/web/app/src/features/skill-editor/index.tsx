@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
+import { Editor } from '../../app/icons';
 import { useToast } from '../../app/toast';
+import { BTN_GHOST, BTN_PRIMARY } from '../../app/ui';
 
 interface SkillSection {
   heading: string;
@@ -22,7 +24,8 @@ interface SkillData {
 
 const rowsFor = (text: string) => Math.min(20, text.split('\n').length + 1);
 const headingText = (heading: string) => heading.replace(/^##\s*/, '');
-const FIELD = 'w-full resize-y rounded-md border border-line bg-panel px-2 py-1.5 text-text';
+const FIELD = 'w-full resize-y';
+const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
 
 // ✎ Sửa skill: the form keeps SKILL.md's structure. Locked sections are shown read-only and are sent back unchanged.
 export function SkillDialog({ request }: DialogProps<'skill'>) {
@@ -85,17 +88,14 @@ function SkillForm({ skill }: { skill: SkillData }) {
   return (
     <div className="flex max-h-[90vh] flex-col gap-3 p-5">
       <div className="flex items-center gap-3">
-        <p className="font-semibold">✎ {skill.name}</p>
-        <span className="flex-1" />
-        <button type="button" className="rounded-md border border-line bg-panel px-3 py-1.5 text-xs hover:bg-chip" onClick={close}>
+        <h2 className="flex flex-1 items-center gap-2 text-[17px] font-bold">
+          <Editor className="h-5 w-5" />
+          {skill.name}
+        </h2>
+        <button type="button" className={BTN_GHOST} onClick={close}>
           Huỷ
         </button>
-        <button
-          type="button"
-          className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-50"
-          disabled={saving}
-          onClick={() => void save()}
-        >
+        <button type="button" className={BTN_PRIMARY} disabled={saving} onClick={() => void save()}>
           Lưu
         </button>
       </div>
@@ -103,7 +103,7 @@ function SkillForm({ skill }: { skill: SkillData }) {
         Lưu thẳng vào .agents/skills/{skill.name}/SKILL.md — lần chạy sau dùng bản mới. Xem / hoàn tác bằng git.
       </p>
       {error && (
-        <p role="alert" className="rounded-md bg-danger px-3 py-2 text-sm text-on-accent">
+        <p role="alert" className={`rounded-xl px-3 py-2 text-sm ${ERROR_TINT}`}>
           {error}
         </p>
       )}
@@ -142,9 +142,9 @@ function SkillForm({ skill }: { skill: SkillData }) {
         </div>
         {skill.sections.map((sec, i) =>
           sec.locked ? (
-            <details key={sec.heading} className="rounded-md border border-line px-3 py-2 text-sm">
+            <details key={sec.heading} className="rounded-xl bg-bg px-3 py-2 text-sm">
               <summary className="cursor-pointer text-muted">🔒 {headingText(sec.heading)} — board đọc phần này, không sửa được</summary>
-              <pre className="mt-2 whitespace-pre-wrap break-words rounded-md border border-line p-2 font-mono text-xs">{sec.body}</pre>
+              <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-panel p-2 font-mono text-xs">{sec.body}</pre>
             </details>
           ) : (
             <div key={sec.heading} className="grid gap-1">

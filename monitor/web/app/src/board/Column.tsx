@@ -1,24 +1,59 @@
 import type { Card } from '@work-monitor/shared';
+import { BTN_GHOST, PILL } from '../app/ui';
 import { Card as CardView } from './Card';
 import { COLS } from './columns';
 import { DraggableCard, useDropColumn } from './dnd';
 
-export function Column({ col, cards }: { col: string; cards: Card[] }) {
-  const meta = COLS[col] ?? { name: col, hint: '', dot: 'bg-muted' };
+// `done` is the column the board can fold away: `done.open` says whether it is expanded.
+export function Column({
+  col,
+  cards,
+  rail,
+  done,
+}: {
+  col: string;
+  cards: Card[];
+  rail: boolean;
+  done?: { open: boolean; setOpen: (open: boolean) => void };
+}) {
+  const meta = COLS[col] ?? { name: col, hint: '', pill: 'bg-chip text-text' };
   const { setNodeRef, isOver } = useDropColumn(col);
+  const outline = isOver ? 'outline-2 outline-dashed outline-offset-4 outline-accent' : '';
+
+  // A folded column: a 56 px rail with the name written down the side. It stays a drop target.
+  if (rail) {
+    return (
+      <section
+        ref={setNodeRef}
+        data-col={col}
+        className={`flex min-h-[60vh] flex-col items-center gap-3 rounded-2xl bg-panel/60 py-3 ${outline}`}
+      >
+        <h2 className="text-[13px] font-bold [writing-mode:vertical-rl]">{meta.name}</h2>
+        <span className="text-xs font-semibold text-muted">{cards.length}</span>
+        {done && (
+          <button type="button" aria-label={`Mở cột ${meta.name}`} className={`${BTN_GHOST} px-2`} onClick={() => done.setOpen(true)}>
+            Mở
+          </button>
+        )}
+      </section>
+    );
+  }
+
   return (
-    <section
-      ref={setNodeRef}
-      data-col={col}
-      className={`flex min-h-[60vh] flex-col rounded-xl ${isOver ? 'outline-2 outline-dashed outline-offset-4 outline-accent' : ''}`}
-    >
-      <h2 className="flex items-center gap-2 px-1 text-[13px] font-semibold">
-        <span className={`h-2 w-2 flex-none rounded-full ${meta.dot}`} aria-hidden="true" />
-        <span>{meta.name}</span>
-        <span className="ml-auto font-medium text-muted">{cards.length}</span>
-      </h2>
-      <div className="px-1 pb-2 text-xs text-muted">{meta.hint}</div>
-      <div className="flex flex-1 flex-col gap-2 py-2">
+    <section ref={setNodeRef} data-col={col} className={`flex min-h-[60vh] flex-col rounded-2xl ${outline}`}>
+      <div className="flex items-center gap-2 px-1">
+        <h2>
+          <span className={`${PILL} ${meta.pill}`}>{meta.name}</span>
+        </h2>
+        <span className="ml-auto font-semibold text-muted">{cards.length}</span>
+        {done?.open && (
+          <button type="button" className={`${BTN_GHOST} px-2`} onClick={() => done.setOpen(false)}>
+            Thu gọn
+          </button>
+        )}
+      </div>
+      <div className="px-1 pt-1 text-xs text-muted">{meta.hint}</div>
+      <div className="flex flex-1 flex-col gap-3 py-2">
         {cards.map((card) => (
           <DraggableCard key={card.key} cardKey={card.key}>
             <CardView card={card} />

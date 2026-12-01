@@ -69,7 +69,7 @@ describe('SkillDialog', () => {
     await openForm();
 
     expect(getMock).toHaveBeenCalledWith('/api/skill?name=code-reviewer', undefined, expect.anything());
-    expect(screen.getByText('✎ code-reviewer')).toBeInTheDocument();
+    expect(screen.getByText('code-reviewer')).toBeInTheDocument();
     expect(screen.getByLabelText('Description')).toHaveValue('Review code');
     expect(screen.getByLabelText('Lời dặn chung')).toHaveValue('Lời dặn chung của skill');
     expect(screen.getByLabelText('Quy trình')).toHaveValue('Bước 1\nBước 2');

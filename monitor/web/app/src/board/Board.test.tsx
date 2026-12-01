@@ -9,6 +9,7 @@ describe('Board', () => {
   afterEach(() => {
     cleanup();
     renderCounts.clear();
+    localStorage.clear();
   });
 
   it('shows the columns in state order, each with its card count', () => {
@@ -25,7 +26,24 @@ describe('Board', () => {
     const counts = Object.fromEntries(
       sections.map((s) => [s.getAttribute('data-col'), within(s as HTMLElement).queryAllByRole('article').length]),
     );
-    expect(counts).toEqual({ todo: 3, ai: 0, you: 0, doing: 2, others: 0, done: 1 });
+    // Xong is folded by default, so its card is not rendered yet.
+    expect(counts).toEqual({ todo: 3, ai: 0, you: 0, doing: 2, others: 0, done: 0 });
+  });
+
+  it('folds empty columns and Xong into rails; Mở cột Xong shows Xong and remembers it', () => {
+    const { container } = render(
+      <WithDialogs>
+        <Board state={loadFixture()} />
+      </WithDialogs>,
+    );
+    const section = (col: string) => container.querySelector(`section[data-col="${col}"]`) as HTMLElement;
+    expect(within(section('ai')).queryByText('Tính vào slot')).toBeNull();
+    expect(within(section('doing')).getByText('Tính vào slot')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mở cột Xong' }));
+    expect(within(section('done')).getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Thu gọn' })).toBeInTheDocument();
+    expect(localStorage.getItem('wm.doneOpen')).toBe('1');
   });
 
   it('shows each card with its key, title, phase strip and doc buttons', () => {
@@ -52,7 +70,7 @@ describe('Board', () => {
     );
     const card = screen.getByText('ABC-101').closest('article') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: /analysis\.md/ }));
-    expect(await screen.findByRole('heading', { name: '📄 analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 

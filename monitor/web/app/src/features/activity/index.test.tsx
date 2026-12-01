@@ -38,10 +38,10 @@ describe('activity panel and button', () => {
 
   it('shows the plain label with nothing running, and the count while the server runs something', () => {
     renderWith(<ActivityButton />, RUNNING_STATE);
-    expect(screen.getByRole('button', { name: '⏳ Tiến trình (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tiến trình (1)' })).toBeInTheDocument();
     cleanup();
     renderWith(<ActivityButton />, loadFixture());
-    expect(screen.getByRole('button', { name: '✓ Tiến trình' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tiến trình' })).toBeInTheDocument();
   });
 
   it('flags an unseen error with ⚠, and the panel opening clears it', async () => {
@@ -52,7 +52,7 @@ describe('activity panel and button', () => {
     expect(screen.getByRole('button', { name: /Tiến trình ⚠/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Tiến trình/ }));
     expect(getActivityState().open).toBe(true);
-    expect(screen.getByRole('button', { name: '✓ Tiến trình' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tiến trình' })).toBeInTheDocument();
   });
 
   it('the button toggles the panel', () => {

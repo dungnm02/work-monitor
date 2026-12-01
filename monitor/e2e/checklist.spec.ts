@@ -29,12 +29,12 @@ test('header: sprint, WIP, connection and 🔔 are there; ↻ reloads and answer
   // Permission is up to the browser: the bell only has to render and not raise a page error (see run.spec).
   await expect(page.getByRole('button', { name: /Bật thông báo|Đã bật|Bị chặn/ })).toBeVisible();
 
-  await page.getByRole('button', { name: '↻ Tải lại sprint' }).click();
+  await page.getByRole('button', { name: 'Tải lại sprint' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Đã tải lại sprint' })).toBeVisible();
 });
 
 test('⚙ Agents: harness, model and Bật per agent; a switch goes off and on again', async ({ page }) => {
-  await page.getByRole('button', { name: '⚙ Agents' }).click();
+  await page.getByRole('button', { name: 'Agents' }).click();
   const dialog = page.getByRole('dialog');
   const row = dialog.locator('[data-agent="code-reviewer"]');
   await expect(row.locator('select')).toBeVisible();
@@ -59,10 +59,12 @@ test('📋 Báo cáo opens the report; ⏳ Tiến trình lists finished work and
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // 📝 Editor is a tracked request: it leaves a finished item in the panel (the fake editor command is `echo`).
-  await page.locator('article[data-key="ABC-102"]').getByRole('button', { name: '📝 Editor' }).click();
+  await page.locator('article[data-key="ABC-102"]').getByRole('button', { name: 'Editor' }).click();
   await page.getByRole('button', { name: /Tiến trình/ }).click();
   const panel = page.getByRole('complementary', { name: 'Tiến trình' });
   await expect(panel.getByText('Mở editor · ABC-102')).toBeVisible();
+  // Clearing keeps running items: wait until the request has finished (its row shows ✓).
+  await expect(panel.getByText('✓', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Xoá mục đã xong' }).click();
   await expect(panel.getByText('Mở editor · ABC-102')).toHaveCount(0);
   await expect(panel.getByText('Chưa có tiến trình nào.')).toBeVisible();
@@ -82,7 +84,7 @@ test('card: phase strip, step label, time badge, cached context and 📄 doc ren
 
 test('card: ▶ suggested action asks for a note and Huỷ starts nothing; ⋯ menu groups by agent', async ({ page }) => {
   const card = page.locator('article[data-key="ABC-101"]');
-  await card.getByRole('button', { name: '▶ Checklist test' }).click();
+  await card.getByRole('button', { name: 'Checklist test' }).click();
   const note = page.getByRole('dialog');
   await expect(note.getByText(/ABC-101 · /)).toBeVisible();
   await note.getByRole('button', { name: 'Huỷ' }).click();
@@ -95,10 +97,10 @@ test('card: ▶ suggested action asks for a note and Huỷ starts nothing; ⋯ m
 
 test('card: 🔀 Diff and 📝 Editor render on the card with a worktree; ⏱ Giờ opens the worklog form', async ({ page }) => {
   const withWorktree = page.locator('article[data-key="ABC-102"]');
-  await expect(withWorktree.getByRole('button', { name: '🔀 Diff' })).toBeVisible();
-  await expect(withWorktree.getByRole('button', { name: '📝 Editor' })).toBeVisible();
+  await expect(withWorktree.getByRole('button', { name: 'Diff' })).toBeVisible();
+  await expect(withWorktree.getByRole('button', { name: 'Editor' })).toBeVisible();
 
-  await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: '⏱ Giờ' }).click();
+  await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: 'Giờ' }).click();
   await expect(page.getByRole('heading', { name: '⏱ Log giờ · ABC-101' })).toBeVisible();
   await expect(page.getByLabel('Log vào')).toHaveValue(/^ABC-1(09|14)$/);
   await expect(page.getByLabel('Số giờ')).toBeVisible();
@@ -120,6 +122,8 @@ test('transition: ABC-101 proposal opens the confirm dialog; closing it writes n
 });
 
 test('days off: five Mon–Fri boxes of the week', async ({ page }) => {
+  // The boxes live in the Capacity popover, closed until the trigger is clicked.
+  await page.getByRole('button', { name: 'Capacity tuần' }).click();
   const boxes = page.locator('input[data-act="day-off"]');
   await expect(boxes).toHaveCount(5);
   for (const wd of ['T2', 'T3', 'T4', 'T5', 'T6']) {

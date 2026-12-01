@@ -183,6 +183,16 @@ function draftHours(events, key, date) {
   return { hours, started };
 }
 
+// The day's draft per sprint card (cards = the board's), only cards with hours; earliest start first.
+function dayDrafts(events, date, cards) {
+  const items = [];
+  for (const c of cards) {
+    const { hours, started } = draftHours(events, c.key, date);
+    if (hours > 0) items.push({ key: c.key, title: c.title, hours, started });
+  }
+  return items.sort((a, b) => Date.parse(a.started) - Date.parse(b.started));
+}
+
 // Jira worklog `started`: local time with a ±hhmm offset, e.g. 2026-11-29T09:00:00.000+0700.
 function jiraStarted(d) {
   const off = -d.getTimezoneOffset();
@@ -204,4 +214,4 @@ function shouldPrompt(hours, dismissedAt) {
   return hours >= 0.25 && (dismissedAt == null || hours >= dismissedAt + 0.25);
 }
 
-module.exports = { DATE_RE, HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt };
+module.exports = { DATE_RE, HOURS_PER_DAY, SIZE_HOURS, localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, dayDrafts, jiraStarted, stepEnded, shouldPrompt };

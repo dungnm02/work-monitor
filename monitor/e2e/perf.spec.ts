@@ -52,7 +52,7 @@ test.describe('@perf', () => {
 
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: DIFF_CPU_THROTTLE });
-    const diff = card.getByRole('button', { name: '🔀 Diff' });
+    const diff = card.getByRole('button', { name: 'Diff' });
     // A real diff row (library output), not the file header: the text is in the changed line of src/app.ts.
     const firstLine = page.getByRole('dialog').getByText(DIFF_FIRST_LINE, { exact: false });
 

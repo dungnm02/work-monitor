@@ -1,0 +1,92 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { BoardState, Card } from '@work-monitor/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadFixture } from '../../board/test-utils';
+import { NeedsYou, needsYouItems } from '.';
+
+const openMock = vi.fn();
+vi.mock('../../app/dialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../app/dialog')>()),
+  useDialogActions: () => ({ open: openMock, close: vi.fn() }),
+}));
+
+const base = loadFixture().cards[0] as Card;
+const card = (key: string, extra: Partial<Card> = {}): Card => ({ ...base, key, title: `Task ${key}`, ...extra });
+const stateWith = (cards: Card[]): BoardState => ({ ...loadFixture(), cards });
+
+describe('needsYouItems', () => {
+  it('lists the reasons in priority order, each card once per reason', () => {
+    const cards = [
+      card('A-1', { column: 'you', worktree: true, proposals: [{ issue: 'A-2', label: 'Implement', to: 'done' }] }),
+      card('A-2', { urgent: true, hasLog: true, column: 'you', time: { text: '', label: '', level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: '' }] } as Card['time'] & object }),
+    ];
+    const items = needsYouItems(cards).map((i) => `${i.tag}:${i.key}`);
+    expect(items).toEqual(['Agent hỏi quyền:A-2', 'Chờ bạn:A-1', 'Chờ bạn:A-2', 'Đề xuất Jira:A-1', 'Done chưa log giờ:A-2']);
+  });
+
+  it('picks the action per reason', () => {
+    const cards = [
+      card('W-1', { column: 'you', worktree: true, hasLog: true }),
+      card('L-1', { column: 'you', hasLog: true }),
+      card('N-1', { column: 'you' }),
+      card('S-1', { silent: true }),
+    ];
+    const actions = needsYouItems(cards).map((i) => i.action?.label ?? null);
+    // Rule order: the silent card (Có thể treo) comes before the two Chờ bạn cards.
+    expect(actions).toEqual([null, 'Xem diff', 'Xem log', null]);
+  });
+
+  it('gives no item for a card that needs nothing', () => {
+    expect(needsYouItems([card('OK-1', { column: 'todo' })])).toEqual([]);
+  });
+});
+
+describe('NeedsYou', () => {
+  beforeEach(() => {
+    openMock.mockReset();
+    localStorage.clear();
+  });
+  afterEach(cleanup);
+
+  it('shows the items and opens the matching dialog from the action button', () => {
+    render(<NeedsYou state={stateWith([card('W-1', { column: 'you', worktree: true })])} />);
+    const tray = screen.getByRole('complementary', { name: 'Cần bạn' });
+    expect(within(tray).getByText('Chờ bạn')).toBeInTheDocument();
+    fireEvent.click(within(tray).getByRole('button', { name: 'Xem diff' }));
+    expect(openMock).toHaveBeenCalledWith({ kind: 'diff', key: 'W-1' });
+  });
+
+  it('collapses to a rail with the count, remembered in localStorage', () => {
+    const { unmount } = render(<NeedsYou state={stateWith([card('S-1', { silent: true })])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thu gọn Cần bạn' }));
+    expect(screen.queryByText('Có thể treo')).not.toBeInTheDocument();
+    expect(localStorage.getItem('wm.needsYouOpen')).toBe('0');
+    unmount();
+
+    render(<NeedsYou state={stateWith([card('S-1', { silent: true })])} />);
+    expect(screen.queryByText('Có thể treo')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở Cần bạn' }));
+    expect(screen.getByText('Có thể treo')).toBeInTheDocument();
+  });
+
+  it('shows a small rail when nothing needs the human', () => {
+    render(<NeedsYou state={stateWith([card('OK-1', { column: 'todo' })])} />);
+    expect(screen.getByText('Không có gì cần bạn')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('scrolls the board card into view when its title is clicked', () => {
+    const scrollIntoView = vi.fn();
+    const article = document.createElement('article');
+    article.dataset.key = 'W-1';
+    article.scrollIntoView = scrollIntoView;
+    document.body.appendChild(article);
+    vi.stubGlobal('CSS', { escape: (s: string) => s });
+    render(<NeedsYou state={stateWith([card('W-1', { column: 'you' })])} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Task W-1' }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
+    expect(article.classList.contains('ring-2')).toBe(true);
+    vi.unstubAllGlobals();
+    article.remove();
+  });
+});

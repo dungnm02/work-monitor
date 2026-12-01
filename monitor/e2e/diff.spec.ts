@@ -5,7 +5,7 @@ test.describe('🔀 Diff dialog', () => {
   test('source files open, the lockfile collapses, and the layout choice is kept across opens', async ({ page }) => {
     await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
-    await card.getByRole('button', { name: '🔀 Diff' }).click();
+    await card.getByRole('button', { name: 'Diff' }).click();
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: /Diff · ABC-102/ })).toBeVisible();
@@ -21,7 +21,7 @@ test.describe('🔀 Diff dialog', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    await card.getByRole('button', { name: '🔀 Diff' }).click();
+    await card.getByRole('button', { name: 'Diff' }).click();
     await expect(page.getByRole('dialog').getByRole('button', { name: '1 cột' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

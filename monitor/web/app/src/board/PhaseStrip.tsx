@@ -18,9 +18,9 @@ export function PhaseStrip({ card }: { card: Card }) {
 function PhaseChip({ phase, current }: { phase: Phase; current: boolean }) {
   const state = phase.statusCategory === 'done' ? 'done' : phase.statusCategory === 'indeterminate' ? 'doing' : 'new';
   const className = [
-    'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-px text-[11px] font-medium',
-    current ? 'border-accent font-bold text-accent ring-1 ring-accent' : 'border-line text-muted',
-    state === 'done' ? 'text-ok' : state === 'doing' ? 'text-text' : '',
+    'inline-flex max-w-full items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold',
+    current ? 'bg-ai text-ai-line' : 'bg-bg text-muted',
+    state === 'done' && !current ? 'text-ok' : '',
   ].join(' ');
   const title = `${phase.key} · ${phase.title ?? ''}`;
   const inner = (

@@ -28,6 +28,17 @@ test('command args are plain strings on every platform, no SECRET prompt text in
   }
 });
 
+test('claude runs directly on linux and through cmd.exe on win32, so a claude.cmd earlier on PATH wins', () => {
+  const run = { ...noRun, allow: { verify: true } };
+  const linux = HARNESSES.claude.command(run, 'linux');
+  assert.equal(linux.cmd, 'claude');
+  assert.ok(linux.args.includes('Bash(npm run verify)'));
+  const win = HARNESSES.claude.command(run, 'win32');
+  assert.match(win.cmd, /cmd(\.exe)?$/i);
+  assert.equal(win.verbatim, true);
+  assert.match(win.args.at(-1), /^"claude -p "Follow .+" .*"Bash\(npm run verify\)""$/);
+});
+
 test('codex (unverified) reads the prompt from stdin on linux', () => {
   assert.deepEqual(HARNESSES.codex.command(noRun, 'linux').args, ['exec', '--sandbox', 'workspace-write', '-']);
   // Jira sync runs outside a git repo: codex needs --skip-git-repo-check there, and only there.

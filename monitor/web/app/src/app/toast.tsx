@@ -41,7 +41,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div
           key={current.id}
           role={current.ok ? 'status' : 'alert'}
-          className={`fixed bottom-4 left-1/2 z-40 max-w-[min(90vw,520px)] -translate-x-1/2 rounded-lg px-3.5 py-2.5 text-sm shadow-lg ${current.ok ? 'bg-ok text-on-accent' : 'bg-danger text-on-accent'}`}
+          className={`fixed bottom-4 left-1/2 z-[60] max-w-[min(90vw,520px)] -translate-x-1/2 rounded-xl px-3.5 py-2.5 text-sm shadow-card ${current.ok ? 'bg-ok text-on-accent' : 'bg-danger text-on-accent'}`}
         >
           {current.message}
         </div>

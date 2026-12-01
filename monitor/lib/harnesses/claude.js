@@ -1,6 +1,7 @@
 // Claude Code (`claude`) adapter. Flags verified on claude 2.1.x. Contract: docs/07-harness-adapters.md section 3.
 'use strict';
 const path = require('path');
+const { shim } = require('./shared');
 
 // Read-only Atlassian MCP tools so analyze / design / plan agents can open the Jira issue, its comments (BA answers) and Confluence pages headless.
 const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments'];
@@ -13,7 +14,7 @@ module.exports = {
   bin: 'claude',
   permissions: { scoped: true },
   sessions: true,
-  command(run) {
+  command(run, platform) {
     const args = ['-p', run.query, '--permission-mode', 'acceptEdits'];
     // Before --allowedTools: that flag is variadic.
     if (run.model) args.push('--model', run.model);
@@ -24,7 +25,9 @@ module.exports = {
     if (run.allow && run.allow.docs) allowed.push(...DOC_TOOLS);
     if (run.tools && run.tools.length) allowed.push(...run.tools);
     if (allowed.length) args.push('--allowedTools', ...allowed);
-    return { cmd: 'claude', args };
+    // Through cmd.exe on Windows like the other adapters: a direct spawn skips .cmd files on PATH (so e2e's fake
+    // claude.cmd lost to the real claude.exe), while cmd.exe resolves PATH + PATHEXT in order.
+    return shim('claude', args, platform);
   },
   sessionNotFound: (text, id) => notFound(id).test(text),
   // Claude Code prints e.g. "You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)" (apostrophe may be ' or ’).

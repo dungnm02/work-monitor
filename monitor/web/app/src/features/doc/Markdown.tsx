@@ -36,6 +36,13 @@ function Image({ src, alt }: ComponentPropsWithoutRef<'img'> & ExtraProps) {
 const components = {
   a: Link,
   img: Image,
+  h1: ({ children }: ComponentPropsWithoutRef<'h1'>) => <h1 className="mt-5 mb-2 text-[17px] font-bold">{children}</h1>,
+  h2: ({ children }: ComponentPropsWithoutRef<'h2'>) => <h2 className="mt-5 mb-2 text-[15px] font-bold">{children}</h2>,
+  h3: ({ children }: ComponentPropsWithoutRef<'h3'>) => <h3 className="mt-4 mb-1.5 text-sm font-bold">{children}</h3>,
+  h4: ({ children }: ComponentPropsWithoutRef<'h4'>) => <h4 className="mt-3 mb-1 text-sm font-semibold">{children}</h4>,
+  p: ({ children }: ComponentPropsWithoutRef<'p'>) => <p className="my-2">{children}</p>,
+  ul: ({ children }: ComponentPropsWithoutRef<'ul'>) => <ul className="my-2 list-disc pl-5">{children}</ul>,
+  ol: ({ children }: ComponentPropsWithoutRef<'ol'>) => <ol className="my-2 list-decimal pl-5">{children}</ol>,
   code({ className, children, node: _node, ...rest }: CodeProps) {
     if (isMermaid(className)) return <Mermaid code={String(children).replace(/\n$/, '')} />;
     return (
@@ -49,7 +56,7 @@ const components = {
     const first = node?.children[0];
     if (first?.type === 'element' && isMermaidNode(first.properties?.className)) return <>{children}</>;
     return (
-      <pre className="my-3 overflow-auto rounded-md bg-chip p-3 text-xs" {...rest}>
+      <pre className="my-3 overflow-auto rounded-xl bg-bg p-3 text-xs" {...rest}>
         {children}
       </pre>
     );

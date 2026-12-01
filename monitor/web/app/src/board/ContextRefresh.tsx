@@ -4,7 +4,7 @@ import { useBoardSelect } from '../features/run/boardSelect';
 import { ago } from './format';
 
 const GHOST =
-  'inline-flex min-h-8 items-center rounded-md px-2 text-xs text-muted hover:bg-chip disabled:opacity-50 disabled:hover:bg-transparent';
+  'inline-flex items-center rounded-lg bg-bg px-2.5 py-1 text-xs font-semibold text-text hover:brightness-95 disabled:opacity-50';
 const hasContext = (state: BoardState): boolean => state.jira?.context === true;
 
 // ↻ Tài liệu: fetch the card's Jira description, comments and Confluence pages again. Shown only when the adapter can
@@ -19,8 +19,12 @@ export function ContextRefresh({ card }: { card: Card }) {
       disabled={card.context?.status === 'fetching'}
       onClick={() => void postTracked(`Lấy tài liệu · ${card.key}`, '/api/context/refresh', { key: card.key }, 'Không lấy được tài liệu')}
       className={GHOST}
+      aria-label="↻ Tài liệu"
     >
-      ↻ Tài liệu
+      <span aria-hidden="true" className="mr-1">
+        ↻
+      </span>
+      Tài liệu
     </button>
   );
 }

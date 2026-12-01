@@ -4,6 +4,7 @@ import { getJson } from '../../api/client';
 import { useDialogActions } from '../../app/dialog';
 import { type Draft, DraftSchema } from './draft';
 import { fmtH, shouldPrompt, stepEnded } from './format';
+import { LogDayDialog } from './LogDay';
 import { dismissed, isPending } from './store';
 
 interface Prompt {
@@ -16,6 +17,7 @@ interface Prompt {
 export function WorklogReminder({ state }: { state: BoardState | undefined }) {
   const { open } = useDialogActions();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [logDayOpen, setLogDayOpen] = useState(false);
   const prevColumns = useRef<Map<string, Card['column']> | null>(null);
   // key|since of the step ends already handled: one prompt per step end, as the old board.
   const prompted = useRef(new Set<string>());
@@ -75,6 +77,16 @@ export function WorklogReminder({ state }: { state: BoardState | undefined }) {
           </button>
           <button
             type="button"
+            onClick={() => {
+              setPrompt(null);
+              setLogDayOpen(true);
+            }}
+            className="rounded-md bg-chip px-2 py-1 text-xs font-medium text-text"
+          >
+            Log ngày
+          </button>
+          <button
+            type="button"
             aria-label="Bỏ qua"
             title="Bỏ qua"
             onClick={() => {
@@ -87,6 +99,7 @@ export function WorklogReminder({ state }: { state: BoardState | undefined }) {
           </button>
         </div>
       )}
+      <LogDayDialog open={logDayOpen} onOpenChange={setLogDayOpen} />
     </>
   );
 }
