@@ -84,7 +84,7 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 
 ## 4. Ngữ cảnh task: `JIRA_SCRIPT_CONTEXT` (tuỳ chọn)
 
-Board lấy một lần nội dung của mỗi thẻ (description, comment và các trang Confluence được link trong đó), lưu thành file markdown trong `~/.work-monitor/context/<KEY>/`, rồi đưa cho agent đọc thay vì tự gọi Jira/Confluence. Biến này **không bắt buộc**: không khai báo thì board không lấy ngữ cảnh và không báo lỗi.
+Board lấy một lần nội dung của mỗi thẻ (description, comment và các trang Confluence được link trong đó), lưu thành file markdown trong `~/.work-monitor/context/<KEY>/`, rồi đưa cho agent đọc thay vì tự gọi Jira/Confluence. Với thẻ task, board gọi script cho task cha và từng sub-task pha, mỗi lần một key. Biến này **không bắt buộc**: không khai báo thì board không lấy ngữ cảnh và không báo lỗi.
 
 Đầu vào: `{ "key": "ABC-101" }`
 

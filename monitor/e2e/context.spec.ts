@@ -11,6 +11,7 @@ test('the context shows as 📄 docs, and the page the mock cannot read as ⚠',
   const card = page.locator('article[data-key="ABC-101"]');
   await expect(card.getByRole('button', { name: '📄 Jira' })).toBeVisible({ timeout: 15000 });
   await expect(card.getByRole('button', { name: '📄 Đặc tả luồng đăng nhập' })).toBeVisible();
+  await expect(card.getByRole('button', { name: '📄 Ghi chú thiết kế sub-task' })).toBeVisible();
   await expect(card.getByRole('button', { name: '⚠ Trang bị khoá' })).toHaveAttribute('title', 'Không có quyền đọc');
 });
 

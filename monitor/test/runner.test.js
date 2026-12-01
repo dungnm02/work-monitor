@@ -741,7 +741,7 @@ test('context: the cached task context is copied into the worktree and the promp
   assert.match(fs.readFileSync(path.join(work, 'context', 'jira.md'), 'utf8'), /Mô tả cached/);
   assert.ok(fs.existsSync(path.join(work, 'context', 'index.json')));
   const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
-  assert.match(prompt, /Jira description, comments and linked Confluence pages \(fetched 2026-12-01T01:00:00\.000Z\) are in \.agent-work\/ABC-101\/context\/\. Read them instead of calling Jira\/Confluence tools; call the tools only for something missing there\./);
+  assert.match(prompt, /Jira description, comments, sub-task descriptions\/comments and linked Confluence pages \(fetched 2026-12-01T01:00:00\.000Z\) are in \.agent-work\/ABC-101\/context\/\. Read them instead of calling Jira\/Confluence tools; call the tools only for something missing there\./);
   assert.equal(events.filter((e) => e.event === 'run-end').length, 1);
 });
 

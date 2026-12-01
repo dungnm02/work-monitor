@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
-  contextRoot, slugify, renderContext, writeContext, readIndex, contextDocs, readContextFile, createContextQueue,
+  contextRoot, slugify, renderContext, writeContext, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext,
 } = require('../lib/task-context');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'task-context-test-'));
@@ -177,4 +177,87 @@ test('queue: onChange runs when a key is queued and when it finishes', async () 
   q.enqueue('ABC-1');
   await q.idle();
   assert.equal(changes, 2);
+});
+
+test('gatherContext: parent first, then sub-tasks in the given order; only the listed keys are fetched', async () => {
+  const calls = [];
+  const getContext = async (key) => { calls.push(key); return { description: `d ${key}`, comments: [], pages: [] }; };
+  const got = await gatherContext(getContext, 'ABC-101', [{ key: 'ABC-108', label: 'Design' }, { key: 'ABC-109', label: 'Implement' }]);
+  assert.deepEqual(calls, ['ABC-101', 'ABC-108', 'ABC-109']);
+  assert.deepEqual(got.subtasks.map((s) => [s.key, s.label, s.description, s.error]), [['ABC-108', 'Design', 'd ABC-108', null], ['ABC-109', 'Implement', 'd ABC-109', null]]);
+});
+
+test('gatherContext: no sub-tasks means only the parent is fetched, with an empty subtasks list', async () => {
+  const calls = [];
+  const got = await gatherContext(async (key) => { calls.push(key); return { description: 'x', comments: [], pages: [] }; }, 'ABC-101', []);
+  assert.deepEqual(calls, ['ABC-101']);
+  assert.deepEqual(got, { description: 'x', comments: [], pages: [], subtasks: [] });
+});
+
+test('gatherContext: pages are merged parent first and deduped by url; a page without url is always kept', async () => {
+  const getContext = async (key) => ({
+    description: '',
+    comments: [],
+    pages: key === 'ABC-101'
+      ? [{ title: 'Spec', url: 'https://x/1', content: 'a' }]
+      : [
+        { title: 'Spec trùng', url: 'https://x/1', content: 'b' },
+        { title: 'Ghi chú', url: 'https://x/2', content: 'c' },
+        { title: 'Không url', url: null, content: 'd' },
+        { title: 'Không url', url: null, content: 'e' },
+      ],
+  });
+  const got = await gatherContext(getContext, 'ABC-101', [{ key: 'ABC-109', label: 'Implement' }]);
+  assert.deepEqual(got.pages.map((p) => p.title), ['Spec', 'Ghi chú', 'Không url', 'Không url']);
+  assert.equal(got.pages[0].content, 'a');
+});
+
+test('gatherContext: a failing sub-task is recorded and the other sub-tasks and pages are kept', async () => {
+  const getContext = async (key) => {
+    if (key === 'ABC-108') throw new Error('Hết hạn token');
+    return { description: `d ${key}`, comments: [{ author: 'A', created: '2026-11-30T09:00:00+07:00', body: 'c' }], pages: [{ title: key, url: `https://x/${key}`, content: 'p' }] };
+  };
+  const got = await gatherContext(getContext, 'ABC-101', [{ key: 'ABC-108', label: 'Design' }, { key: 'ABC-109', label: 'Implement' }]);
+  assert.deepEqual(got.subtasks[0], { key: 'ABC-108', label: 'Design', description: null, comments: [], error: 'Hết hạn token' });
+  assert.equal(got.subtasks[1].error, null);
+  assert.equal(got.subtasks[1].description, 'd ABC-109');
+  assert.deepEqual(got.pages.map((p) => p.title), ['ABC-101', 'ABC-109']);
+});
+
+test('gatherContext: a failing parent rejects and no sub-task is fetched', async () => {
+  const calls = [];
+  const getContext = async (key) => { calls.push(key); throw new Error('Script lỗi'); };
+  await assert.rejects(gatherContext(getContext, 'ABC-101', [{ key: 'ABC-109', label: 'Implement' }]), /Script lỗi/);
+  assert.deepEqual(calls, ['ABC-101']);
+});
+
+test('renderContext: sub-tasks get their own sections after the parent comments', () => {
+  const [jira] = renderContext(data({
+    comments: [{ author: 'P', created: '2026-11-30T09:00:00+07:00', body: 'của cha' }],
+    subtasks: [
+      { key: 'ABC-108', label: 'Design', description: 'Mô tả design', comments: [
+        { author: 'B', created: '2026-11-30T11:00:00+07:00', body: 'sau' },
+        { author: 'A', created: '2026-11-30T10:00:00+07:00', body: 'trước' },
+      ], error: null },
+      { key: 'ABC-109', label: 'Implement', description: null, comments: [], error: 'Hết hạn token' },
+      { key: 'ABC-114', label: 'Self test', description: '', comments: [], error: null },
+    ],
+  }));
+  assert.match(jira.text, /## Comments\n\n### P · [^\n]+\n\ncủa cha\n\n## Sub-task Design · ABC-108\n\n### Description\n\nMô tả design\n\n### Comments\n\n#### A · 2026-11-30T10:00:00\+07:00\n\ntrước\n\n#### B · 2026-11-30T11:00:00\+07:00\n\nsau/);
+  assert.match(jira.text, /## Sub-task Implement · ABC-109\n\nKhông lấy được: Hết hạn token/);
+  assert.doesNotMatch(jira.text, /ABC-109\n\n### Description/);
+  assert.match(jira.text, /## Sub-task Self test · ABC-114\n\n### Description\n\n\(không có mô tả\)\n\n### Comments\n\n\(không có comment\)/);
+});
+
+test('renderContext: without sub-tasks the text is unchanged', () => {
+  const plain = renderContext(data({ comments: [{ author: 'A', created: '2026-11-30T09:00:00+07:00', body: 'x' }] }))[0].text;
+  const same = renderContext(data({ comments: [{ author: 'A', created: '2026-11-30T09:00:00+07:00', body: 'x' }], subtasks: [] }))[0].text;
+  assert.equal(same, plain);
+  assert.doesNotMatch(plain, /Sub-task/);
+});
+
+test('renderContext: the page note counts the merged pages', () => {
+  const pages = Array.from({ length: 31 }, (_, i) => ({ title: `Trang ${i + 1}`, url: `u${i}`, content: 'c' }));
+  const [jira] = renderContext(data({ pages, subtasks: [{ key: 'ABC-109', label: 'Implement', description: 'd', comments: [], error: null }] }));
+  assert.match(jira.text, /## Sub-task Implement · ABC-109[\s\S]*## Ghi chú[\s\S]*31/);
 });
