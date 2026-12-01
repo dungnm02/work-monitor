@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('../lib/time');
+const { localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, dayDrafts, jiraStarted, stepEnded, shouldPrompt } = require('../lib/time');
 
 // Week of Mon 2026-11-30 … Fri 2026-12-04. 2026-11-29 is a Sunday.
 const MON = '2026-11-30';
@@ -197,6 +197,16 @@ test('draftHours: board worklogs are subtracted, not counted, floor at 0; starte
   const late = [...base, log(at(10, 0, 0, 27), 30)];
   assert.equal(draftHours(late, 'A-1', DAY).started, at(9, 0), 'a past-date log made later keeps started on its date');
   assert.equal(draftHours([log(at(10, 0, 0, 27), 30)], 'A-1', DAY).started, null, 'no events that day → null (server uses 09:00)');
+});
+
+test('dayDrafts: only the given cards with hours, earliest start first', () => {
+  const evs = [ev('A-1', at(10, 0)), ev('A-1', at(10, 30)), ev('B-1', at(9, 0)), ev('B-1', at(9, 15)), ev('C-1', at(11, 0)), ev('X-9', at(8, 0)), ev('X-9', at(8, 30))];
+  const cards = [{ key: 'A-1', title: 'Alpha' }, { key: 'B-1', title: 'Beta' }, { key: 'C-1', title: 'Gamma' }];
+  assert.deepEqual(dayDrafts(evs, DAY, cards), [
+    { key: 'B-1', title: 'Beta', hours: 0.25, started: at(9, 0) },
+    { key: 'A-1', title: 'Alpha', hours: 0.5, started: at(10, 0) },
+  ], 'C-1 has no gap → 0 hours, X-9 is not on the board');
+  assert.deepEqual(dayDrafts(evs, '2026-11-24', cards), []);
 });
 
 test('jiraStarted: local time + ±hhmm offset, round-trips', () => {

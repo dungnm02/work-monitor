@@ -8,6 +8,7 @@ import { BTN_PRIMARY, BTN_SECONDARY, PILL } from '../app/ui';
 import { ActivityButton } from '../features/activity';
 import { track } from '../features/activity/store';
 import { NotifyButton } from '../features/notify';
+import { LogDayButton } from '../features/worklog';
 import { CapacityBar } from './CapacityBar';
 import { sprintText } from './format';
 
@@ -158,6 +159,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
           Báo cáo
         </button>
         <ActivityButton />
+        <LogDayButton />
         <RefreshButton state={state} />
       </div>
     </header>

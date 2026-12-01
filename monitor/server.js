@@ -10,7 +10,7 @@ const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const { adapterFromEnv } = require('./lib/jira');
 const { listAgents, saveAgent } = require('./lib/agents');
 const { parseSkill, applyEdits } = require('./lib/skill-form');
-const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
+const { DATE_RE, localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, dayDrafts, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { mdToHtml } = require('./lib/markdown');
 const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext } = require('./lib/task-context');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
@@ -390,6 +390,11 @@ const server = http.createServer(async (req, res) => {
       const { oe, logged, loggedTotal, remaining } = t.card;
       const { targets, target } = worklogTargets(t.card);
       return send(res, 200, { ok: true, key, date, dates: t.dates, hours, started, oe, logged, loggedTotal, remaining, targets, target });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/worklog-day') {
+      const date = url.searchParams.get('date') || localDate(new Date());
+      if (!DATE_RE.test(date)) return send(res, 400, { ok: false, reason: 'Ngày không hợp lệ (YYYY-MM-DD)' });
+      return send(res, 200, { date, items: dayDrafts(readEvents(EVENTS), date, state().cards) });
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, state());
     if (req.method === 'GET' && url.pathname === '/api/report') {

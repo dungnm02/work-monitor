@@ -70,7 +70,7 @@ async function openDialog(request?: DialogRequest) {
   await act(async () => screen.getByText('mở giờ').click());
   // The form is enabled once the draft has loaded.
   await screen.findByLabelText('Số giờ');
-  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Log' })).toBeEnabled());
+  await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Ghi lên Jira' })).toBeEnabled());
 }
 
 function fill(label: string, value: string) {
@@ -102,7 +102,7 @@ describe('WorklogDialog', () => {
     await openDialog();
     fill('Số giờ', '1.5');
     fill('Comment', 'review code');
-    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi lên Jira' }));
 
     await vi.waitFor(() => expect(api.postJson).toHaveBeenCalledTimes(1));
     expect(api.postJson).toHaveBeenCalledWith('/api/worklog', {
@@ -119,7 +119,7 @@ describe('WorklogDialog', () => {
     await openDialog();
     fill('Số giờ', '1');
     fill('Set remaining (giờ)', '0.5');
-    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi lên Jira' }));
     await vi.waitFor(() => expect(api.postJson).toHaveBeenCalled());
     expect(api.postJson.mock.calls[0]?.[1]).toMatchObject({ remaining: 0.5 });
   });
@@ -137,10 +137,10 @@ describe('WorklogDialog', () => {
     api.postJson.mockReturnValue(new Promise(() => {}));
     await openDialog();
     fill('Số giờ', '1');
-    const submit = screen.getByRole('button', { name: 'Log' });
+    const submit = screen.getByRole('button', { name: 'Ghi lên Jira' });
     fireEvent.click(submit);
     fireEvent.click(submit);
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled());
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Ghi lên Jira' })).toBeDisabled());
     expect(api.postJson).toHaveBeenCalledTimes(1);
   });
 
@@ -148,27 +148,27 @@ describe('WorklogDialog', () => {
     api.postJson.mockRejectedValue(new ApiError(400, 'Số giờ phải > 0 và ≤ 12'));
     await openDialog();
     fill('Số giờ', '1');
-    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi lên Jira' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Số giờ phải > 0 và ≤ 12');
-    expect(screen.getByRole('button', { name: 'Log' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Ghi lên Jira' })).toBeEnabled();
   });
 
   it('keeps Log disabled after a lost answer: the time may already be in Jira', async () => {
     api.postJson.mockRejectedValue(new Error('The operation timed out.'));
     await openDialog();
     fill('Số giờ', '1');
-    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi lên Jira' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('có thể đã log, kiểm tra Jira trước khi log lại');
-    expect(screen.getByRole('button', { name: 'Log' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Ghi lên Jira' })).toBeDisabled();
   });
 
   it('a partial success (warning in a 200 answer) shows the warning as the result, not an error', async () => {
     api.postJson.mockResolvedValue({ ok: true, warning: 'Đã log vào Jira, nhưng không ghi được event — nháp có thể bị trùng' });
     await openDialog();
     fill('Số giờ', '1');
-    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi lên Jira' }));
 
     expect(await screen.findByText('Đã log vào Jira, nhưng không ghi được event — nháp có thể bị trùng')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -179,7 +179,7 @@ describe('WorklogDialog', () => {
     api.postJson.mockResolvedValue({ ok: true, queued: true });
     await openDialog();
     fill('Số giờ', '1');
-    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi lên Jira' }));
     expect(await screen.findByText('Đã xếp hàng — agent sẽ gửi lên Jira ở lần đồng bộ tới')).toBeInTheDocument();
   });
 

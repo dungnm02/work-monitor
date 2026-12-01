@@ -33,7 +33,7 @@ function worklogEvents(): Array<Record<string, unknown>> {
 test('log 1.5 h on ABC-101: success toast, and the worklog event is recorded', async ({ page }) => {
   const target = await openWorklog(page);
   await page.getByLabel('Số giờ').fill('1.5');
-  await page.getByRole('dialog').getByRole('button', { name: 'Log' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Ghi lên Jira' }).click();
 
   await expect(page.getByRole('heading', { name: DIALOG_TITLE })).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: `Đã log 1.5h cho ${target} (ABC-101)` })).toBeVisible();
@@ -49,7 +49,7 @@ test('double click on Log sends one request to Jira', async ({ page }) => {
 
   await openWorklog(page);
   await page.getByLabel('Số giờ').fill('0.5');
-  const log = page.getByRole('dialog').getByRole('button', { name: 'Log' });
+  const log = page.getByRole('dialog').getByRole('button', { name: 'Ghi lên Jira' });
   await log.dblclick();
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã log 0.5h' })).toBeVisible();
