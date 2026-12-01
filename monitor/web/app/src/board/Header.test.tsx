@@ -1,8 +1,12 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Header } from './Header';
 import { JiraBanner } from './JiraBanner';
 import { loadFixture, WithDialogs } from './test-utils';
+
+// The report dialog loads /api/report; keep it pending so only the dialog's title is checked here.
+vi.mock('../api/client', () => ({ getText: () => new Promise<string>(() => {}) }));
 
 describe('Header and banners', () => {
   afterEach(cleanup);
@@ -20,13 +24,15 @@ describe('Header and banners', () => {
 
   it('shows the report button, which opens the report dialog; agents stay hidden without a runner', () => {
     render(
-      <WithDialogs>
-        <Header state={loadFixture()} connected />
-      </WithDialogs>,
+      <QueryClientProvider client={new QueryClient()}>
+        <WithDialogs>
+          <Header state={loadFixture()} connected />
+        </WithDialogs>
+      </QueryClientProvider>,
     );
     expect(screen.queryByRole('button', { name: /Agents/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Báo cáo/ }));
-    expect(screen.getByText('Đang xây dựng')).toBeInTheDocument();
+    expect(screen.getByText('📋 Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('shows the Jira error in a banner', () => {

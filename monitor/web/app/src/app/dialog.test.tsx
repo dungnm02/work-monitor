@@ -1,6 +1,10 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DialogHost, DialogProvider, useDialog } from './dialog';
+
+// The report dialog loads /api/report; keep it pending so only the dialog's title is checked here.
+vi.mock('../api/client', () => ({ getText: () => new Promise<string>(() => {}) }));
 
 // The doc dialog stands in for a real one: it starts work tied to an AbortSignal, as the real features will.
 const seen = vi.hoisted(() => ({ aborted: [] as string[] }));
@@ -41,10 +45,12 @@ function Harness() {
 
 function renderHost() {
   return render(
-    <DialogProvider>
-      <Harness />
-      <DialogHost />
-    </DialogProvider>,
+    <QueryClientProvider client={new QueryClient()}>
+      <DialogProvider>
+        <Harness />
+        <DialogHost />
+      </DialogProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -68,7 +74,7 @@ describe('DialogHost', () => {
     fireEvent.click(screen.getByText('mở báo cáo'));
     expect(seen.aborted).toEqual(['analysis.md']);
     expect(screen.queryByText('tài liệu analysis.md của ABC-1')).not.toBeInTheDocument();
-    expect(screen.getByText('Đang xây dựng')).toBeInTheDocument();
+    expect(screen.getByText('📋 Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('closing aborts the open dialog and removes it', () => {
