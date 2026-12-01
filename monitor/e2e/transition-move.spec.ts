@@ -50,6 +50,38 @@ test('ABC-101 proposes two sub-task changes: confirm sends both and shows each r
   await expect(card.getByRole('button', { name: 'Xem & xác nhận' })).toHaveCount(0);
 });
 
+// A drag that starts inside the run-note dialog (a portal under the card) must not move the card: selecting text in
+// the note by dragging is not a drag of the card.
+test('a drag that starts in the run note does not move ABC-101', async ({ page }) => {
+  await page.goto('/next/');
+  const card = page.locator('article[data-key="ABC-101"]');
+  await expect(card).toBeVisible();
+  // The fixture's run-end status puts ABC-101 in "Chờ bạn" (you) at start, so that is where it must stay.
+  const origin = page.locator('section[data-col="you"]');
+  const others = page.locator('section[data-col="others"]');
+  await expect(origin.locator('article[data-key="ABC-101"]')).toBeVisible();
+
+  await card.getByRole('button', { name: /Chạy agent/ }).click();
+  await page.getByRole('menuitem').first().click();
+  const note = page.getByRole('dialog');
+  const textarea = note.getByRole('textbox');
+  await expect(textarea).toBeVisible();
+
+  const from = await textarea.boundingBox();
+  const to = await others.boundingBox();
+  if (!from || !to) throw new Error('note or column has no box');
+  await page.mouse.move(from.x + 20, from.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 30, from.y + 25, { steps: 3 });
+  await page.mouse.move(to.x + to.width / 2, to.y + 120, { steps: 20 });
+  await page.mouse.up();
+
+  await page.keyboard.press('Escape');
+  await expect(note).toHaveCount(0);
+  await expect(origin.locator('article[data-key="ABC-101"]')).toBeVisible();
+  await expect(others.locator('article[data-key="ABC-101"]')).toHaveCount(0);
+});
+
 test('drag ABC-101 to another column: it stays there after a reload', async ({ page }) => {
   await page.goto('/next/');
   const card = page.locator('article[data-key="ABC-101"]');
