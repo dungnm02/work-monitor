@@ -60,6 +60,16 @@ test('renderContext: a failed page keeps its entry with the error text', () => {
   assert.match(files[1].text, /Không đọc được: Không có quyền đọc/);
 });
 
+test('renderContext: a page without a usable title is named by its url, in the entry and the heading', () => {
+  const url = 'https://acme.atlassian.net/wiki/spaces/A/pages/5';
+  const files = renderContext(data({ pages: [{ title: undefined, url, content: 'x' }, { title: '   ', url: url + '/2', content: 'y' }] }));
+  assert.equal(files[1].title, url);
+  assert.equal(files[1].file, `${slugify(url)}.md`);
+  assert.ok(files[1].text.startsWith(`# ${url}\n`), files[1].text);
+  assert.equal(files[2].title, url + '/2');
+  assert.ok(files[2].text.startsWith(`# ${url}/2\n`), files[2].text);
+});
+
 test('renderContext: with 31 pages, 30 files are kept and the note is in jira.md', () => {
   const pages = Array.from({ length: 31 }, (_, i) => ({ title: `Trang ${i + 1}`, url: `u${i}`, content: 'c' }));
   const files = renderContext(data({ pages }));
