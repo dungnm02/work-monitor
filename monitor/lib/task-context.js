@@ -35,16 +35,28 @@ function pageText(page) {
   return [`# ${pageLabel(page)}`, page.url ? `Nguồn: ${page.url}` : '', body].filter(Boolean).join('\n\n');
 }
 
-// Data from an adapter's getContext -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
-function renderContext({ key, description, comments = [], pages = [] }) {
-  const kept = pages.slice(0, MAX_PAGES);
+// Comments oldest first, each under a heading of the given level ('###' for the task, '####' inside a sub-task).
+function commentList(comments, level) {
+  if (!comments.length) return '(không có comment)';
   const sorted = [...comments].sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0));
+  return sorted.map((c) => `${level} ${c.author || '(ẩn danh)'} · ${c.created || ''}\n\n${c.body || ''}`).join('\n\n');
+}
+
+// One phase sub-task: its description and comments, or the error that stopped its fetch.
+function subtaskSection(s) {
+  const head = `## Sub-task ${s.label} · ${s.key}`;
+  if (s.error) return `${head}\n\nKhông lấy được: ${s.error}`;
+  return `${head}\n\n### Description\n\n${s.description || '(không có mô tả)'}\n\n### Comments\n\n${commentList(s.comments || [], '####')}`;
+}
+
+// Data from an adapter's getContext -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
+function renderContext({ key, description, comments = [], pages = [], subtasks = [] }) {
+  const kept = pages.slice(0, MAX_PAGES);
   const jiraSections = [
     `# ${key} — Jira`,
     `## Description\n\n${description || '(không có mô tả)'}`,
-    `## Comments\n\n${sorted.length
-      ? sorted.map((c) => `### ${c.author || '(ẩn danh)'} · ${c.created || ''}\n\n${c.body || ''}`).join('\n\n')
-      : '(không có comment)'}`,
+    `## Comments\n\n${commentList(comments, '###')}`,
+    ...subtasks.map(subtaskSection),
   ];
   if (pages.length > MAX_PAGES) {
     jiraSections.push(`## Ghi chú\n\n- Task có ${pages.length} trang Confluence, chỉ lưu ${MAX_PAGES} trang đầu. Bỏ ${pages.length - MAX_PAGES} trang.`);
@@ -127,6 +139,37 @@ function readContextFile(root, key, file) {
   }
 }
 
+// Everything the cache holds for a task: its own getContext, then each sub-task (serial, in the given order).
+// The parent failing rejects the whole fetch; a sub-task failing is recorded on its entry and the rest is kept.
+// Pages: parent first, then each sub-task, deduped by url (first wins); a page without url is always kept.
+async function gatherContext(getContext, key, subtasks = []) {
+  const parent = await getContext(key);
+  const subs = [];
+  for (const s of subtasks) {
+    try {
+      const r = await getContext(s.key);
+      subs.push({ key: s.key, label: s.label, description: r.description || '', comments: r.comments || [], error: null, pages: r.pages || [] });
+    } catch (e) {
+      subs.push({ key: s.key, label: s.label, description: null, comments: [], error: e.message || String(e), pages: [] });
+    }
+  }
+  const seen = new Set();
+  const pages = [];
+  for (const p of [...(parent.pages || []), ...subs.flatMap((s) => s.pages)]) {
+    if (p.url) {
+      if (seen.has(p.url)) continue;
+      seen.add(p.url);
+    }
+    pages.push(p);
+  }
+  return {
+    description: parent.description,
+    comments: parent.comments || [],
+    pages,
+    subtasks: subs.map(({ key, label, description, comments, error }) => ({ key, label, description, comments, error })),
+  };
+}
+
 // Serial background fetch: one key at a time, never two copies of one key, failed keys wait for force.
 function createContextQueue({ getContext, root, onChange, log = console.error }) {
   const state = new Map(); // key -> { status, error? } after a run; 'fetching' while queued or running
@@ -178,4 +221,4 @@ function createContextQueue({ getContext, root, onChange, log = console.error })
   };
 }
 
-module.exports = { contextRoot, slugify, renderContext, writeContext, readIndex, contextDocs, readContextFile, createContextQueue };
+module.exports = { contextRoot, slugify, renderContext, writeContext, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext };

@@ -90,7 +90,7 @@ function buildPrompt({ skillText, skillDir, action, key, title, note, base, jira
     `Task title: ${title || '(unknown)'}`,
     `Skill input: ${key} ${action.input}`,
     jiraLines(action, jiraBase, key),
-    contextAt ? `Jira description, comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them instead of calling Jira/Confluence tools; call the tools only for something missing there.` : '',
+    contextAt ? `Jira description, comments, sub-task descriptions/comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them instead of calling Jira/Confluence tools; call the tools only for something missing there.` : '',
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
     note ? `Note from the human:\n${note}` : '',
     `Files bundled with the skill are in: ${skillDir}`,

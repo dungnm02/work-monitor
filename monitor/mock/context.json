@@ -2,8 +2,16 @@
   "ABC-101": {
     "description": "Luồng đăng nhập SSO. Spec gốc: https://example.atlassian.net/wiki/spaces/ABC/pages/101/SSO-login",
     "comments": [
-      { "author": "Lan (BA)", "created": "2026-11-30T09:12:00+07:00", "body": "Đã cập nhật luồng SSO: https://example.atlassian.net/wiki/spaces/ABC/pages/101/SSO-login" },
-      { "author": "Minh (Dev)", "created": "2026-11-30T14:40:00+07:00", "body": "Cần làm rõ trang bị khoá: https://example.atlassian.net/wiki/spaces/ABC/pages/102/Locked" }
+      {
+        "author": "Lan (BA)",
+        "created": "2026-11-30T09:12:00+07:00",
+        "body": "Đã cập nhật luồng SSO: https://example.atlassian.net/wiki/spaces/ABC/pages/101/SSO-login"
+      },
+      {
+        "author": "Minh (Dev)",
+        "created": "2026-11-30T14:40:00+07:00",
+        "body": "Cần làm rõ trang bị khoá: https://example.atlassian.net/wiki/spaces/ABC/pages/102/Locked"
+      }
     ],
     "pages": [
       {
@@ -16,6 +24,28 @@
         "url": "https://example.atlassian.net/wiki/spaces/ABC/pages/102/Locked",
         "content": null,
         "error": "Không có quyền đọc"
+      }
+    ]
+  },
+  "ABC-109": {
+    "description": "Cài đặt màn hình SSO theo thiết kế. SUBTASK_CONTEXT_MARKER",
+    "comments": [
+      {
+        "author": "Minh (Dev)",
+        "created": "2026-11-30T15:05:00+07:00",
+        "body": "Dùng lại SDK SSO của nhóm, xem ghi chú thiết kế."
+      }
+    ],
+    "pages": [
+      {
+        "title": "Ghi chú thiết kế sub-task",
+        "url": "https://example.atlassian.net/wiki/spaces/ABC/pages/103/Ghi-chu-thiet-ke",
+        "content": "Màn SSO dùng nút một lần, không có form mật khẩu."
+      },
+      {
+        "title": "Đặc tả luồng đăng nhập (bản sao)",
+        "url": "https://example.atlassian.net/wiki/spaces/ABC/pages/101/SSO-login",
+        "content": "Bản trùng URL, bị bỏ qua khi gộp."
       }
     ]
   }

@@ -59,7 +59,7 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
     assert.fail(`${key}: context not cached`);
   };
   const card = await cached('ABC-101');
-  assert.deepEqual(card.docs.map((d) => d.label), ['Jira', 'Đặc tả luồng đăng nhập', 'Trang bị khoá', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
+  assert.deepEqual(card.docs.map((d) => d.label), ['Jira', 'Đặc tả luồng đăng nhập', 'Trang bị khoá', 'Ghi chú thiết kế sub-task', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
   assert.deepEqual((await cached('ABC-102')).docs.map((d) => d.label), ['Jira'], 'empty cached context: no BA link, no agent docs (no event cwd)');
 
   const doc = async (key, file) => {
@@ -748,6 +748,24 @@ test('task context: cached docs on the card, /api/doc reads only listed files, r
   const [ok, body] = await post('/api/context/refresh', { key: 'ABC-101' });
   assert.equal(ok, 200);
   assert.equal(body.ok, true);
+});
+
+test('task context: a task\'s phase sub-tasks are cached in the same jira.md, and their pages join the card docs', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
+  const { base, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const deadline = Date.now() + 5000;
+  let c = await card('ABC-101');
+  while (Date.now() < deadline && !(c.docs || []).some((d) => d.file === 'context/jira.md')) {
+    await new Promise((r) => setTimeout(r, 50));
+    c = await card('ABC-101');
+  }
+  assert.ok(c.docs.some((d) => d.label === 'Ghi chú thiết kế sub-task' && d.file.startsWith('context/')), 'sub-task page listed');
+  const res = await fetch(`${base}/api/doc?key=ABC-101&file=${encodeURIComponent('context/jira.md')}`);
+  const text = await res.text();
+  assert.equal(res.status, 200);
+  assert.match(text, /## Sub-task Implement · ABC-109/);
+  assert.match(text, /SUBTASK_CONTEXT_MARKER/);
+  assert.equal(c.docs.some((d) => d.label === 'Đặc tả luồng đăng nhập (bản sao)'), false, 'a page with a url already listed is not stored twice');
 });
 
 test('task context: an adapter without getContext says so and refuses a refresh', async (t) => {

@@ -12,7 +12,7 @@ const { listAgents, saveAgent } = require('./lib/agents');
 const { parseSkill, applyEdits } = require('./lib/skill-form');
 const { localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { mdToHtml } = require('./lib/markdown');
-const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue } = require('./lib/task-context');
+const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext } = require('./lib/task-context');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 const { harnessNames, HARNESSES } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
@@ -39,8 +39,13 @@ const adapter = adapterFromEnv(process.env, { onDone: () => pollJira() });
 const POLL_MS = Number(process.env.JIRA_POLL_SECONDS || (adapter.name === 'mock' || adapter.name === 'agent' ? 10 : 300)) * 1000;
 // Task context cache (lib/task-context.js): only when the adapter has getContext. Fetches run in the background, one at a time.
 const CONTEXT_ROOT = contextRoot(process.env);
+// A task card also caches its phase sub-tasks (the board's phases); review cards and everything else cache their own key only.
+function phaseSubtasksOf(key) {
+  const card = cardFor(key);
+  return card && card.type === 'task' ? (card.phases || []).map((p) => ({ key: p.key, label: p.label })) : [];
+}
 const contextQueue = typeof adapter.getContext === 'function'
-  ? createContextQueue({ getContext: (key) => adapter.getContext(key), root: CONTEXT_ROOT, onChange: () => broadcast() })
+  ? createContextQueue({ getContext: (key) => gatherContext((k) => adapter.getContext(k), key, phaseSubtasksOf(key)), root: CONTEXT_ROOT, onChange: () => broadcast() })
   : null;
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
