@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 // The new board (/next/). ABC-101 lists 📄 analysis.md (shared fixture), so the doc dialog can open here.
 const REPORT_TITLE_COPIED = '📋 Báo cáo estimate (đã copy)';
-const DOC_PLACEHOLDER = 'Đang xây dựng';
+const DOC_TITLE = '📄 analysis.md · ABC-101 (chỉ đọc)';
 
 async function openReport(page: Page) {
   await page.getByRole('button', { name: /Báo cáo/ }).click();
@@ -10,7 +10,7 @@ async function openReport(page: Page) {
 
 async function openDoc(page: Page) {
   await page.getByRole('button', { name: /analysis\.md/ }).click();
-  await expect(page.getByText(DOC_PLACEHOLDER)).toBeVisible();
+  await expect(page.getByRole('heading', { name: DOC_TITLE })).toBeVisible();
 }
 
 test.beforeEach(async ({ context, page }) => {
@@ -62,7 +62,7 @@ test('doc, Esc at once, then report: the report shows and the doc is gone (x10)'
 
     await expect(page.locator('pre')).toContainText('Báo cáo estimate');
     await expect(page.getByText(REPORT_TITLE_COPIED)).toBeVisible();
-    await expect(page.getByText(DOC_PLACEHOLDER)).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: DOC_TITLE })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
@@ -86,7 +86,7 @@ test('report, then doc while the clipboard is slow: the doc stays and the late c
 
     // Wait past the slow copy: its result must not reach the doc dialog.
     await page.waitForTimeout(1200);
-    await expect(page.getByText(DOC_PLACEHOLDER)).toBeVisible();
+    await expect(page.getByRole('heading', { name: DOC_TITLE })).toBeVisible();
     await expect(page.getByText(REPORT_TITLE_COPIED)).toHaveCount(0);
     await expect(page.locator('pre')).toHaveCount(0);
     await page.keyboard.press('Escape');

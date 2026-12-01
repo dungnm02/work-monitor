@@ -1,0 +1,37 @@
+import { expect, type Page, test } from '@playwright/test';
+
+// The 📄 buttons of ABC-101 on /next/ (its docs come from fixtures/agent-work/ABC-101 via global-setup).
+async function openDoc(page: Page, file: string) {
+  await page.locator('article[data-key="ABC-101"]').getByTitle(file, { exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText(file);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/next/');
+  await expect(page.locator('article[data-key="ABC-101"]')).toBeVisible();
+});
+
+test('a 200 KB doc shows its content in the dialog', async ({ page }) => {
+  await openDoc(page, 'review-findings.md');
+  await expect(page.getByRole('dialog').getByText('REVIEW_FINDINGS_MARKER')).toBeVisible();
+});
+
+test('doc, close, another doc, fast: always the right doc', async ({ page }) => {
+  for (let i = 0; i < 10; i++) {
+    await openDoc(page, 'review-findings.md');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    await openDoc(page, 'implement-report.md');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('IMPLEMENT_REPORT_MARKER')).toBeVisible();
+    await expect(dialog.getByText('REVIEW_FINDINGS_MARKER')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  }
+});
+
+test('a doc with a mermaid block draws an SVG diagram', async ({ page }) => {
+  await openDoc(page, 'analysis.md');
+  await expect(page.getByRole('dialog').locator('svg').first()).toBeVisible({ timeout: 15000 });
+});
