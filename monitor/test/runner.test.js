@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
+const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -650,5 +650,63 @@ test('config: RUNNER_SILENT_MIN / RUNNER_TIMEOUT_MIN default to 10 / 60; zero, n
   for (const bad of ['0', '-3', 'abc', '']) {
     const c = runnerConfigFromEnv({ ...base, RUNNER_SILENT_MIN: bad, RUNNER_TIMEOUT_MIN: bad });
     assert.deepEqual([c.silentMin, c.timeoutMin], [10, 60], `"${bad}"`);
+  }
+});
+
+test('worktreeDiffAsync: same output as worktreeDiff for tracked + untracked changes (perf)', async () => {
+  const { root, repo } = tempRepo();
+  const wt = path.join(root, 'wt-ABC-9');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-9-x', wt, 'main');
+  fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(2)\n');
+  fs.writeFileSync(path.join(wt, 'new.js'), 'const a = 1;\n');
+  fs.writeFileSync(path.join(wt, 'img.bin'), Buffer.from([1, 0, 2]));
+  assert.equal(await worktreeDiffAsync(wt, 'main'), worktreeDiff(wt, 'main'));
+});
+
+test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () => {
+  const { root, repo } = tempRepo();
+  const wt = path.join(root, 'wt-ABC-9');
+  let clock = 1000;
+  const runner = createRunner({
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS },
+    appendEvent: () => {},
+    now: () => clock,
+  });
+  assert.equal(runner.worktreeMap().has('ABC-9'), false);
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-9-x', wt, 'main');
+  clock += 4000;
+  assert.equal(runner.worktreeMap().has('ABC-9'), false, 'still the cached map within 5 s');
+  clock += 1001;
+  assert.equal(runner.worktreeMap().has('ABC-9'), true, 'fresh map after 5 s');
+});
+
+test('diffAsync: same text as diff; null for a task without worktree', async () => {
+  const { root, repo } = tempRepo();
+  const wt = path.join(root, 'wt-ABC-9');
+  const runner = createRunner({
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS },
+    appendEvent: () => {},
+  });
+  assert.equal(await runner.diffAsync('ABC-9'), null);
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-9-x', wt, 'main');
+  fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(3)\n');
+  assert.equal(await runner.diffAsync('ABC-9'), runner.diff('ABC-9'));
+  assert.equal(await runner.diffAsync('../etc'), null);
+});
+
+test('gitAsync: a git call past its timeout rejects with a readable message (Vietnamese "quá")', { skip: process.platform === 'win32' }, async () => {
+  const { root, repo } = tempRepo();
+  const bin = path.join(root, 'fakebin');
+  fs.mkdirSync(bin);
+  // Fake git that hangs; `exec` so the timeout kills the sleep itself.
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexec sleep 5\n', { mode: 0o755 });
+  const oldPath = process.env.PATH;
+  process.env.PATH = bin + path.delimiter + oldPath;
+  try {
+    const started = Date.now();
+    await assert.rejects(gitAsync(repo, ['status'], { timeoutMs: 300 }), (e) => /quá/.test(e.message));
+    assert.ok(Date.now() - started < 4000, 'did not wait for the hung git');
+  } finally {
+    process.env.PATH = oldPath;
   }
 });

@@ -599,3 +599,36 @@ test('next: no build yet → 503 text/plain with the build command', async (t) =
   }
   assert.equal((await fetch(base + '/')).status, 200, 'the old board still works');
 });
+
+// perf: /api/doc finds its card in the last computed state; a preload counts readEvents calls (no production hook).
+test('doc lookup: no readEvents / full state() per request once a state exists (perf)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(path.join(repo, '.agent-work', 'ABC-101'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.agent-work', 'ABC-101', 'analysis.md'), 'analysis');
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
+  const spyLog = path.join(tmp, 'readEvents.log');
+  const preload = path.join(tmp, 'spy.js');
+  const eventsModule = path.join(__dirname, '..', 'lib', 'events.js');
+  fs.writeFileSync(preload, `const ev = require(${JSON.stringify(eventsModule)});\nconst orig = ev.readEvents;\nev.readEvents = (...a) => { require('fs').appendFileSync(${JSON.stringify(spyLog)}, 'call\\n'); return orig(...a); };\n`);
+
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const child = spawn(process.execPath, ['--require', preload, SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const base = `http://127.0.0.1:${port}`;
+  let state;
+  for (let i = 0; i < 50 && !state; i++) {
+    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  assert.ok(state, 'server started');
+  const calls = () => (fs.existsSync(spyLog) ? fs.readFileSync(spyLog, 'utf8').split('\n').filter(Boolean).length : 0);
+
+  const before = calls();
+  for (let i = 0; i < 5; i++) {
+    const res = await fetch(`${base}/api/doc?key=ABC-101&file=analysis.md`);
+    assert.equal(await res.text(), 'analysis');
+  }
+  assert.equal(calls() - before, 0, 'doc requests read no events');
+});

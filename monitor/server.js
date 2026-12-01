@@ -69,7 +69,7 @@ function agentDocs(card) {
 }
 // Returns the file text, or null when (key, file) is not one of the card's listed docs (blocks ../, absolute paths, other keys).
 function readDoc(key, file) {
-  const card = state().cards.find((c) => c.key === key);
+  const card = cardFor(key);
   if (!card || !card.docs.some((d) => d.file === file)) return null;
   let buf;
   try { buf = fs.readFileSync(path.join(docsDir(card), file)); } catch { return null; } // deleted or locked since listing
@@ -90,7 +90,16 @@ function pendingTransitionsOf() {
   return typeof adapter.pendingTransitions === 'function' ? adapter.pendingTransitions() : new Map();
 }
 
+// Last computed state: doc / log requests look up their card here instead of rebuilding the whole board.
+let lastState = null;
 function state() {
+  lastState = buildState();
+  return lastState;
+}
+function cardFor(key) {
+  return (lastState || state()).cards.find((c) => c.key === key);
+}
+function buildState() {
   const events = readEvents(EVENTS);
   const board = buildBoard({ ...jira, events, classifyOpts: CLASSIFY, jiraBase: process.env.JIRA_BASE_URL, wip: WIP });
   const today = localDate(new Date());
@@ -342,14 +351,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && url.pathname === '/api/log') {
       const key = url.searchParams.get('key') || '';
-      const card = runner && state().cards.find((c) => c.key === key);
+      const card = runner && cardFor(key);
       const text = card ? runner.logTail(key, card.cwd) : null;
       return send(res, text == null ? 404 : 200, text == null ? 'Chưa có log' : text, 'text/plain; charset=utf-8');
     }
 
     if (req.method === 'GET' && url.pathname === '/api/diff') {
       const key = url.searchParams.get('key') || '';
-      const text = runner ? runner.diff(key) : null;
+      const text = runner ? await runner.diffAsync(key) : null;
       if (text == null) return send(res, 404, 'Task chưa có worktree', 'text/plain; charset=utf-8');
       // Notes go first: the board hands everything from the first "diff --git" to diff2html, which drops stray lines.
       const head = (runner.isRunning(key) ? '(agent đang chạy — diff chưa xong)\n\n' : '')
