@@ -1,5 +1,6 @@
 import type { Card as CardData } from '@work-monitor/shared';
 import { memo } from 'react';
+import { useDialogActions } from '../app/dialog';
 import { CardActions } from '../features/run';
 import { DocLinks } from './DocLinks';
 import { ago, minutesSince, safeHttpUrl } from './format';
@@ -13,6 +14,7 @@ const labelOf = (p: { label: string; to: string }) => `${p.label} → ${p.to ===
 
 function CardBody({ card }: { card: CardData }) {
   renderCounts.set(card.key, (renderCounts.get(card.key) ?? 0) + 1);
+  const { open } = useDialogActions();
   const url = safeHttpUrl(card.url);
   const queued = card.queuedTransitions ?? [];
   const proposals = card.proposals ?? [];
@@ -63,9 +65,9 @@ function CardBody({ card }: { card: CardData }) {
         <CardActions card={card} />
         <button
           type="button"
-          disabled
-          title="Log giờ làm vào Jira (bản sau)"
-          className="rounded-md px-2 py-1 text-xs text-muted disabled:opacity-50"
+          title="Log giờ làm vào Jira"
+          onClick={() => open({ kind: 'worklog', key: card.key })}
+          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-chip"
         >
           ⏱ Giờ
         </button>
