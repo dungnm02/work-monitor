@@ -1,5 +1,6 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Board } from './Board';
 import { renderCounts } from './Card';
 import { loadFixture, WithDialogs } from './test-utils';
@@ -40,14 +41,19 @@ describe('Board', () => {
   });
 
   it('a doc button opens the doc dialog', () => {
+    // The doc request never settles here: only the dialog's heading is checked.
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
     render(
-      <WithDialogs>
-        <Board state={loadFixture()} />
-      </WithDialogs>,
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <WithDialogs>
+          <Board state={loadFixture()} />
+        </WithDialogs>
+      </QueryClientProvider>,
     );
     const card = screen.getByText('ABC-101').closest('article') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: /analysis\.md/ }));
-    expect(screen.getByText('Đang xây dựng')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '📄 analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('an SSE-style update re-renders only the card whose data changed', () => {
