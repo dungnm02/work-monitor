@@ -9,6 +9,9 @@ const PORT = Number(process.env.E2E_PORT || 4390);
 export default defineConfig({
   testDir: __dirname,
   testMatch: '*.spec.ts',
+  // One server and one events file are shared by every spec: run files one after another so test order is fixed.
+  workers: 1,
+  fullyParallel: false,
   globalSetup: path.join(__dirname, 'global-setup.ts'),
   outputDir: path.join(repoRoot, 'test-results'),
   reporter: [['list']],
