@@ -6,7 +6,7 @@ You are setting up the Work Monitor (this `monitor/` folder) on the human's mach
 
 1. **Do not guess.** If you do not know a value for certain (a path, URL, board id, branch, harness, skill name, port), ask the human. Never fill a value with something that "looks right", and never copy an example value from this guide or `.env.example`.
 2. **Do not look for a solution on your own.** When a step fails, stop that step and report it (format at the end). Do not:
-   - install, upgrade or uninstall anything (npm packages, CLIs, Node, global skills, plugins, MCP servers);
+   - install, upgrade or uninstall anything (npm packages, CLIs, Node, global skills, plugins, MCP servers), except the `npm ci` in step 3;
    - edit code or tests under `monitor/`, `.agents/skills/` or `templates/`;
    - try other flags, other commands, other harnesses, or retry in a different way;
    - edit any global config (`~/.claude`, `~/.codex`, `~/.gemini`, shell profiles, PATH) except through the commands in step 5;
@@ -44,7 +44,7 @@ Run every command from the repo root (the folder that holds `package.json`). For
 node --version
 git --version
 ```
-**Expected:** Node `v22.9.0` or newer; git prints a version.
+**Expected:** Node `v22.12.0` or newer; git prints a version.
 **On failure:** report the exact output. Do not install or switch Node versions.
 
 ### 2. `monitor/.env`
@@ -59,13 +59,15 @@ git --version
 **Expected:** `monitor/.env` holds the human's values; `JIRA_ADAPTER` and `RUNNER_HARNESS` match the profile file, or the human approved the profile line you changed.
 **On failure** (file not writable, the human is unsure about a value): report and wait.
 
-### 3. Tests (no network, no dependencies)
+### 3. Install and test
 
 ```
+npm ci
+npm run build
 npm test
 ```
-**Expected:** last lines show `# fail 0`.
-**On failure:** report the names of the failing tests and their error lines. Do not edit code or tests.
+**Expected:** `npm ci` finishes without errors; `npm run build` ends after the Vite build output with no error; `npm test` shows `# fail 0` for the node tests and a Vitest `Tests ... passed` line.
+**On failure:** report the failing command, its output and the names of failing tests. Do not retry with other flags (for example `--legacy-peer-deps`), and do not edit code, tests or the lockfile.
 
 ### 4. Doctor
 

@@ -12,7 +12,9 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 - `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
 - New docs go in `docs/`, numbered in stage order (next: `09-...md`).
-- `monitor/` — the Work Monitor: plain-Node board server (`npm start`), Claude Code hook, agent runner (headless skills in per-task git worktrees), harness adapters in `monitor/lib/harnesses/` (one file per agent CLI, contract in docs/07-harness-adapters.md), Jira adapters, tests (`npm test`). No npm dependencies — keep it that way.
+- `monitor/` — the Work Monitor: plain-Node board server (`npm start`), Claude Code hook, agent runner (headless skills in per-task git worktrees), harness adapters in `monitor/lib/harnesses/` (one file per agent CLI, contract in docs/07-harness-adapters.md), Jira adapters, tests (`npm test`).
+- `monitor/web/app/` — the new UI (Vite + React + TypeScript, builds to `monitor/web/dist`); `monitor/e2e/` — Playwright tests (`npm run e2e`).
+- npm dependencies are allowed in `monitor/web`, `monitor/e2e` (and `monitor/server` from G5); say why in the commit body when adding one. No CDN. `monitor/hooks/*`, `monitor/lib/hook-event.js`, `monitor/lib/events.js`, `monitor/lib/harnesses/*`, `monitor/lib/harness-decl.js`, `monitor/doctor.js`, `monitor/install-hooks.js` stay plain JS with no dependencies.
 - `monitor/AGENT-SETUP.md` — **follow it when asked to set up the monitor on a machine.** Do not guess values, do not work around failures: report them.
 - `templates/` — per-FE-repo files (AGENTS.md, CLAUDE.md, `.gemini/settings.json`, `scripts/run-agent.sh`).
 
@@ -26,7 +28,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 3. Edit skills only under `.agents/skills/`. Keep the `name:` in frontmatter equal to the folder name. Keep the section headings and the `## Report status (Work Monitor)` section intact: the board's skill form and status parser rely on them.
 4. Prefer the smallest change; do not add tools or files the current step does not need.
 5. Unverified facts about third-party tools (harness hooks, CLI flags) must be marked as unverified in docs.
-6. Run `npm test` after changing anything under `monitor/`.
+6. Run `npm test` after changing anything under `monitor/`; run `npm run e2e` too when the web UI changed.
 
 ## Commit rules
 - Format: [Conventional Commits](https://www.conventionalcommits.org/) — `<type>(<scope>): <subject>`

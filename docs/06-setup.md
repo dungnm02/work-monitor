@@ -4,7 +4,7 @@ Tài liệu này dành cho việc dựng work-monitor trên một máy mới, v�
 
 ## Yêu cầu
 
-- **Node 22.9+** (cần cờ `--env-file-if-exists`).
+- **Node 22.12+** (`doctor` báo lỗi nếu thấp hơn).
 - **git**.
 - **Harness CLI** đã cài và đăng nhập: `claude`, `gemini`, `codex` hoặc `opencode` (khớp `RUNNER_HARNESS`).
 - **gh** nếu dùng skill `pr-manager`.
@@ -14,11 +14,12 @@ Tài liệu này dành cho việc dựng work-monitor trên một máy mới, v�
 > **Nhờ agent setup:** bảo agent làm theo [monitor/AGENT-SETUP.md](../monitor/AGENT-SETUP.md). Agent sẽ hỏi bạn các giá trị cần thiết trước, chạy kiểm tra từng bước, **không tự đoán, không tự sửa** khi gặp lỗi, và kết thúc bằng một báo cáo theo mẫu. Token Jira bạn tự điền vào `monitor/.env`; agent chỉ kiểm tra là đã có.
 
 1. Clone repo.
-2. Copy `monitor/.env.example` → `monitor/.env`, điền secret (`JIRA_EMAIL`, `JIRA_TOKEN`) và đường dẫn máy (`RUNNER_REPO`, ...).
-3. Kiểm tra máy: `npm run doctor:company` (hoặc `npm run doctor:home`). Sửa từng dòng ❌ theo gợi ý `→`.
-4. Cài hook Claude Code: `node monitor/install-hooks.js`; máy công ty: `node monitor/install-hooks.js gemini` (hoặc `codex`, rồi duyệt bằng `/hooks`).
-5. Cài skill cho repo FE theo [templates/README.md](../templates/README.md).
-6. Chạy board: `npm run start:company` (hoặc `npm run start:home`).
+2. Cài dependency và build giao diện ở thư mục gốc repo: `npm ci`, rồi `npm run build`. Làm lại sau mỗi lần `git pull`.
+3. Copy `monitor/.env.example` → `monitor/.env`, điền secret (`JIRA_EMAIL`, `JIRA_TOKEN`) và đường dẫn máy (`RUNNER_REPO`, ...).
+4. Kiểm tra máy: `npm run doctor:company` (hoặc `npm run doctor:home`). Sửa từng dòng ❌ theo gợi ý `→`.
+5. Cài hook Claude Code: `node monitor/install-hooks.js`; máy công ty: `node monitor/install-hooks.js gemini` (hoặc `codex`, rồi duyệt bằng `/hooks`).
+6. Cài skill cho repo FE theo [templates/README.md](../templates/README.md).
+7. Chạy board: `npm run start:company` (hoặc `npm run start:home`).
 
 ## Profile và `monitor/.env`
 

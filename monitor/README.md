@@ -19,7 +19,7 @@ Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
-Không cần `npm install` — chỉ dùng Node có sẵn (đã thử với Node 22).
+Cần `npm ci` và `npm run build` một lần sau khi clone hoặc pull (Node 22.12+).
 
 ## Tự chạy khi mở máy (Windows)
 
