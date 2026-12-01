@@ -11,7 +11,7 @@ vi.mock('../api/client', () => ({ getText: () => new Promise<string>(() => {}) }
 describe('Header and banners', () => {
   afterEach(cleanup);
 
-  it('shows the sprint, the slot counts and the capacity warnings', () => {
+  it('shows the sprint, the slot counts and the capacity warning count on the ring', () => {
     render(
       <WithDialogs>
         <Header state={loadFixture()} connected />
@@ -19,7 +19,42 @@ describe('Header and banners', () => {
     );
     expect(screen.getByText(/Sprint 48 \(mock\)/)).toBeInTheDocument();
     expect(screen.getByText('Slot 2/2 · Review 1/1')).toBeInTheDocument();
+    expect(screen.getByLabelText('2 cảnh báo capacity')).toBeInTheDocument();
+  });
+
+  it('lists the capacity warnings in the Capacity popover', () => {
+    render(
+      <WithDialogs>
+        <Header state={loadFixture()} connected />
+      </WithDialogs>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Capacity tuần' }));
     expect(screen.getByText('⚠ OE đã nhận vượt capacity')).toBeInTheDocument();
+  });
+
+  it('shows the connection as the status chip, with the sync time and the unsent count', () => {
+    const at = new Date(2026, 11, 1, 9, 5).toISOString();
+    const state = { ...loadFixture(), jira: { adapter: 'mcp', error: null, lastSync: at, pending: 2 } };
+    render(<WithDialogs><Header state={state} connected /></WithDialogs>);
+    expect(screen.getByText('Đồng bộ 09:05 · 2 chờ gửi')).toBeInTheDocument();
+  });
+
+  it('shows the disconnected chip while the connection is down', () => {
+    render(<WithDialogs><Header state={loadFixture()} connected={false} /></WithDialogs>);
+    expect(screen.getByText('Mất kết nối — đang thử lại')).toBeInTheDocument();
+  });
+
+  it('shows Đang đồng bộ… and the progress bar while Jira syncs', () => {
+    const state = { ...loadFixture(), jira: { adapter: 'mcp', error: null, syncing: true } };
+    render(<WithDialogs><Header state={state} connected /></WithDialogs>);
+    expect(screen.getByText('Đang đồng bộ…', { selector: 'span.rounded-lg' })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Đang đồng bộ' })).toBeInTheDocument();
+  });
+
+  it('shows Đang kết nối when connected with no sync info yet', () => {
+    render(<WithDialogs><Header state={loadFixture()} connected /></WithDialogs>);
+    expect(screen.getByText('Đang kết nối')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
   it('shows the report button, which opens the report dialog; agents stay hidden without a runner', async () => {

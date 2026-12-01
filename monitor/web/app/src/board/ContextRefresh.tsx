@@ -19,8 +19,12 @@ export function ContextRefresh({ card }: { card: Card }) {
       disabled={card.context?.status === 'fetching'}
       onClick={() => void postTracked(`Lấy tài liệu · ${card.key}`, '/api/context/refresh', { key: card.key }, 'Không lấy được tài liệu')}
       className={GHOST}
+      aria-label="↻ Tài liệu"
     >
-      ↻ Tài liệu
+      <span aria-hidden="true" className="mr-1">
+        ↻
+      </span>
+      Tài liệu
     </button>
   );
 }
