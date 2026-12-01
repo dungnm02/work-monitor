@@ -147,7 +147,7 @@ test('suggested action follows step + skill + first word of mode', () => {
 });
 
 test('new actions: review ones go to the review harness, fix may run npm run verify', () => {
-  assert.deepEqual(harnessCommand('claude', ACTIONS.fix).args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
+  assert.deepEqual(harnessCommand('claude', ACTIONS.fix, 'linux').args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
   assert.equal(ACTIONS['design-check'].review, true);
   assert.equal(ACTIONS['plan-critique'].review, true);
   assert.ok(!ACTIONS.fix.review);
@@ -175,12 +175,12 @@ test('revise-design runs solution-designer revise on the main harness with desig
 });
 
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
-  const c = harnessCommand('claude', ACTIONS.implement);
+  const c = harnessCommand('claude', ACTIONS.implement, 'linux');
   assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze).args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments']);
+  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments']);
   const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k].docs);
   assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'design-check', 'revise-design', 'plan-ui', 'plan-full', 'plan-critique'], 'design / plan agents read Jira comments too (WM-23)');
-  assert.ok(!harnessCommand('claude', ACTIONS.implement).args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
+  assert.ok(!harnessCommand('claude', ACTIONS.implement, 'linux').args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
   const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
   assert.equal(g.verbatim, true);
   assert.equal(g.env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
@@ -375,7 +375,7 @@ test('config: Claude Code by default, review reuses the main harness unless set'
 
 test('claude session flags go right after acceptEdits, before the variadic --allowedTools; gemini ignores the session', () => {
   const base = ['-p', 'Follow the instructions given on stdin exactly.', '--permission-mode', 'acceptEdits'];
-  const tools = harnessCommand('claude', ACTIONS.analyze).args.slice(4);
+  const tools = harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(4);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
   assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args, base);
