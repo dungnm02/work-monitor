@@ -485,9 +485,8 @@ test('proposals: earlier phase not Done -> done, current phase To Do -> indeterm
   const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'Q-1');
   assert.equal(card.phase, 'implement');
   assert.deepEqual(card.proposals, [
-    { issue: 'Q-3', label: 'Design', to: 'done' },
     { issue: 'Q-4', label: 'Implement', to: 'indeterminate' },
-  ]);
+  ], 'Design is not proposed Done while the design review is open (no designReady)');
 });
 
 test('proposals: an earlier phase still To Do is proposed Done too', () => {
@@ -505,6 +504,112 @@ test('proposals: none when the phases are consistent, none without a phase', () 
   assert.equal(card.phase, null);
   assert.deepEqual(card.proposals, []);
   assert.deepEqual(phaseCard(buildBoard({ sprint: {}, issues: [task('Q-8')], events: [] }), 'Q-8').proposals, []);
+});
+
+// Implement flow (docs/superpowers/specs/2026-12-01-implement-flow-transitions-design.md): the started action sets the phase,
+// the parent task takes part, and Design -> Done waits for the design review (designReady).
+const ev = (task, ts, event, extra = {}) => ({ task, ts, event, ...extra });
+const stopAt = (task, ts, step) => ev(task, ts, 'stop', { status: { status: 'needs-human', step } });
+const flowIssues = (analyze, design, implement, selftest, parent = 'indeterminate') => [
+  task('F-1', parent),
+  sub('F-2', 'Analyze f', analyze, 'F-1'),
+  sub('F-3', 'Design f', design, 'F-1'),
+  sub('F-4', 'Implement f', implement, 'F-1'),
+  sub('F-5', 'Self test f', selftest, 'F-1'),
+];
+const flowCard = (events, issues, key = 'F-1') => phaseCard(buildBoard({ sprint: {}, issues, events }), key);
+
+test('flow: run-start analyze with analyze new and parent new -> analyze in progress and parent In Progress', () => {
+  const issues = [task('F-1', 'new'), sub('F-2', 'Analyze f', 'new', 'F-1'), sub('F-3', 'Design f', 'new', 'F-1')];
+  const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'analyze' })], issues);
+  assert.equal(card.phase, 'analyze');
+  assert.deepEqual(card.proposals, [
+    { issue: 'F-2', label: 'Analyze', to: 'indeterminate' },
+    { issue: 'F-1', label: 'Task (cha)', to: 'indeterminate' },
+  ]);
+});
+
+test('flow: a stale P2 status does not beat a newer run-start options (phase design)', () => {
+  const events = [stopAt('F-1', '2026-11-30T10:00:00Z', 'P2'), ev('F-1', '2026-11-30T11:00:00Z', 'run-start', { action: 'options' })];
+  const card = flowCard(events, flowIssues('done', 'new', 'new', 'new'));
+  assert.equal(card.phase, 'design');
+  assert.deepEqual(card.proposals, [{ issue: 'F-3', label: 'Design', to: 'indeterminate' }], 'Analyze is already Done here, so only Design moves');
+});
+
+test('flow: run-end without status keeps the old step, but its stepAt is older than the run-start -> action wins', () => {
+  const events = [
+    stopAt('F-1', '2026-11-30T10:00:00Z', 'P2'),
+    ev('F-1', '2026-11-30T11:00:00Z', 'run-start', { action: 'options' }),
+    ev('F-1', '2026-11-30T11:05:00Z', 'run-end', { action: 'options', exitCode: 0 }),
+  ];
+  const card = flowCard(events, flowIssues('indeterminate', 'new', 'new', 'new'));
+  assert.equal(card.step, 'P2', 'the old step is still shown');
+  assert.equal(card.phase, 'design', 'but the newer run-start picks the phase');
+});
+
+test('flow: a status newer than the last run-start wins over its action', () => {
+  const events = [ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'options' }), stopAt('F-1', '2026-11-30T11:00:00Z', 'P5')];
+  const card = flowCard(events, flowIssues('done', 'done', 'indeterminate', 'new'));
+  assert.equal(card.phase, 'implement');
+});
+
+test('flow: plan-ui while Design is In Progress proposes Implement, not Design -> Done', () => {
+  const events = [ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'plan-ui' })];
+  const card = flowCard(events, flowIssues('done', 'indeterminate', 'new', 'new'));
+  assert.equal(card.phase, 'implement');
+  assert.deepEqual(card.proposals, [{ issue: 'F-4', label: 'Implement', to: 'indeterminate' }]);
+});
+
+test('flow: plan-full (ranPlanFull) makes Design -> Done proposable', () => {
+  const events = [ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'plan-full' })];
+  const card = flowCard(events, flowIssues('done', 'indeterminate', 'new', 'new'));
+  assert.equal(card.phase, 'implement');
+  assert.deepEqual(card.proposals, [
+    { issue: 'F-3', label: 'Design', to: 'done' },
+    { issue: 'F-4', label: 'Implement', to: 'indeterminate' },
+  ]);
+});
+
+test('flow: step P7 (after the design review) makes Design -> Done proposable', () => {
+  const card = flowCard([stopAt('F-1', '2026-11-30T10:00:00Z', 'P7')], flowIssues('done', 'indeterminate', 'indeterminate', 'new'));
+  assert.equal(card.phase, 'implement');
+  assert.deepEqual(card.proposals, [{ issue: 'F-3', label: 'Design', to: 'done' }]);
+});
+
+test('flow: run-start test-checklist -> Implement Done, Self test In Progress', () => {
+  const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'test-checklist' })],
+    flowIssues('done', 'done', 'indeterminate', 'new'));
+  assert.equal(card.phase, 'selftest');
+  assert.deepEqual(card.proposals, [
+    { issue: 'F-4', label: 'Implement', to: 'done' },
+    { issue: 'F-5', label: 'Self test', to: 'indeterminate' },
+  ]);
+});
+
+test('flow: moved to the done column -> every open phase and the parent -> done', () => {
+  const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'move', { column: 'done' })],
+    flowIssues('done', 'indeterminate', 'new', 'indeterminate'));
+  assert.equal(card.column, 'done');
+  assert.deepEqual(card.proposals, [
+    { issue: 'F-3', label: 'Design', to: 'done' },
+    { issue: 'F-4', label: 'Implement', to: 'done' },
+    { issue: 'F-5', label: 'Self test', to: 'done' },
+    { issue: 'F-1', label: 'Task (cha)', to: 'done' },
+  ]);
+});
+
+test('flow: a parent already In Progress gets no parent item; a fully Done card proposes nothing', () => {
+  const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'plan-ui' })], flowIssues('done', 'done', 'new', 'new'));
+  assert.equal(card.proposals.some((p) => p.label === 'Task (cha)'), false);
+  const finished = [task('G-1', 'done'), sub('G-2', 'Analyze g', 'done', 'G-1'), sub('G-3', 'Implement g', 'done', 'G-1')];
+  assert.deepEqual(buildBoard({ sprint: {}, issues: finished, events: [] }).cards.find((c) => c.key === 'G-1').proposals, []);
+});
+
+test('flow: a review card never gets a parent item, even when moved to done', () => {
+  const issues = [task('R-1'), sub('R-8', 'Review Implement — R-1 x', 'indeterminate', 'R-1')];
+  const card = buildBoard({ sprint: {}, issues, events: [ev('R-8', '2026-11-30T10:00:00Z', 'move', { column: 'done' })] }).cards.find((c) => c.key === 'R-8');
+  assert.equal(card.type, 'review');
+  assert.deepEqual(card.proposals, []);
 });
 
 test('confluenceUrls: Confluence URLs from a wiki string or ADF, deduped', () => {

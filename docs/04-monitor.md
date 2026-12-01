@@ -59,13 +59,13 @@ Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement*
 - Chip của **pha hiện tại** được tô nổi (viền và màu accent). Dòng `Bước: <tên ngắn> (P5)` nằm ngay dưới dải.
 - Nút ⏱ log giờ có ô **Log vào** để chọn Task cha hoặc một sub-task pha; mặc định là sub-task của pha hiện tại. Giờ vẫn ghi vào sub-task đã chọn trên Jira khi bạn bấm Log (mỗi lần log một lần bấm, board không tự ghi Jira).
 - ⚠ nếu pha hiện tại chưa In Progress, hoặc một pha trước chưa Done (chỉ để nhắc, không đổi cột).
-- **Đề xuất đổi trạng thái**: cùng lúc đó thẻ hiện dòng `🔄 Đề xuất Jira: Design → Done · Implement → In Progress` và nút **Xem & xác nhận**. Pha trước chưa Done → đề xuất Done; sub-task của pha hiện tại còn To Do → đề xuất In Progress. Không có pha hiện tại thì không có đề xuất.
+- **Đề xuất đổi trạng thái**: khi thẻ có đề xuất, thẻ hiện dòng `🔄 Đề xuất Jira: Design → Done · Implement → In Progress` và nút **Xem & xác nhận**. Bảng đề xuất theo từng hành động nằm ở mục **Đề xuất theo luồng Implement** bên dưới. Không có pha hiện tại thì không có đề xuất.
 - Hộp xác nhận liệt kê từng thay đổi, đã tick sẵn. Bỏ tick mục không muốn đổi, rồi bấm **Ghi lên Jira**: chỉ lúc này board mới gửi lên Jira (tối đa 10 mục mỗi lần). Board không tự ghi và không có hẹn giờ ghi.
 - Nếu có mục lỗi, thông báo đỏ nêu rõ mục nào lỗi và vì sao; mục lỗi có nút **Thử lại** trong ⏳ Tiến trình. Khi không nhận được trả lời (hết thời gian chờ, mất kết nối), không có nút thử lại: Jira có thể đã đổi, hãy kiểm tra Jira trước.
 - Với `JIRA_ADAPTER=agent`, nút là **Xếp hàng gửi lên Jira**: thay đổi nằm trong `worklog-outbox.jsonl` và agent gửi ở lần đồng bộ tới. Thẻ chỉ đổi khi sprint được tải lại.
 - Sub-task không khớp pha nào, hoặc chứa "fix", bị bỏ qua. Sub-task Review vẫn là thẻ Review như cũ.
 
-Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`); nếu bước không thuộc pha nào có trên thẻ, lấy pha đầu tiên đang In Progress.
+Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`), hoặc từ hành động ▶ vừa chạy nếu hành động đó mới hơn bước (ACTION_PHASE). Nếu pha đó không có trên thẻ, lấy pha đầu tiên đang In Progress.
 
 | Bước | Pha |
 |---|---|
@@ -75,6 +75,32 @@ Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`); n
 | P9, P10, P13 | Self test |
 
 P11, P12, P14 và các bước R không thuộc pha nào. Khi đó dải dùng pha đang In Progress trên Jira.
+
+#### Đề xuất theo luồng Implement
+
+Board đề xuất ngay khi bạn bấm ▶ một hành động, không chờ agent báo bước. Luật này chỉ áp dụng cho thẻ Task (luồng Implement của tác giả); thẻ Review giữ như cũ. Board chỉ đề xuất, và chỉ khi bạn bấm **Ghi lên Jira** thì mới ghi.
+
+| Hành động ▶ (id) | Pha hiện tại | Đề xuất |
+|---|---|---|
+| `analyze` | Analyze | Analyze → In Progress |
+| `options`, `design`, `design-check`, `revise-design` | Design | Analyze → Done · Design → In Progress |
+| `plan-ui`, `plan-full`, `plan-critique`, `implement`, `self-review`, `fix` | Implement | Analyze, Design → Done (Design: xem luật dưới) · Implement → In Progress |
+| `test-checklist` | Self test | Implement → Done · Self test → In Progress |
+
+Luật bổ sung (mỗi mục chỉ xuất hiện khi trạng thái Jira hiện tại đúng như điều kiện, ví dụ Design → In Progress chỉ khi Design đang To Do):
+
+- **Task cha** (cùng thẻ, mục `Task (cha)` trong hộp xác nhận): khi thẻ có pha hiện tại và Task cha còn To Do, đề xuất Task cha → In Progress (đề xuất này xuất hiện sau các sub-task). Board không bao giờ đề xuất Done cho Task cha theo pha.
+- **Design → Done** chỉ được đề xuất khi design đã được duyệt: bước P7, pha Self test, hoặc đã chạy `plan-full` trên thẻ. Lý do: E1 cho phép làm phần UI song song khi design còn chờ review (D6), nên lúc đó Design chưa được coi là xong.
+- **Kéo thẻ sang cột Xong** (hoặc Jira đã Done): mọi sub-task pha chưa Done → Done, và Task cha chưa Done → Done (H1–H3).
+- Pha đến từ bước (`P…` trong status line) hoặc từ hành động ▶, cái nào mới hơn. Bước của một lần chạy trước không thắng một hành động ▶ mới hơn.
+- Thẻ không có pha hiện tại thì không có đề xuất, kể cả cho Task cha.
+
+Chưa làm (để sau):
+
+- **Design → In Review** (D5): cần thêm đích `review` vào hợp đồng transition (script, REST, agent).
+- **Integrate → Done** (I12) khi mở PR: chờ có hành động mở PR; hiện được gộp vào lúc kéo thẻ sang Xong.
+- **Thẻ Review → Done** (RD9b, RI11b) khi kéo thẻ Review sang Xong.
+- **Sub-task Fix Review Design / Fix Review Implement**: đang bị loại bởi `JIRA_EXCLUDE_REGEX`.
 
 Tên pha và regex khớp tên sub-task đổi được bằng `JIRA_PHASES` trong `monitor/.env`, dạng `Nhãn=regex;Nhãn=regex` (mặc định: `Analyze=analy[sz];Design=design;Implement=implement;Self test=self[\s-]?test|integrat`). Regex sai thì bỏ qua và dùng mặc định, server ghi cảnh báo ra console.
 

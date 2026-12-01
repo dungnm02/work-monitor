@@ -240,7 +240,9 @@ async function transitionIssues(body) {
   const card = state().cards.find((c) => c.key === b.key);
   if (!card) return [400, { ok: false, reason: `Không có thẻ ${b.key}` }];
   if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 10) return [400, { ok: false, reason: 'Cần từ 1 đến 10 sub-task' }];
+  // The card's phase sub-tasks, and its own key when it is a task (the parent: the Implement flow proposes it too).
   const subs = new Set((card.phases || []).map((p) => p.key));
+  if (card.type === 'task') subs.add(card.key);
   for (const it of b.items) {
     if (!it || typeof it.issue !== 'string' || !subs.has(it.issue)) return [400, { ok: false, reason: 'Sub-task không thuộc thẻ này' }];
     if (!TRANSITION_TO.has(it.to)) return [400, { ok: false, reason: 'Trạng thái đích không hợp lệ' }];
@@ -250,7 +252,7 @@ async function transitionIssues(body) {
   let warning;
   for (const it of b.items) {
     // Already in the target category (a stale dialog): nothing to write.
-    const current = card.phases.find((p) => p.key === it.issue);
+    const current = it.issue === card.key ? { statusCategory: card.statusCategory } : card.phases.find((p) => p.key === it.issue);
     if (current && current.statusCategory === it.to) {
       results.push({ issue: it.issue, ok: true, skipped: 'đã đúng trạng thái' });
       continue;

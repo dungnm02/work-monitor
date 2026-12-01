@@ -61,6 +61,22 @@ describe('TransitionDialog', () => {
     expect(screen.getByText('Self test · ABC-114: ○ To Do → In Progress')).toBeInTheDocument();
   });
 
+  it('the parent task row shows the card statusCategory as its current status', () => {
+    const state = withProposals();
+    state.cards = state.cards.map((c) =>
+      c.key === 'ABC-101'
+        ? {
+            ...c,
+            statusCategory: 'new',
+            proposals: [...(c.proposals ?? []), { issue: 'ABC-101', label: 'Task (cha)', to: 'indeterminate' }],
+          }
+        : c,
+    );
+    renderDialog(state);
+    expect(screen.getByText('Task (cha) · ABC-101: ○ To Do → In Progress')).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+  });
+
   it('confirm sends only the checked items', async () => {
     postMock.mockResolvedValue({ ok: true, results: [{ issue: 'ABC-109', ok: true }] });
     renderDialog(withProposals());

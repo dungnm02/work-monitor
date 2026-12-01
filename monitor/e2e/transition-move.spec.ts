@@ -112,3 +112,36 @@ test('a days-off box is saved and still ticked after a reload; it is put back af
   await page.locator('input[data-act="day-off"]').first().click();
   await expect(page.locator('input[data-act="day-off"]').first()).toBeChecked({ checked: before });
 });
+
+// ABC-105 is a To Do task with a new parent and an Analyze sub-task (ABC-117, To Do). Starting ▶ Phân tích makes Analyze
+// the card's phase, so the board proposes Analyze → In Progress and the parent (Task (cha)) → In Progress; confirm writes both.
+// It runs last in this file: the run needs a free WIP slot, and the drag test above has just moved ABC-101 out of "Bạn đang làm".
+test('starting Phân tích on ABC-105 proposes Analyze and the parent In Progress; confirm sends both', async ({ page }) => {
+  await page.goto('/');
+  const card = page.locator('article[data-key="ABC-105"]');
+  await expect(card).toBeVisible();
+
+  await card.getByRole('button', { name: /Chạy agent/ }).click();
+  await page.getByRole('menuitem').first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Chạy' }).click();
+  await expect(card.getByText('🔄 Đề xuất Jira: Analyze → In Progress · Task (cha) → In Progress')).toBeVisible();
+
+  await card.getByRole('button', { name: 'Xem & xác nhận' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Cập nhật trạng thái sub-task · ABC-105')).toBeVisible();
+  const rows = dialog.locator('label');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Analyze · ABC-117: ○ To Do → In Progress');
+  await expect(rows.nth(1)).toContainText('Task (cha) · ABC-105: ○ To Do → In Progress');
+
+  const posted = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/api/transition'));
+  await dialog.getByRole('button', { name: 'Ghi lên Jira' }).click();
+  expect((await posted).postDataJSON()).toEqual({
+    key: 'ABC-105',
+    items: [
+      { issue: 'ABC-117', to: 'indeterminate' },
+      { issue: 'ABC-105', to: 'indeterminate' },
+    ],
+  });
+  await expect(dialog.getByRole('status')).toHaveText('Đã cập nhật 2 sub-task');
+});

@@ -52,6 +52,8 @@ export const CardSchema = z
     step: z.string().nullish(),
     stepLabel: z.string().nullish(),
     phases: z.array(PhaseSchema),
+    // The task's own status on Jira (the parent in the transition dialog).
+    statusCategory: z.enum(['new', 'indeterminate', 'done']).optional(),
     phase: z.string().nullish(),
     phaseHint: z.string().nullish(),
     proposals: z.array(ProposalSchema).optional(),
