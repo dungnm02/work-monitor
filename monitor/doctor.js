@@ -58,6 +58,7 @@ async function jiraCheck(env, deps) {
   } catch (e) {
     // Agent adapter: no sprint file until the first sync — a warning, not a failure.
     if (adapter.name === 'agent') return { name: 'Jira', level: 'warn', detail: e.message, fix: 'Mở board và bấm "Tải lại sprint"' };
+    if (adapter.name === 'script') return { name: 'Jira', level: 'fail', detail: e.message, fix: 'Kiểm tra JIRA_SCRIPT_SPRINT trong monitor/.env và chạy thử lệnh đó (xem docs/08-jira-scripts.md)' };
     return { name: 'Jira', level: 'fail', detail: e.message, fix: 'Kiểm tra JIRA_BASE_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_BOARD_ID trong monitor/.env' };
   } finally {
     clearTimeout(timer);

@@ -1,0 +1,110 @@
+# Jira qua script (`JIRA_ADAPTER=script`)
+
+Ngày: 2026-12-01 · Thiết kế: [superpowers/specs/2026-12-01-jira-script-adapter-design.md](superpowers/specs/2026-12-01-jira-script-adapter-design.md)
+
+## Mục đích
+
+Ở công ty, adapter `agent` chạy skill Jira qua browser nên **rất chậm**. Chế độ `script` cho phép gọi thẳng một script để đọc sprint, log work và chuyển status. Monitor **chỉ định nghĩa contract và gọi script**. Script do bạn tự viết, bằng ngôn ngữ và cách vào Jira nào cũng được. Repo này không chứa script Jira của công ty.
+
+Chế độ này chạy như `rest`: không có hàng đợi (`queued`) và không có bước đồng bộ (`sync`). Thao tác ghi chạy **ngay** khi bạn bấm xác nhận trên board.
+
+## Cấu hình
+
+Thêm vào `monitor/.env` hoặc `monitor/profiles/<profile>.env`:
+
+```
+JIRA_ADAPTER=script
+JIRA_SCRIPT_SPRINT=node C:\jira\get-sprint.js
+JIRA_SCRIPT_WORKLOG=python C:\jira\log-work.py
+JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
+# Tuỳ chọn: thời gian tối đa cho một lần gọi (giây), mặc định 60
+# JIRA_SCRIPT_TIMEOUT_SECONDS=60
+```
+
+- Mỗi giá trị là **một dòng lệnh đầy đủ**, có thể kèm interpreter và đối số. Lệnh chạy qua shell của hệ điều hành: `cmd` trên Windows, `sh` trên Linux/macOS. Nếu đường dẫn có dấu cách, hãy đặt trong dấu ngoặc kép.
+- Thiếu biến của thao tác nào thì chỉ thao tác đó lỗi, với thông báo `Chưa cấu hình JIRA_SCRIPT_…`. Ví dụ chỉ khai báo `JIRA_SCRIPT_SPRINT` thì board đọc được sprint, còn log work và chuyển status báo lỗi.
+- Monitor truyền nguyên biến môi trường của nó cho script. Token, URL… do script tự đọc. Monitor không biết và không cần biết.
+
+## Quy tắc chung cho mọi script
+
+| | Quy tắc |
+|---|---|
+| Đầu vào | Đúng **một** object JSON (UTF-8) qua stdin, sau đó stdin đóng |
+| Đầu ra | Thành công: exit `0`. Script lấy sprint phải in JSON ra stdout. Script ghi có thể in gì ra stdout/stderr, monitor bỏ qua |
+| Lỗi | Exit khác `0`. **Dòng không rỗng cuối cùng của stderr** là thông báo hiện trên board, cắt còn 300 ký tự. Nếu stderr rỗng thì hiện `Script lỗi (exit N)` |
+| Timeout | Quá `JIRA_SCRIPT_TIMEOUT_SECONDS` (mặc định 60) thì monitor dừng script cùng mọi process con của nó và báo `Script quá N giây, đã dừng`. Script ghi có thể đã gửi lên Jira trước khi bị dừng: kiểm tra Jira trước khi bấm lại |
+| Lặp lại | Monitor gọi mỗi thao tác ghi **một lần**, không tự thử lại. Script không cần tự xử lý gọi trùng |
+
+## 1. Lấy sprint: `JIRA_SCRIPT_SPRINT`
+
+Đầu vào: `{}`
+
+Đầu ra (stdout): sprint đang chạy và mọi issue trong đó được giao cho bạn, kể cả sub-task. Shape giống hệt file sprint của adapter `agent`:
+
+```json
+{
+  "sprint": { "name": "Sprint 12", "start": "2026-11-30T00:00:00Z", "end": "2026-12-11T23:59:59Z" },
+  "issues": [
+    { "key": "ABC-101", "summary": "title", "subtask": false, "statusCategory": "new | indeterminate | done",
+      "parentKey": null, "url": "https://jira.example/browse/ABC-101", "description": "plain text, giữ mọi URL",
+      "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30" }
+  ]
+}
+```
+
+- Thời gian tính bằng **giây**. Ngày theo dạng `YYYY-MM-DD`. Trường nào không đọc được thì để `null`.
+- Không có sprint đang chạy thì trả `{ "sprint": null, "issues": [] }`.
+- Monitor lọc kết quả như adapter `agent`: bỏ issue không có `key`, trường sai kiểu thành `null`.
+- Stdout không phải JSON, hoặc không có mảng `issues`, thì monitor báo `Script sprint trả về sai định dạng` và board giữ sprint đọc được lần trước.
+
+## 2. Log work: `JIRA_SCRIPT_WORKLOG`
+
+Đầu vào:
+
+```json
+{ "key": "ABC-102", "minutes": 90, "started": "2026-12-01T09:00:00.000+0700",
+  "comment": "text, có thể rỗng", "remainingMinutes": 120 }
+```
+
+- `started` theo định dạng worklog của Jira (`jiraStarted` trong `monitor/lib/time.js`).
+- `remainingMinutes`: khác `null` thì đặt Remaining bằng số phút đó. Bằng `null` thì để Jira tự trừ (tương đương `adjustEstimate=auto`).
+
+## 3. Chuyển status: `JIRA_SCRIPT_TRANSITION`
+
+Đầu vào:
+
+```json
+{ "key": "ABC-103", "to": "indeterminate" }
+```
+
+- `to` là `"indeterminate"` (In Progress) hoặc `"done"` (Done). Script tự tìm transition có status đích thuộc nhóm đó.
+- Không có transition phù hợp thì exit khác `0`, kèm lý do ở dòng cuối stderr.
+
+## Ví dụ: `get-sprint.js` (chỉ minh hoạ I/O)
+
+Skeleton này chỉ cho thấy cách đọc stdin và in stdout đúng shape. Nó không gọi Jira:
+
+```js
+// get-sprint.js — đọc stdin (JSON), in JSON ra stdout
+let input = '';
+process.stdin.on('data', (d) => (input += d));
+process.stdin.on('end', () => {
+  // Chỗ này: gọi Jira bằng cách của bạn (token đọc từ biến môi trường)
+  const result = { sprint: null, issues: [] };
+  process.stdout.write(JSON.stringify(result));
+});
+```
+
+Lỗi thì ghi một dòng ra stderr rồi thoát khác `0`:
+
+```js
+process.stderr.write('Không đăng nhập được Jira\n');
+process.exit(1);
+```
+
+## Kiểm tra
+
+- `npm run doctor` (hoặc `doctor:<profile>`) chạy thử lệnh `JIRA_SCRIPT_SPRINT`. Lỗi hiện ở dòng Jira kèm gợi ý.
+- Chạy thử lệnh trong terminal trước: `echo {} | <lệnh JIRA_SCRIPT_SPRINT>` rồi kiểm tra stdout có JSON đúng shape.
+
+> ⚠️ Chưa thử với Jira công ty. Contract này được kiểm tra bằng script fixture trong `monitor/test/jira-script.test.js`.

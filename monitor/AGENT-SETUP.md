@@ -26,9 +26,10 @@ Ask for all of these in one message, then wait for the answers.
 | Profile: `home` or `company`? | Picks `npm run doctor:<profile>` / `start:<profile>` |
 | Which harness CLIs are installed and logged in here (`claude`, `gemini`, `codex`, `opencode`)? | Runner + hooks; you will not install any |
 | Path of the FE repo the agents will work in (`RUNNER_REPO`), and its base branch (`RUNNER_BASE_BRANCH`) | Leave the runner off if the human says so |
-| Jira mode: `rest` (API token), `agent` (company skill through a browser) or `mock` | `JIRA_ADAPTER` |
+| Jira mode: `rest` (API token), `agent` (company skill through a browser), `script` (client commands) or `mock` | `JIRA_ADAPTER` |
 | For `rest`: `JIRA_BASE_URL`, `JIRA_BOARD_ID`, `JIRA_EMAIL` (the human writes `JIRA_TOKEN` into `.env` themselves) | Jira REST |
 | For `agent`: the company Jira skill's name, if known (`JIRA_SYNC_SKILL`) | Sync run |
+| For `script`: the three commands (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), if the human gives them | `docs/08-jira-scripts.md` |
 | Install hooks for which harnesses? | Step 5 |
 
 A value the human does not know stays unset. Mention it in the report; do not invent one.

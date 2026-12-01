@@ -25,6 +25,16 @@ test('rest adapter that throws on build -> Jira fail', async () => {
   assert.match(jira.detail, /JIRA_TOKEN/);
 });
 
+test('script adapter whose sprint command fails -> Jira fail, fix names JIRA_SCRIPT_SPRINT', async () => {
+  // Real adapterFromEnv: no JIRA_SCRIPT_SPRINT set, so getSprint rejects.
+  const checks = await runChecks({ JIRA_ADAPTER: 'script' }, okDeps({
+    adapterFromEnv: require('../lib/jira').adapterFromEnv,
+  }));
+  const jira = find(checks, 'Jira');
+  assert.equal(jira.level, 'fail');
+  assert.match(jira.fix, /JIRA_SCRIPT_SPRINT/);
+});
+
 test('mock adapter with a sprint -> Jira warn, detail names the sprint', async () => {
   const checks = await runChecks({}, okDeps({
     adapterFromEnv: () => ({ name: 'mock', getSprint: async () => ({ sprint: { name: 'S1' }, issues: [{}] }) }),
