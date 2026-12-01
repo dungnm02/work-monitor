@@ -26,6 +26,14 @@ vi.mock('../features/doc', async () => {
   return { DocDialog };
 });
 
+// The log chunk fails to load, as it does when the web build changed while the page was open (the old chunk is gone).
+// The lazy loader reads `LogDialog` from the module, so the read is what fails: the import promise rejects as it would.
+vi.mock('../features/log', () => ({
+  get LogDialog(): never {
+    throw new Error('chunk 404');
+  },
+}));
+
 function Harness() {
   const { open, close } = useDialog();
   return (
@@ -196,5 +204,59 @@ describe('DialogHost', () => {
 
     expect(seen.aborted).toEqual(['analysis.md']);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+function OpenLog() {
+  const { open } = useDialog();
+  return (
+    <>
+      <button type="button" onClick={() => open({ kind: 'log', key: 'ABC-1' })}>
+        mở log
+      </button>
+      <p>bảng vẫn hiện</p>
+    </>
+  );
+}
+
+describe('a dialog chunk that fails to load', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('shows a reload prompt in the dialog; the rest of the board stays', async () => {
+    // React logs the render error it caught: silenced here, the test expects it.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DialogProvider>
+          <OpenLog />
+          <DialogHost />
+        </DialogProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText('mở log'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không mở được cửa sổ này — có thể board vừa được cập nhật.');
+    expect(screen.getByText('bảng vẫn hiện')).toBeInTheDocument();
+  });
+
+  it('the reload button reloads the page', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DialogProvider>
+          <OpenLog />
+          <DialogHost />
+        </DialogProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText('mở log'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tải lại trang' }));
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });
