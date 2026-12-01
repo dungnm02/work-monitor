@@ -6,7 +6,8 @@
     "node": ">=22.12"
   },
   "workspaces": [
-    "monitor/web"
+    "monitor/web",
+    "monitor/shared"
   ],
   "scripts": {
     "start": "node --env-file-if-exists=monitor/.env monitor/server.js",
@@ -19,7 +20,7 @@
     "dev": "npm run dev -w @work-monitor/web",
     "typecheck": "npm run typecheck -w @work-monitor/web",
     "lint": "biome check monitor/web/app monitor/e2e",
-    "test": "node --test monitor/test/*.test.js && npm run test -w @work-monitor/web",
+    "test": "node --test monitor/test/*.test.js && npm run test -w @work-monitor/web && npm run test -w @work-monitor/shared",
     "e2e": "playwright test -c monitor/e2e",
     "verify": "npm test"
   },

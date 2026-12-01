@@ -1,0 +1,185 @@
+// Schemas for GET /api/state and the SSE stream. Field types follow monitor/lib/board.js (buildBoard) and server.js (state()).
+// Objects are .passthrough(): a field the server adds later must not blank the board. Fields the server may omit are optional.
+import { z } from 'zod';
+
+const hours = z.number().nullish();
+
+export const PhaseSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    key: z.string(),
+    title: z.string().nullish(),
+    statusCategory: z.string(),
+    url: z.string().nullish(),
+    oe: hours,
+    remaining: hours,
+    logged: hours,
+  })
+  .passthrough();
+export type Phase = z.infer<typeof PhaseSchema>;
+
+export const ProposalSchema = z.object({ issue: z.string(), label: z.string(), to: z.string() }).passthrough();
+export type Proposal = z.infer<typeof ProposalSchema>;
+
+// Agent docs are files (open in the doc dialog); Jira/Confluence links are external (http(s) only, checked by the UI).
+export const DocLinkSchema = z.union([
+  z.object({ label: z.string(), file: z.string() }).passthrough(),
+  z.object({ label: z.string(), href: z.string() }).passthrough(),
+]);
+export type DocLink = z.infer<typeof DocLinkSchema>;
+
+export const TimeBadgeSchema = z
+  .object({
+    text: z.string(),
+    label: z.string(),
+    level: z.string(),
+    flags: z.array(z.object({ id: z.string(), level: z.string(), text: z.string() }).passthrough()),
+  })
+  .passthrough()
+  .nullable();
+
+export const StallSchema = z.object({ minutes: z.number() }).passthrough().nullable();
+
+export const CardSchema = z
+  .object({
+    key: z.string(),
+    title: z.string(),
+    type: z.string().nullish(),
+    column: z.string(),
+    reason: z.string().nullish(),
+    step: z.string().nullish(),
+    stepLabel: z.string().nullish(),
+    phases: z.array(PhaseSchema),
+    phase: z.string().nullish(),
+    phaseHint: z.string().nullish(),
+    proposals: z.array(ProposalSchema).optional(),
+    queuedTransitions: z.array(ProposalSchema).optional(),
+    next: z.string().nullish(),
+    skill: z.string().nullish(),
+    mode: z.string().nullish(),
+    findings: z.unknown().optional(),
+    size: z.string().nullish(),
+    urgent: z.boolean().optional(),
+    blocked: z.boolean().optional(),
+    since: z.string().nullish(),
+    repo: z.string().nullish(),
+    url: z.string().nullish(),
+    docs: z.array(DocLinkSchema),
+    cwd: z.string().nullish(),
+    oe: hours,
+    remaining: hours,
+    logged: hours,
+    loggedTotal: hours,
+    due: z.string().nullish(),
+    start: z.string().nullish(),
+    analyzerSize: z.number().nullish(),
+    analyzed: z.boolean().optional(),
+    time: TimeBadgeSchema.optional(),
+    stall: StallSchema.optional(),
+    // Set only when a runner is configured (server.js state()).
+    worktree: z.boolean().optional(),
+    running: z.boolean().optional(),
+    silent: z.boolean().optional(),
+    lastOutputAt: z.string().nullish(),
+    hasLog: z.boolean().optional(),
+    resumable: z.array(z.string()).nullish(),
+    suggest: z.string().nullish(),
+  })
+  .passthrough();
+export type Card = z.infer<typeof CardSchema>;
+
+export const ColumnSchema = z.string();
+
+export const WipSchema = z
+  .object({
+    slots: z.number(),
+    reviews: z.number(),
+    limit: z.number(),
+    reviewLimit: z.number(),
+    over: z.boolean(),
+  })
+  .passthrough();
+export type Wip = z.infer<typeof WipSchema>;
+
+export const CapacitySchema = z
+  .object({
+    week: z.string(),
+    daysOff: z.array(z.string()),
+    hours: z.number(),
+    committed: z.number(),
+    logged: z.number(),
+    remaining: z.number(),
+    left: z.number(),
+    warnings: z.array(z.string()),
+  })
+  .passthrough();
+export type Capacity = z.infer<typeof CapacitySchema>;
+
+export const SprintSchema = z
+  .object({ name: z.string(), start: z.string().nullish(), end: z.string().nullish() })
+  .passthrough()
+  .nullable();
+
+export const JiraInfoSchema = z
+  .object({ adapter: z.string(), error: z.string().nullable() })
+  .passthrough();
+export type JiraInfo = z.infer<typeof JiraInfoSchema>;
+
+export const AgentSchema = z
+  .object({
+    name: z.string(),
+    description: z.string().nullish(),
+    actions: z.array(z.string()),
+    review: z.boolean(),
+    enabled: z.boolean().optional(),
+    harness: z.string().nullish(),
+    model: z.string().nullish(),
+    defaultHarness: z.string().nullish(),
+  })
+  .passthrough();
+export type Agent = z.infer<typeof AgentSchema>;
+
+export const RunningSchema = z
+  .object({
+    key: z.string(),
+    action: z.string(),
+    harness: z.string().nullish(),
+    startedAt: z.string(),
+    lastOutputAt: z.string(),
+    silent: z.boolean(),
+  })
+  .passthrough();
+export type Running = z.infer<typeof RunningSchema>;
+
+export const RunnerInfoSchema = z.union([
+  z.object({ enabled: z.literal(false) }).passthrough(),
+  z
+    .object({
+      enabled: z.literal(true),
+      repo: z.string().nullish(),
+      harness: z.string().nullish(),
+      reviewHarness: z.string().nullish(),
+      harnesses: z.array(z.string()).optional(),
+      harnessInfo: z.record(z.string(), z.unknown()).optional(),
+      actions: z.array(z.object({ id: z.string(), label: z.string(), skill: z.string() }).passthrough()).optional(),
+      agents: z.array(AgentSchema).optional(),
+      running: z.array(RunningSchema).optional(),
+    })
+    .passthrough(),
+]);
+export type RunnerInfo = z.infer<typeof RunnerInfoSchema>;
+
+export const BoardStateSchema = z
+  .object({
+    sprint: SprintSchema,
+    columns: z.array(ColumnSchema),
+    cards: z.array(CardSchema),
+    wip: WipSchema,
+    capacity: CapacitySchema.optional(),
+    jira: JiraInfoSchema.optional(),
+    runner: RunnerInfoSchema.optional(),
+    generatedAt: z.string().optional(),
+  })
+  .passthrough();
+export type BoardState = z.infer<typeof BoardStateSchema>;
