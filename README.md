@@ -30,6 +30,7 @@ docs/
   03-workflow-rebuild.md    luồng mới + đánh giá khả thi + MVP
   04-monitor.md             thiết kế web kanban monitor
   05-agent-runner.md        chạy agent từ board
+  08-jira-scripts.md        contract Jira qua script (JIRA_ADAPTER=script)
 .agents/skills/           9 skill (nguồn duy nhất) — Codex, Gemini CLI, Antigravity đọc trực tiếp
 .claude/skills  →         junction tới .agents/skills cho Claude Code (git-ignored)
 templates/                file copy vào từng repo FE
