@@ -6,13 +6,18 @@ import { DialogHost, DialogProvider, useDialog } from './dialog';
 const seen = vi.hoisted(() => ({ aborted: [] as string[] }));
 vi.mock('../features/doc', async () => {
   const React = await import('react');
-  function DocDialog({ file }: { key: string; file: string }) {
+  function DocDialog({ request }: { request: { key: string; file: string } }) {
+    const { key, file } = request;
     React.useEffect(() => {
       const controller = new AbortController();
       controller.signal.addEventListener('abort', () => seen.aborted.push(file));
       return () => controller.abort();
     }, [file]);
-    return <p>tài liệu {file}</p>;
+    return (
+      <p>
+        tài liệu {file} của {key}
+      </p>
+    );
   }
   return { DocDialog };
 });
@@ -47,16 +52,22 @@ describe('DialogHost', () => {
   // Vitest runs without globals, so Testing Library does not clean up between tests by itself.
   afterEach(cleanup);
 
+  it('passes the whole request, task key included, to the dialog', () => {
+    renderHost();
+    fireEvent.click(screen.getByText('mở doc'));
+    expect(screen.getByText('tài liệu analysis.md của ABC-1')).toBeTruthy();
+  });
+
   it('a new request replaces the open dialog and aborts the old one', () => {
     seen.aborted = [];
     renderHost();
 
     fireEvent.click(screen.getByText('mở doc'));
-    expect(screen.getByText('tài liệu analysis.md')).toBeInTheDocument();
+    expect(screen.getByText('tài liệu analysis.md của ABC-1')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('mở báo cáo'));
     expect(seen.aborted).toEqual(['analysis.md']);
-    expect(screen.queryByText('tài liệu analysis.md')).not.toBeInTheDocument();
+    expect(screen.queryByText('tài liệu analysis.md của ABC-1')).not.toBeInTheDocument();
     expect(screen.getByText('Đang xây dựng')).toBeInTheDocument();
   });
 
