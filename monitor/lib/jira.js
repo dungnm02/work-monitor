@@ -120,6 +120,15 @@ function adapterFromEnv(env = process.env, opts = {}) {
       onDone: opts.onDone,
     });
   }
+  if (env.JIRA_ADAPTER === 'script') {
+    // Lazy require: keeps the script adapter's dependencies out of this file's load path.
+    return require('./jira-script').scriptAdapter({
+      sprint: env.JIRA_SCRIPT_SPRINT,
+      worklog: env.JIRA_SCRIPT_WORKLOG,
+      transition: env.JIRA_SCRIPT_TRANSITION,
+      timeoutMs: Number(env.JIRA_SCRIPT_TIMEOUT_SECONDS || 60) * 1000,
+    });
+  }
   if ((env.JIRA_ADAPTER || 'mock') === 'rest') {
     return restAdapter({ base: env.JIRA_BASE_URL, email: env.JIRA_EMAIL, token: env.JIRA_TOKEN, boardId: env.JIRA_BOARD_ID, startField: env.JIRA_START_FIELD || undefined });
   }
