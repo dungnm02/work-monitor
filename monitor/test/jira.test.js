@@ -135,6 +135,16 @@ test('adapter selection and missing config', () => {
   assert.throws(() => adapterFromEnv({ JIRA_ADAPTER: 'rest', JIRA_BASE_URL: 'x' }), /JIRA_EMAIL/);
 });
 
+test('script adapter: a bad JIRA_SCRIPT_TIMEOUT_SECONDS falls back to 60 s, not an instant timeout', async () => {
+  // A 0.3 s script must succeed: with NaN ms the timer would fire at once and reject.
+  const sprint = `sleep 0.3; echo '{"issues":[]}'`;
+  for (const bad of ['abc', '0', '-5']) {
+    const adapter = adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: sprint, JIRA_SCRIPT_TIMEOUT_SECONDS: bad });
+    const data = await adapter.getSprint();
+    assert.deepEqual(data.issues, [], `timeout ${bad}`);
+  }
+});
+
 test('rest transition: picks the first transition whose target is in the category, POSTs its id', async () => {
   const transitions = [
     { id: '11', to: { statusCategory: { key: 'new' } } },
