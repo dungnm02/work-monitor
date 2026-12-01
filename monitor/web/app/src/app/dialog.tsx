@@ -34,6 +34,9 @@ const TITLES: Record<DialogKind, string> = {
   skill: '✎ Sửa skill',
 };
 
+// Dialogs that need the full width (side-by-side diff). Others use the default width.
+const WIDE: ReadonlySet<DialogKind> = new Set<DialogKind>(['diff']);
+
 // One component per kind. Each feature folder exports its own <Kind>Dialog.
 const DIALOGS: { [K in DialogKind]: ComponentType<DialogOf<K>> } = {
   doc: DocDialog,
@@ -97,7 +100,7 @@ export function DialogHost() {
         <Dialog.Overlay className="fixed inset-0 bg-black/40" />
         {current && Current && (
           <Dialog.Content
-            className="fixed left-1/2 top-1/2 max-h-[90vh] w-[min(960px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-lg bg-panel text-text shadow-xl"
+            className={`fixed left-1/2 top-1/2 max-h-[90vh] ${WIDE.has(current.kind) ? 'w-[96vw]' : 'w-[min(960px,94vw)]'} -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-lg bg-panel text-text shadow-xl`}
             aria-describedby={undefined}
           >
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
