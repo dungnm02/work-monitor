@@ -14,6 +14,7 @@
     { "key": "ABC-114", "summary": "Self test SSO login", "subtask": true, "statusCategory": "new", "parentKey": "ABC-101", "oe": 3600, "remaining": 3600, "logged": 0 },
     { "key": "ABC-115", "summary": "Analyze order filter", "subtask": true, "statusCategory": "done", "parentKey": "ABC-102", "oe": 3600, "remaining": 0, "logged": 3600 },
     { "key": "ABC-116", "summary": "Design order filter", "subtask": true, "statusCategory": "indeterminate", "parentKey": "ABC-102", "oe": 7200, "remaining": 7200, "logged": 0 },
+    { "key": "ABC-117", "summary": "Analyze notification settings", "subtask": true, "statusCategory": "new", "parentKey": "ABC-105", "oe": 3600, "remaining": 3600, "logged": 0 },
 
     { "key": "ABC-110", "summary": "Review ABC-090 Upload avatar", "subtask": false, "statusCategory": "indeterminate" },
     { "key": "ABC-111", "summary": "Review Implement — ABC-090 Upload avatar", "subtask": true, "statusCategory": "indeterminate", "parentKey": "ABC-110", "oe": 7200, "remaining": 7200 },

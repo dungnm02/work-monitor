@@ -412,7 +412,7 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
     ['no items', { key: 'ABC-101', items: [] }, /1 đến 10/],
     ['11 items', { key: 'ABC-101', items: Array.from({ length: 11 }, () => ({ issue: 'ABC-109', to: 'done' })) }, /1 đến 10/],
     ['issue of another card', { key: 'ABC-101', items: [{ issue: 'ABC-116', to: 'done' }] }, /Sub-task không thuộc thẻ/],
-    ['the card itself', { key: 'ABC-101', items: [{ issue: 'ABC-101', to: 'done' }] }, /Sub-task không thuộc thẻ/],
+    ['the parent of another card', { key: 'ABC-101', items: [{ issue: 'ABC-102', to: 'done' }] }, /Sub-task không thuộc thẻ/],
     ['to new', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'new' }] }, /Trạng thái đích/],
     ['to string', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 5 }] }, /Trạng thái đích/],
     ['null body', null, /Mã task/],
@@ -521,6 +521,55 @@ test('agent queue: a queued change is shown as queued, not as a proposal; the sa
   c = await card('ABC-101');
   assert.deepEqual(c.queuedTransitions.map((q) => q.issue), ['ABC-109', 'ABC-114']);
   assert.deepEqual(c.proposals, []);
+});
+
+test('transition: the parent task key is accepted like a sub-task; another card\'s parent is refused (WM-26 flow)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
+  const { post, card } = await startMock(t, events);
+  const eventCount = () => fs.readFileSync(events, 'utf8').trim().split('\n').filter((l) => JSON.parse(l).event === 'transition').length;
+
+  // ABC-101 (the parent) is In Progress on Jira: asking for In Progress again is a no-op, judged by the parent's statusCategory.
+  assert.equal((await card('ABC-101')).statusCategory, 'indeterminate');
+  assert.deepEqual(await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-101', to: 'indeterminate' }] }), [200, { ok: true, results: [{ issue: 'ABC-101', ok: true, skipped: 'đã đúng trạng thái' }], queued: false }]);
+  assert.equal(eventCount(), 0);
+
+  const [code, out] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-101', to: 'done' }] });
+  assert.deepEqual([code, out.ok, out.results], [200, true, [{ issue: 'ABC-101', ok: true }]]);
+  let c = await card('ABC-101');
+  for (let i = 0; i < 30 && c.statusCategory !== 'done'; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    c = await card('ABC-101');
+  }
+  assert.equal(c.statusCategory, 'done', 'the mock applied the parent change');
+  const tr = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.event === 'transition');
+  assert.deepEqual(tr.map(({ task, issue, to }) => ({ task, issue, to })), [{ task: 'ABC-101', issue: 'ABC-101', to: 'done' }]);
+
+  // The parent of another card is still refused: only this card's sub-tasks and its own key.
+  const [code2, out2] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-102', to: 'done' }] });
+  assert.deepEqual([code2, out2.ok], [400, false]);
+  assert.match(out2.reason, /Sub-task không thuộc thẻ này/);
+});
+
+test('agent queue: the parent task change waits in the outbox like a sub-task, and shows as queued (WM-26 flow)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const dir = path.join(tmp, 'agent');
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, '');
+  const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
+  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+
+  // ABC-102: parent To Do, Design In Progress -> the parent is proposed In Progress.
+  assert.deepEqual((await card('ABC-102')).proposals, [{ issue: 'ABC-102', label: 'Task (cha)', to: 'indeterminate' }]);
+  const [code, out] = await post('/api/transition', { key: 'ABC-102', items: [{ issue: 'ABC-102', to: 'indeterminate' }] });
+  assert.deepEqual([code, out.queued], [200, true]);
+  assert.deepEqual(outbox().map((l) => [l.type, l.key, l.to]), [['transition', 'ABC-102', 'indeterminate']]);
+  const c = await card('ABC-102');
+  assert.deepEqual(c.queuedTransitions, [{ issue: 'ABC-102', label: 'Task (cha)', to: 'indeterminate' }]);
+  assert.deepEqual(c.proposals, [], 'the queued parent change is no longer a proposal');
 });
 
 // Web: the new build (monitor/web/dist) at /, its assets under /assets/, the old board at /legacy, /next redirects to /.

@@ -63,4 +63,12 @@ describe('BoardStateSchema', () => {
     jira.jira = { ...(jira.jira as object), context: 'yes' };
     expect(BoardStateSchema.safeParse(jira).success).toBe(false);
   });
+
+  it('accepts the parent task statusCategory (new, indeterminate, done), not any other value', () => {
+    const state = cloneFixture();
+    state.cards[0] = { ...state.cards[0], statusCategory: 'indeterminate' };
+    expect(BoardStateSchema.safeParse(state).success).toBe(true);
+    state.cards[0] = { ...state.cards[0], statusCategory: 'In Progress' };
+    expect(BoardStateSchema.safeParse(state).success).toBe(false);
+  });
 });

@@ -70,7 +70,12 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
   const [snap] = useState(() => {
     const state = queryClient.getQueryData<BoardState>(STATE_KEY);
     const card = state?.cards.find((c) => c.key === key);
-    return { agent: state?.jira?.adapter === 'agent', phases: card?.phases ?? [], items: (card?.proposals ?? []) as Item[] };
+    return {
+      agent: state?.jira?.adapter === 'agent',
+      phases: card?.phases ?? [],
+      parentStatus: card?.statusCategory ?? '',
+      items: (card?.proposals ?? []) as Item[],
+    };
   });
   const [picked, setPicked] = useState<boolean[]>(() => snap.items.map(() => true));
   const [busy, setBusy] = useState(false);
@@ -122,8 +127,9 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
           <p className="mb-3 mt-1 text-sm text-muted">{note}</p>
           <div className="flex flex-col gap-2">
             {snap.items.map((item, i) => {
+              // The parent task (its key) shows the card's own status; a sub-task shows its phase status.
               const ph = snap.phases.find((p) => p.key === item.issue);
-              const from = FROM[ph?.statusCategory ?? ''] ?? '';
+              const from = FROM[item.issue === key ? snap.parentStatus : (ph?.statusCategory ?? '')] ?? '';
               const r = outcome?.results.get(item.issue);
               return (
                 <label key={item.issue} className="flex flex-wrap items-center gap-2 text-sm">
