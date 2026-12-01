@@ -67,7 +67,7 @@ describe('Header and banners', () => {
     );
     expect(screen.queryByRole('button', { name: /Agents/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Báo cáo/ }));
-    expect(await screen.findByText('📋 Báo cáo estimate')).toBeInTheDocument();
+    expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('shows the Jira error in a banner', () => {

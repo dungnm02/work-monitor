@@ -70,7 +70,7 @@ describe('Board', () => {
     );
     const card = screen.getByText('ABC-101').closest('article') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: /analysis\.md/ }));
-    expect(await screen.findByRole('heading', { name: '📄 analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 

@@ -181,11 +181,11 @@ describe('AgentsDialog', () => {
     await waitFor(() => expect(within(rowOf('requirement-analyzer')).getByLabelText('Model')).toHaveValue('o3'));
   });
 
-  it('opens the skill editor for the row with ✎ Sửa skill', async () => {
+  it('opens the skill editor for the row with Sửa skill', async () => {
     getMock.mockResolvedValue({ ok: true, name: 'code-reviewer', version: 'v1', description: 'd', preamble: '', sections: [] });
     renderAgents();
 
-    fireEvent.click(within(rowOf('code-reviewer')).getByRole('button', { name: '✎ Sửa skill' }));
+    fireEvent.click(within(rowOf('code-reviewer')).getByRole('button', { name: 'Sửa skill' }));
 
     expect(await screen.findByLabelText('Description')).toBeInTheDocument();
     expect(getMock).toHaveBeenCalledWith('/api/skill?name=code-reviewer', undefined, expect.anything());

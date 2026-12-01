@@ -111,3 +111,16 @@ export const Search = (p: IconProps) => (
     <path d="M21 21l-4.3-4.3" />
   </Icon>
 );
+
+export const Doc = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+    <path d="M14 3v6h6M9 13h6M9 17h4" />
+  </Icon>
+);
+
+export const Close = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Icon>
+);

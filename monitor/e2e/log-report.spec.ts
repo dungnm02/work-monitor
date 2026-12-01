@@ -1,8 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 
 // The new board (/). ABC-101 lists 📄 analysis.md (shared fixture), so the doc dialog can open here.
-const REPORT_TITLE_COPIED = '📋 Báo cáo estimate (đã copy)';
-const DOC_TITLE = '📄 analysis.md · ABC-101 (chỉ đọc)';
+const REPORT_TITLE_COPIED = 'Báo cáo estimate (đã copy)';
+const DOC_TITLE = 'analysis.md · ABC-101 (chỉ đọc)';
 
 async function openReport(page: Page) {
   await page.getByRole('button', { name: /Báo cáo/ }).click();

@@ -26,7 +26,7 @@ describe('DocDialog', () => {
 
     renderDoc();
 
-    expect(screen.getByRole('heading', { name: '📄 review-findings.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'review-findings.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
     expect(screen.getByText('Đang tải…')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Kết quả' })).toBeInTheDocument();
     expect(screen.getByText('mục một')).toBeInTheDocument();

@@ -50,7 +50,7 @@ describe('DiffDialog', () => {
     mocks.getText.mockResolvedValue(SRC);
     renderDialog({ kind: 'diff', key: 'ABC-101' });
 
-    expect(await screen.findByText('🔀 Diff · ABC-101 (chỉ đọc)')).toBeInTheDocument();
+    expect(await screen.findByText('Diff · ABC-101 (chỉ đọc)')).toBeInTheDocument();
     expect(mocks.getText).toHaveBeenCalledWith('/api/diff?key=ABC-101', expect.anything());
   });
 

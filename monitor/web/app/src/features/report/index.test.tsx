@@ -58,7 +58,7 @@ describe('ReportDialog', () => {
 
     await act(async () => screen.getByText('mở báo cáo').click());
 
-    expect(await screen.findByText('📋 Báo cáo estimate (đã copy)')).toBeInTheDocument();
+    expect(await screen.findByText('Báo cáo estimate (đã copy)')).toBeInTheDocument();
     expect(screen.getByText(/ABC-101: 3h/)).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith('Báo cáo mẫu\nABC-101: 3h');
     expect(api.getText).toHaveBeenCalledWith('/api/report', expect.anything());
@@ -70,7 +70,7 @@ describe('ReportDialog', () => {
 
     await act(async () => screen.getByText('mở báo cáo').click());
 
-    expect(await screen.findByText('📋 Báo cáo estimate (chưa copy được — chọn và copy tay)')).toBeInTheDocument();
+    expect(await screen.findByText('Báo cáo estimate (chưa copy được — chọn và copy tay)')).toBeInTheDocument();
     expect(screen.getByText(/ABC-101: 3h/).tagName).toBe('PRE');
   });
 
@@ -80,7 +80,7 @@ describe('ReportDialog', () => {
 
     await act(async () => screen.getByText('mở báo cáo').click());
 
-    expect(await screen.findByText('📋 Báo cáo estimate (chưa copy được — chọn và copy tay)')).toBeInTheDocument();
+    expect(await screen.findByText('Báo cáo estimate (chưa copy được — chọn và copy tay)')).toBeInTheDocument();
   });
 
   it('ignores a clipboard result that arrives after the dialog closed', async () => {
@@ -116,7 +116,7 @@ describe('ReportDialog', () => {
     await act(async () => screen.getByText('mở báo cáo').click());
 
     expect(await screen.findByText('Không tải được')).toBeInTheDocument();
-    expect(screen.queryByText('📋 Báo cáo estimate (đã copy)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Báo cáo estimate (đã copy)')).not.toBeInTheDocument();
   });
 });
 

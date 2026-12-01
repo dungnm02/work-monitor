@@ -4,6 +4,10 @@ import { useRef, useState } from 'react';
 import { ApiError, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, PILL } from '../../app/ui';
+
+const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const OK_TINT = 'bg-done text-done-ink';
 
 // Confirmed Jira sub-task changes (old board: openTransition, sendTransition). Nothing is written until the user confirms.
 const FROM: Record<string, string> = { new: '○ To Do', indeterminate: '● In Progress', done: '✓ Done' };
@@ -119,7 +123,7 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
 
   return (
     <section className="p-5">
-      <h2 className="text-base font-semibold">{`Cập nhật trạng thái sub-task · ${key}`}</h2>
+      <h2 className="text-[17px] font-bold">{`Cập nhật trạng thái sub-task · ${key}`}</h2>
       {snap.items.length === 0 ? (
         <p className="mt-3 text-sm text-muted">{`${key} không còn đề xuất nào`}</p>
       ) : (
@@ -132,7 +136,7 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
               const from = FROM[item.issue === key ? snap.parentStatus : (ph?.statusCategory ?? '')] ?? '';
               const r = outcome?.results.get(item.issue);
               return (
-                <label key={item.issue} className="flex flex-wrap items-center gap-2 text-sm">
+                <label key={item.issue} className="flex flex-wrap items-center gap-2 rounded-xl bg-bg px-3 py-2 text-sm">
                   <input
                     type="checkbox"
                     checked={picked[i]}
@@ -140,7 +144,7 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
                     onChange={() => setPicked((prev) => prev.map((v, j) => (j === i ? !v : v)))}
                   />
                   <span>{`${item.label} · ${item.issue}: ${from} → ${toLabel(item.to)}`}</span>
-                  {r && <span className={r.ok ? 'text-ok' : 'font-semibold text-danger'}>{rowResult(r, outcome?.queued ?? false)}</span>}
+                  {r && <span className={`${PILL} ${r.ok ? OK_TINT : ERROR_TINT}`}>{rowResult(r, outcome?.queued ?? false)}</span>}
                 </label>
               );
             })}
@@ -148,31 +152,23 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
         </>
       )}
       {outcome && (
-        <p role="status" className="mt-3 text-sm">
-          {outcome.summary}
+        <p role="status" className="mt-3">
+          <span className={`${PILL} ${outcome.retry.length > 0 || outcome.noAnswer || outcome.results.size === 0 ? ERROR_TINT : OK_TINT}`}>
+            {outcome.summary}
+          </span>
         </p>
       )}
-      <div className="mt-4 flex justify-end gap-2">
-        <button type="button" className="rounded-md border border-line px-3 py-1.5 text-sm" onClick={close}>
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <button type="button" className={BTN_GHOST} onClick={close}>
           {outcome ? 'Đóng' : 'Huỷ'}
         </button>
         {outcome && outcome.retry.length > 0 && (
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent disabled:opacity-50"
-            onClick={() => void send(outcome.retry)}
-          >
+          <button type="button" disabled={busy} className={BTN_SECONDARY} onClick={() => void send(outcome.retry)}>
             Thử lại mục lỗi
           </button>
         )}
         {snap.items.length > 0 && !noAnswer && !hasResults && (
-          <button
-            type="button"
-            disabled={busy || chosen.length === 0}
-            className="rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent disabled:opacity-50"
-            onClick={() => void send(chosen)}
-          >
+          <button type="button" disabled={busy || chosen.length === 0} className={BTN_PRIMARY} onClick={() => void send(chosen)}>
             {confirmLabel}
           </button>
         )}

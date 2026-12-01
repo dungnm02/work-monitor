@@ -7,7 +7,7 @@ const MODEL = 'e2e-model-4397';
 async function openAgents(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Agents' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('⚙ Agents', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
   return dialog;
 }
 
@@ -48,7 +48,7 @@ test('skill editor: locked Report status is read-only and cancel leaves the skil
   await expect(page.locator('article[data-key]').first()).toBeVisible();
 
   const dialog = await openAgents(page);
-  await rowOf(dialog, 'code-reviewer').getByRole('button', { name: '✎ Sửa skill' }).click();
+  await rowOf(dialog, 'code-reviewer').getByRole('button', { name: 'Sửa skill' }).click();
 
   const description = page.getByLabel('Description');
   await expect(description).toBeVisible();
@@ -58,6 +58,6 @@ test('skill editor: locked Report status is read-only and cancel leaves the skil
   await page.getByRole('button', { name: 'Huỷ' }).click();
   await expect(description).toHaveCount(0);
   // Closing the skill returns to ⚙ Agents, the dialog it was opened from.
-  await expect(dialog.getByRole('paragraph').filter({ hasText: /^⚙ Agents$/ })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
   await expect(rowOf(dialog, 'code-reviewer')).toBeVisible();
 });

@@ -192,7 +192,7 @@ describe('DialogHost', () => {
     fireEvent.click(screen.getByText('mở báo cáo'));
     expect(seen.aborted).toEqual(['analysis.md']);
     expect(screen.queryByText('tài liệu analysis.md của ABC-1')).not.toBeInTheDocument();
-    expect(await screen.findByText('📋 Báo cáo estimate')).toBeInTheDocument();
+    expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('closing aborts the open dialog and removes it', () => {

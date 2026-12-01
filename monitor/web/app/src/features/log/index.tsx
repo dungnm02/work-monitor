@@ -34,11 +34,11 @@ export function LogDialog({ request }: DialogProps<'log'>) {
 
   return (
     <div className="flex max-h-[90vh] flex-col gap-3 p-5">
-      <h2 className="text-sm font-semibold">{`Log · ${key}`}</h2>
+      <h2 className="text-[17px] font-bold">{`Log · ${key}`}</h2>
       <pre
         ref={preRef}
         onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded-md bg-chip p-3 font-mono text-xs leading-relaxed select-text"
+        className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded-xl bg-bg p-3 font-mono text-xs leading-relaxed select-text"
       >
         {body}
       </pre>

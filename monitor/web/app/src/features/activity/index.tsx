@@ -1,6 +1,6 @@
 import type { BoardState, Running } from '@work-monitor/shared';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Activity } from '../../app/icons';
+import { Activity, Close } from '../../app/icons';
 import { BTN_SECONDARY } from '../../app/ui';
 import { minutesSince } from '../../board/format';
 import { jsonEqual, useBoardSelect } from '../run/boardSelect';
@@ -56,7 +56,8 @@ const clock = (ts: number): string => new Date(ts).toTimeString().slice(0, 5);
 function panelTop(): number {
   if (window.innerWidth < 600) return 0;
   const header = document.querySelector('header');
-  return header ? Math.round(header.getBoundingClientRect().bottom) : 0;
+  // 12 px gap under the header: the panel floats on wide screens.
+  return header ? Math.round(header.getBoundingClientRect().bottom) + 12 : 0;
 }
 
 interface Row {
@@ -129,29 +130,29 @@ export function ActivityPanel() {
   return (
     <aside
       aria-label="Tiến trình"
-      className="fixed right-0 bottom-0 z-20 flex w-[min(420px,100vw)] flex-col border-l border-line bg-panel shadow-xl"
+      className="fixed right-0 bottom-0 z-20 flex w-[min(420px,100vw)] flex-col bg-panel shadow-xl min-[600px]:right-3 min-[600px]:bottom-3 min-[600px]:w-[min(420px,calc(100vw-24px))] min-[600px]:rounded-[20px]"
       style={{ top }}
     >
-      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-        <h2 className="flex-1 text-sm font-semibold">Tiến trình</h2>
-        <button type="button" onClick={() => clearFinished()} className="rounded-md border border-line px-2 py-1 text-xs hover:bg-chip">
+      <div className="flex items-center gap-2 px-5 pt-4 pb-2">
+        <h2 className="flex-1 text-[17px] font-bold">Tiến trình</h2>
+        <button type="button" onClick={() => clearFinished()} className="rounded-lg bg-chip px-2.5 py-1 text-xs font-semibold text-text hover:brightness-95">
           Xoá mục đã xong
         </button>
         <button
           type="button"
           aria-label="Đóng"
           onClick={() => setActivityOpen(false)}
-          className="px-2 py-1 text-sm text-muted hover:text-text"
+          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-chip hover:text-text"
         >
-          ✕
+          <Close />
         </button>
       </div>
-      <div className="flex-1 overflow-auto p-3">
-        {rows.length === 0 && <p className="text-xs text-muted">Chưa có tiến trình nào.</p>}
+      <div className="flex flex-1 flex-col gap-2 overflow-auto p-3 pt-1">
+        {rows.length === 0 && <p className="px-2 py-1 text-xs text-muted">Chưa có tiến trình nào.</p>}
         {rows.map((row) => (
           <div
             key={row.key}
-            className={`flex items-start gap-2 border-b border-chip py-2 text-xs ${row.tone === 'error' ? 'text-danger' : ''}`}
+            className={`flex items-start gap-2 rounded-xl px-3 py-2 text-xs ${row.tone === 'error' ? 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]' : 'bg-bg'}`}
           >
             <span aria-hidden="true">{row.icon}</span>
             <div className="min-w-0 flex-1">
@@ -160,7 +161,7 @@ export function ActivityPanel() {
             </div>
             <span className="font-mono text-muted tabular-nums">{row.time}</span>
             {row.retry && (
-              <button type="button" onClick={row.retry} className="rounded-md border border-line px-2 py-0.5 hover:bg-chip">
+              <button type="button" onClick={row.retry} className="rounded-lg bg-chip px-2.5 py-1 font-semibold text-text hover:brightness-95">
                 Thử lại
               </button>
             )}
