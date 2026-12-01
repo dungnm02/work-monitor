@@ -1,6 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { type ComponentType, createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
-import { ActivityPanel } from '../features/activity';
+import { type ComponentType, createContext, type ReactNode, useContext, useMemo, useState } from 'react';
 import { AgentsDialog } from '../features/agents';
 import { DiffDialog } from '../features/diff';
 import { DocDialog } from '../features/doc';
@@ -52,21 +51,32 @@ interface DialogApi {
   open: (request: DialogRequest) => void;
   close: () => void;
 }
+type DialogActions = Pick<DialogApi, 'open' | 'close'>;
 
-const DialogContext = createContext<DialogApi | null>(null);
+// Two contexts: the actions never change, so a card that only opens dialogs does not re-render when one opens or closes.
+const DialogStateContext = createContext<DialogRequest | null | undefined>(undefined);
+const DialogActionsContext = createContext<DialogActions | null>(null);
 
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<DialogRequest | null>(null);
-  const open = useCallback((request: DialogRequest) => setCurrent(request), []);
-  const close = useCallback(() => setCurrent(null), []);
-  const api = useMemo(() => ({ current, open, close }), [current, open, close]);
-  return <DialogContext.Provider value={api}>{children}</DialogContext.Provider>;
+  const actions = useMemo<DialogActions>(() => ({ open: (request) => setCurrent(request), close: () => setCurrent(null) }), []);
+  return (
+    <DialogActionsContext.Provider value={actions}>
+      <DialogStateContext.Provider value={current}>{children}</DialogStateContext.Provider>
+    </DialogActionsContext.Provider>
+  );
+}
+
+export function useDialogActions(): DialogActions {
+  const actions = useContext(DialogActionsContext);
+  if (!actions) throw new Error('useDialogActions must be used inside DialogProvider');
+  return actions;
 }
 
 export function useDialog(): DialogApi {
-  const api = useContext(DialogContext);
-  if (!api) throw new Error('useDialog must be used inside DialogProvider');
-  return api;
+  const actions = useDialogActions();
+  const current = useContext(DialogStateContext);
+  return { current: current ?? null, ...actions };
 }
 
 // Renders the one dialog in `current`. Its key changes with the request, so a new request unmounts the old
@@ -98,6 +108,3 @@ export function DialogHost() {
     </Dialog.Root>
   );
 }
-
-// Non-dialog slots. G1 only needs them to exist; the real panels come in G2/G3.
-export { ActivityPanel };

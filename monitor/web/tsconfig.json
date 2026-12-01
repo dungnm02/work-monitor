@@ -2,7 +2,12 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": []
+    "types": [],
+    "resolveJsonModule": true
   },
-  "include": ["app", "vitest.setup.ts", "vite.config.mts"]
+  "include": [
+    "app",
+    "vitest.setup.ts",
+    "vite.config.mts"
+  ]
 }
