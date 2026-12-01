@@ -34,7 +34,7 @@ test.describe('@perf', () => {
         .map((ms, i) => `${i === 0 ? 'cold' : 'warm'} ${ms} ms`)
         .join(', ')} (budget cold ${COLD_BUDGET_MS} ms, warm ${WARM_BUDGET_MS} ms)`,
     );
-    timings.forEach((ms, i) => expect(ms).toBeLessThan(i === 0 ? COLD_BUDGET_MS : WARM_BUDGET_MS));
+    for (const [i, ms] of timings.entries()) expect(ms).toBeLessThan(i === 0 ? COLD_BUDGET_MS : WARM_BUDGET_MS);
 
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await cdp.detach();
