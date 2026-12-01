@@ -3,6 +3,8 @@ import { useDialogActions } from '../app/dialog';
 import { safeHttpUrl } from './format';
 
 const DOC_CLASS = 'max-w-[140px] truncate rounded-md px-1.5 py-px text-[11px] text-muted hover:bg-chip hover:underline';
+// Doc buttons are 32 px high, as on the old board (a native button keeps its min-height there).
+const DOC_BUTTON = 'inline-flex min-h-8 max-w-[140px] items-center rounded-md px-1.5 text-[11px] text-muted hover:bg-chip hover:underline';
 
 // Agent docs open in the doc dialog (📄). Jira / Confluence links open in a new tab (📘), http(s) only.
 export function DocLinks({ card }: { card: Card }) {
@@ -17,11 +19,11 @@ export function DocLinks({ card }: { card: Card }) {
             <button
               key={`f:${file}`}
               type="button"
-              className={DOC_CLASS}
+              className={DOC_BUTTON}
               title={file}
               onClick={() => open({ kind: 'doc', key: card.key, file })}
             >
-              {`📄 ${d.label || file}`}
+              <span className="truncate">{`📄 ${d.label || file}`}</span>
             </button>
           );
         }

@@ -2,9 +2,10 @@ import type { Card } from '@work-monitor/shared';
 
 type Time = NonNullable<Card['time']>;
 
+// The old board's chip colours: light tints in both themes, the danger tint darkens in dark mode.
 const LEVEL: Record<string, string> = {
-  warn: 'bg-you text-text',
-  danger: 'bg-danger text-on-accent',
+  warn: 'bg-[#FEF3C7] text-[#92400E]',
+  danger: 'bg-[#FEE2E2] text-[#991B1B] dark:bg-[#450A0A] dark:text-[#FECACA]',
 };
 
 // Time chip on a card: the badge label, with the flags as its tooltip.

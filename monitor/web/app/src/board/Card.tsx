@@ -49,7 +49,7 @@ function CardBody({ card }: { card: CardData }) {
             type="button"
             data-act="transition"
             onClick={() => open({ kind: 'transition', key: card.key })}
-            className="rounded-md border border-line bg-panel px-2 py-0.5 font-medium text-text hover:bg-chip"
+            className="rounded-md border border-line bg-panel px-2 py-0.5 font-semibold text-text hover:bg-chip"
           >
             Xem & xác nhận
           </button>
@@ -77,7 +77,7 @@ function CardBody({ card }: { card: CardData }) {
           type="button"
           title="Log giờ làm vào Jira"
           onClick={() => open({ kind: 'worklog', key: card.key })}
-          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-chip"
+          className="inline-flex min-h-8 items-center rounded-md px-2 text-xs text-muted hover:bg-chip"
         >
           ⏱ Giờ
         </button>
