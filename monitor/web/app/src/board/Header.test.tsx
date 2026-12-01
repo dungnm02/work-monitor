@@ -22,7 +22,7 @@ describe('Header and banners', () => {
     expect(screen.getByText('⚠ OE đã nhận vượt capacity')).toBeInTheDocument();
   });
 
-  it('shows the report button, which opens the report dialog; agents stay hidden without a runner', () => {
+  it('shows the report button, which opens the report dialog; agents stay hidden without a runner', async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <WithDialogs>
@@ -32,7 +32,7 @@ describe('Header and banners', () => {
     );
     expect(screen.queryByRole('button', { name: /Agents/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Báo cáo/ }));
-    expect(screen.getByText('📋 Báo cáo estimate')).toBeInTheDocument();
+    expect(await screen.findByText('📋 Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('shows the Jira error in a banner', () => {

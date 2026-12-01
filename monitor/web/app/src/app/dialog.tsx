@@ -1,13 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { type ComponentType, createContext, type ReactNode, useContext, useMemo, useState } from 'react';
-import { AgentsDialog } from '../features/agents';
-import { DiffDialog } from '../features/diff';
-import { DocDialog } from '../features/doc';
-import { LogDialog } from '../features/log';
-import { ReportDialog } from '../features/report';
-import { SkillDialog } from '../features/skill-editor';
-import { TransitionDialog } from '../features/transition';
-import { WorklogDialog } from '../features/worklog';
+import { type ComponentType, createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from 'react';
 
 // Every dialog the board can open. Only one is open at a time: a new request replaces the old one.
 export type DialogRequest =
@@ -40,15 +32,16 @@ const WIDE: ReadonlySet<DialogKind> = new Set<DialogKind>(['diff']);
 // One component per kind. Each feature folder exports its own <Kind>Dialog.
 // Each dialog gets the whole request as `request`: spreading it would lose `key` (React reserves that prop name).
 export type DialogProps<K extends DialogKind> = { request: DialogOf<K> };
+// Each dialog is its own chunk (diff, markdown and the rest are heavy): it loads the first time it is opened.
 const DIALOGS: { [K in DialogKind]: ComponentType<DialogProps<K>> } = {
-  doc: DocDialog,
-  log: LogDialog,
-  diff: DiffDialog,
-  report: ReportDialog,
-  worklog: WorklogDialog,
-  transition: TransitionDialog,
-  agents: AgentsDialog,
-  skill: SkillDialog,
+  doc: lazy(() => import('../features/doc').then((m) => ({ default: m.DocDialog }))),
+  log: lazy(() => import('../features/log').then((m) => ({ default: m.LogDialog }))),
+  diff: lazy(() => import('../features/diff').then((m) => ({ default: m.DiffDialog }))),
+  report: lazy(() => import('../features/report').then((m) => ({ default: m.ReportDialog }))),
+  worklog: lazy(() => import('../features/worklog').then((m) => ({ default: m.WorklogDialog }))),
+  transition: lazy(() => import('../features/transition').then((m) => ({ default: m.TransitionDialog }))),
+  agents: lazy(() => import('../features/agents').then((m) => ({ default: m.AgentsDialog }))),
+  skill: lazy(() => import('../features/skill-editor').then((m) => ({ default: m.SkillDialog }))),
 };
 
 interface DialogApi {
@@ -106,7 +99,9 @@ export function DialogHost() {
             aria-describedby={undefined}
           >
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
-            <Current request={current} />
+            <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
+              <Current request={current} />
+            </Suspense>
           </Dialog.Content>
         )}
       </Dialog.Portal>

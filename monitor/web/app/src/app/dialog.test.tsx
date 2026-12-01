@@ -58,23 +58,23 @@ describe('DialogHost', () => {
   // Vitest runs without globals, so Testing Library does not clean up between tests by itself.
   afterEach(cleanup);
 
-  it('passes the whole request, task key included, to the dialog', () => {
+  it('passes the whole request, task key included, to the dialog', async () => {
     renderHost();
     fireEvent.click(screen.getByText('mở doc'));
-    expect(screen.getByText('tài liệu analysis.md của ABC-1')).toBeTruthy();
+    expect(await screen.findByText('tài liệu analysis.md của ABC-1')).toBeTruthy();
   });
 
-  it('a new request replaces the open dialog and aborts the old one', () => {
+  it('a new request replaces the open dialog and aborts the old one', async () => {
     seen.aborted = [];
     renderHost();
 
     fireEvent.click(screen.getByText('mở doc'));
-    expect(screen.getByText('tài liệu analysis.md của ABC-1')).toBeInTheDocument();
+    expect(await screen.findByText('tài liệu analysis.md của ABC-1')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('mở báo cáo'));
     expect(seen.aborted).toEqual(['analysis.md']);
     expect(screen.queryByText('tài liệu analysis.md của ABC-1')).not.toBeInTheDocument();
-    expect(screen.getByText('📋 Báo cáo estimate')).toBeInTheDocument();
+    expect(await screen.findByText('📋 Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('closing aborts the open dialog and removes it', () => {
