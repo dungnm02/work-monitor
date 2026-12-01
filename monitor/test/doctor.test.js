@@ -12,6 +12,7 @@ const okDeps = (over = {}) => ({
   adapterFromEnv: () => ({ name: 'rest', getSprint: async () => ({ sprint: { name: 'S1' }, issues: [{}] }) }),
   homedir: '/home/u',
   readDecls: () => ({}),
+  webBuild: () => 'ok',
   ...over,
 });
 const find = (checks, name) => checks.find((c) => c.name === name);
@@ -142,4 +143,34 @@ test('no node_modules -> Dependencies warn with the npm ci fix', async () => {
   const deps = find(checks, 'Dependencies');
   assert.equal(deps.level, 'warn');
   assert.equal(deps.fix, 'Chạy npm ci rồi npm run build ở thư mục gốc repo');
+});
+
+test('no web build -> Web build fail with the build fix', async () => {
+  const checks = await runChecks({}, okDeps({ webBuild: () => 'missing' }));
+  const web = find(checks, 'Web build');
+  assert.equal(web.level, 'fail');
+  assert.equal(web.detail, 'chưa build');
+  assert.equal(web.fix, 'Chạy npm run build ở thư mục gốc repo');
+});
+
+test('web build older than the sources -> Web build warn', async () => {
+  const checks = await runChecks({}, okDeps({ webBuild: () => 'stale' }));
+  const web = find(checks, 'Web build');
+  assert.equal(web.level, 'warn');
+  assert.equal(web.detail, 'cũ hơn mã nguồn');
+  assert.equal(web.fix, 'Chạy npm run build ở thư mục gốc repo');
+});
+
+test('no node_modules -> Web build warn with the npm ci fix', async () => {
+  const checks = await runChecks({}, okDeps({ webBuild: () => 'no-deps' }));
+  const web = find(checks, 'Web build');
+  assert.equal(web.level, 'warn');
+  assert.equal(web.fix, 'Chạy npm ci rồi npm run build ở thư mục gốc repo');
+});
+
+test('Web build check sits right after Dependencies and is ok for a fresh build', async () => {
+  const checks = await runChecks({}, okDeps());
+  const i = checks.findIndex((c) => c.name === 'Dependencies');
+  assert.equal(checks[i + 1].name, 'Web build');
+  assert.equal(checks[i + 1].level, 'ok');
 });

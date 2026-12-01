@@ -15,6 +15,8 @@ const { mdToHtml } = require('./lib/markdown');
 const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 const { harnessNames, HARNESSES } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
+const { webBuildStatus, webBuildInputs } = require('./lib/web-build');
+const { spawnSync } = require('child_process');
 
 const PORT = Number(process.env.WORK_MONITOR_PORT || 4317);
 const EVENTS = eventsPath();
@@ -34,13 +36,14 @@ const CLASSIFY = {
 };
 const adapter = adapterFromEnv(process.env, { onDone: () => pollJira() });
 const POLL_MS = Number(process.env.JIRA_POLL_SECONDS || (adapter.name === 'mock' || adapter.name === 'agent' ? 10 : 300)) * 1000;
-const INDEX = path.join(__dirname, 'web', 'index.html');
+// The old board (one HTML file), served at /legacy until it is removed.
+const LEGACY_INDEX = path.join(__dirname, 'legacy', 'index.html');
 // Per-start secret: a page from another site cannot read it, so it cannot POST to this server.
 const TOKEN = crypto.randomBytes(16).toString('hex');
 const ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
-// The new web build (Vite base /next/). WORK_MONITOR_WEB_DIST is only for tests.
+// The new web build (Vite base /), served at /. WORK_MONITOR_WEB_DIST is only for tests (and skips the startup build).
 const WEB_DIST = path.resolve(process.env.WORK_MONITOR_WEB_DIST || path.join(__dirname, 'web', 'dist'));
-const NEXT_TYPES = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.map': 'application/json; charset=utf-8' };
+const WEB_TYPES = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.map': 'application/json; charset=utf-8' };
 
 let jira = { sprint: null, issues: [] };
 let jiraError = null;
@@ -295,20 +298,23 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-// /next/<path>: a file under WEB_DIST only. The resolved path must stay inside it (no ../, %2e%2e, absolute paths).
-function serveNext(res, rel) {
+// /: the new board (dist/index.html, token injected). /assets/<file>: its hashed files only, under WEB_DIST/assets.
+// The resolved path must stay inside that folder (no ../, %2e%2e, absolute paths).
+function serveWeb(res, rel) {
   const plain = 'text/plain; charset=utf-8';
   if (!fs.existsSync(path.join(WEB_DIST, 'index.html'))) return send(res, 503, 'Bản mới chưa được build — chạy: npm run build', plain);
-  if (rel === '' || rel === 'index.html') {
+  if (rel === '') {
     const html = fs.readFileSync(path.join(WEB_DIST, 'index.html'), 'utf8').replaceAll('__WM_TOKEN__', TOKEN);
     return send(res, 200, html, 'text/html; charset=utf-8');
   }
   let file;
   try { file = path.resolve(WEB_DIST, decodeURIComponent(rel)); } catch { return send(res, 404, 'Không có file này', plain); }
   let isFile = false;
-  try { isFile = file.startsWith(WEB_DIST + path.sep) && fs.statSync(file).isFile(); } catch { isFile = false; }
+  try { isFile = file.startsWith(path.join(WEB_DIST, 'assets') + path.sep) && fs.statSync(file).isFile(); } catch { isFile = false; }
   if (!isFile) return send(res, 404, 'Không có file này', plain);
-  return send(res, 200, fs.readFileSync(file), NEXT_TYPES[path.extname(file)] || 'application/octet-stream');
+  // Vite names every file under assets/ by its content hash, so a new build never reuses a URL.
+  res.writeHead(200, { 'Content-Type': WEB_TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable' });
+  return res.end(fs.readFileSync(file));
 }
 
 const server = http.createServer(async (req, res) => {
@@ -316,16 +322,22 @@ const server = http.createServer(async (req, res) => {
   // Blocks DNS rebinding: a foreign page re-pointed to 127.0.0.1 still sends its own Host.
   if (!ORIGINS.has(`http://${req.headers.host}`)) return send(res, 403, { ok: false, reason: 'Forbidden' });
   try {
-    if (req.method === 'GET' && url.pathname === '/') {
-      // shortcut: source injection needs self-contained functions; add a /lib route if more code must be shared
-      const html = fs.readFileSync(INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN).replace('/*__WM_PROMPT__*/', () => `${stepEnded}\n${shouldPrompt}\n${mdToHtml}`);
-      return send(res, 200, html, 'text/html; charset=utf-8');
-    }
-    if (req.method === 'GET' && url.pathname === '/next') {
-      res.writeHead(301, { Location: '/next/', 'Cache-Control': 'no-store' });
+    if (req.method === 'GET' && url.pathname === '/') return serveWeb(res, '');
+    if (req.method === 'GET' && url.pathname.startsWith('/assets/')) return serveWeb(res, url.pathname.slice(1));
+    if (req.method === 'GET' && url.pathname === '/legacy/') {
+      res.writeHead(301, { Location: '/legacy', 'Cache-Control': 'no-store' });
       return res.end();
     }
-    if (req.method === 'GET' && url.pathname.startsWith('/next/')) return serveNext(res, url.pathname.slice('/next/'.length));
+    if (req.method === 'GET' && url.pathname === '/legacy') {
+      // shortcut: source injection needs self-contained functions; add a /lib route if more code must be shared
+      const html = fs.readFileSync(LEGACY_INDEX, 'utf8').replace('__WM_TOKEN__', TOKEN).replace('/*__WM_PROMPT__*/', () => `${stepEnded}\n${shouldPrompt}\n${mdToHtml}`);
+      return send(res, 200, html, 'text/html; charset=utf-8');
+    }
+    // Old bookmarks of the new board (/next, /next/, /next/<anything>) go to /.
+    if (req.method === 'GET' && (url.pathname === '/next' || url.pathname.startsWith('/next/'))) {
+      res.writeHead(301, { Location: '/', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
     if (req.method === 'GET' && url.pathname === '/api/worklog-draft') {
       const key = url.searchParams.get('key') || '';
       const date = url.searchParams.get('date') || localDate(new Date());
@@ -470,6 +482,28 @@ const server = http.createServer(async (req, res) => {
     send(res, 400, { ok: false, reason: e.message });
   }
 });
+
+// Startup build (not when WORK_MONITOR_WEB_DIST is set: tests never build). Runs the build once when it is missing,
+// warns when it is older than the sources, and never refuses to run an existing (stale) build.
+function ensureWebBuild() {
+  const status = webBuildStatus(webBuildInputs(), fs);
+  if (status === 'no-deps') {
+    console.error('Chưa cài dependencies — chạy: npm ci && npm run build');
+    process.exit(1);
+  }
+  if (status === 'missing') {
+    console.log('Chưa có bản build của board — đang chạy npm run build…');
+    const win = process.platform === 'win32';
+    const r = spawnSync(win ? 'npm.cmd' : 'npm', ['run', 'build'], { cwd: path.join(__dirname, '..'), stdio: 'inherit', shell: win });
+    if (r.status !== 0) {
+      console.error('Build lỗi — sửa lỗi rồi chạy lại: npm run build');
+      process.exit(1);
+    }
+  } else if (status === 'stale') {
+    console.warn('⚠ Bản build của board cũ hơn mã nguồn — chạy: npm run build để cập nhật');
+  }
+}
+if (!process.env.WORK_MONITOR_WEB_DIST) ensureWebBuild();
 
 // Only listen on loopback: the board is personal.
 server.listen(PORT, '127.0.0.1', () => {

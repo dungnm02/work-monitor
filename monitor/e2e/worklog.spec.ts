@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 
-// The new board (/next/) with the mock adapter. ABC-101's current phase is Self test (ABC-114) or Implement (ABC-109):
+// The new board (/) with the mock adapter. ABC-101's current phase is Self test (ABC-114) or Implement (ABC-109):
 // the default target follows the phase, and the transition spec moves ABC-101 between phases, so the target is read
 // from the dialog instead of being fixed here.
 const DIALOG_TITLE = '⏱ Log giờ · ABC-101';
@@ -16,7 +16,7 @@ async function openWorklog(page: Page): Promise<string> {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   await expect(page.locator('article[data-key="ABC-101"]')).toBeVisible();
 });
 

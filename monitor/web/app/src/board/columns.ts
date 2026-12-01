@@ -1,4 +1,4 @@
-// Column names, hints and colours of the old board (monitor/web/index.html COLS).
+// Column names, hints and colours of the old board (monitor/legacy/index.html COLS).
 export const COLS: Record<string, { name: string; hint: string; dot: string }> = {
   todo: { name: '📋 Todo', hint: 'Task trong sprint, chưa bắt đầu', dot: 'bg-[#A1A1AA]' },
   ai: { name: '🤖 AI đang chạy', hint: 'Tính vào slot', dot: 'bg-accent' },

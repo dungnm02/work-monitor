@@ -1,13 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
 
-// The 📄 buttons of ABC-101 on /next/ (its docs come from fixtures/agent-work/ABC-101 via global-setup).
+// The 📄 buttons of ABC-101 on / (its docs come from fixtures/agent-work/ABC-101 via global-setup).
 async function openDoc(page: Page, file: string) {
   await page.locator('article[data-key="ABC-101"]').getByTitle(file, { exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText(file);
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   await expect(page.locator('article[data-key="ABC-101"]')).toBeVisible();
 });
 

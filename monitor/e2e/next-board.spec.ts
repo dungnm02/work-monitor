@@ -16,12 +16,12 @@ async function snapshot(page: Page, sprintSelector: string) {
   return { sprint, columns };
 }
 
-test('next shows the same sprint and cards as /', async ({ page }) => {
-  await page.goto('/');
+test('the new board at / shows the same sprint and cards as /legacy', async ({ page }) => {
+  await page.goto('/legacy');
   await expect(page.locator('article[data-key]').first()).toBeVisible();
   const old = await snapshot(page, '#sprint');
 
-  await page.goto('/next/');
+  await page.goto('/');
   await expect(page.locator('article[data-key]').first()).toBeVisible();
   const next = await snapshot(page, '[data-testid="sprint"]');
 
@@ -29,9 +29,21 @@ test('next shows the same sprint and cards as /', async ({ page }) => {
   expect(next).toEqual(old);
 });
 
-test('next 404s path traversal', async ({ request }) => {
-  for (const path of ['/next/%2e%2e%2fserver.js', '/next/..%2fserver.js', '/next/%2e%2e%2f%2e%2e%2fpackage.json', '/next//etc/passwd']) {
+test('/assets 404s path traversal', async ({ request }) => {
+  for (const path of [
+    '/assets/%2e%2e%2fserver.js',
+    '/assets/..%2fserver.js',
+    '/assets/%2e%2e%2f%2e%2e%2fpackage.json',
+    '/assets//etc/passwd',
+    '/%2e%2e%2fserver.js',
+  ]) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(404);
   }
+});
+
+test('/next/ redirects to the new board at /', async ({ page }) => {
+  await page.goto('/next/');
+  await expect(page.locator('[data-testid="sprint"]')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
 });
