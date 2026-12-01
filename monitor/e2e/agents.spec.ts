@@ -57,4 +57,7 @@ test('skill editor: locked Report status is read-only and cancel leaves the skil
 
   await page.getByRole('button', { name: 'Huỷ' }).click();
   await expect(description).toHaveCount(0);
+  // Closing the skill returns to ⚙ Agents, the dialog it was opened from.
+  await expect(dialog.getByRole('paragraph').filter({ hasText: /^⚙ Agents$/ })).toBeVisible();
+  await expect(rowOf(dialog, 'code-reviewer')).toBeVisible();
 });

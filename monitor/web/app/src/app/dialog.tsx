@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { type ComponentType, createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from 'react';
 
 // Every dialog the board can open. Only one is open at a time: a new request replaces the old one.
+// `back`: the request to show again when this one closes (the skill editor returns to ⚙ Agents, as the old board stacked them).
 export type DialogRequest =
   | { kind: 'doc'; key: string; file: string }
   | { kind: 'log'; key: string }
@@ -10,7 +11,7 @@ export type DialogRequest =
   | { kind: 'worklog'; key: string; date?: string }
   | { kind: 'transition'; key: string }
   | { kind: 'agents' }
-  | { kind: 'skill'; name: string };
+  | { kind: 'skill'; name: string; back?: DialogRequest };
 
 export type DialogKind = DialogRequest['kind'];
 export type DialogOf<K extends DialogKind> = Extract<DialogRequest, { kind: K }>;
@@ -76,7 +77,14 @@ const DialogActionsContext = createContext<DialogActions | null>(null);
 
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<DialogRequest | null>(null);
-  const actions = useMemo<DialogActions>(() => ({ open: (request) => setCurrent(request), close: () => setCurrent(null) }), []);
+  const actions = useMemo<DialogActions>(
+    () => ({
+      open: (request) => setCurrent(request),
+      // Closing shows the request the dialog was opened from, if any.
+      close: () => setCurrent((prev) => (prev && 'back' in prev ? (prev.back ?? null) : null)),
+    }),
+    [],
+  );
   return (
     <DialogActionsContext.Provider value={actions}>
       <DialogStateContext.Provider value={current}>{children}</DialogStateContext.Provider>

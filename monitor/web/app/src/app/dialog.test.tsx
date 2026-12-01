@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DialogHost, DialogProvider, preloadDialogs, useDialog } from './dialog';
 
@@ -53,6 +53,108 @@ function renderHost() {
     </QueryClientProvider>,
   );
 }
+
+// Agents and skill editor stand in for the real dialogs: the test is about which one is open after a close.
+vi.mock('../features/agents', async () => {
+  const { useDialog } = await import('./dialog');
+  function AgentsDialog() {
+    const { open } = useDialog();
+    return (
+      <div>
+        <p>⚙ Agents mở</p>
+        <button type="button" onClick={() => open({ kind: 'skill', name: 'code-reviewer', back: { kind: 'agents' } })}>
+          sửa skill
+        </button>
+      </div>
+    );
+  }
+  return { AgentsDialog };
+});
+vi.mock('../features/skill-editor', async () => {
+  const { useDialogActions } = await import('./dialog');
+  function SkillDialog({ request }: { request: { name: string } }) {
+    const { close } = useDialogActions();
+    return (
+      <div>
+        <p>✎ Sửa {request.name}</p>
+        <button type="button" onClick={close}>
+          Huỷ
+        </button>
+      </div>
+    );
+  }
+  return { SkillDialog };
+});
+
+function OpenAgents() {
+  const { open } = useDialog();
+  return (
+    <button type="button" onClick={() => open({ kind: 'agents' })}>
+      mở agents
+    </button>
+  );
+}
+
+function OpenSkill() {
+  const { open } = useDialog();
+  return (
+    <button type="button" onClick={() => open({ kind: 'skill', name: 'code-reviewer' })}>
+      mở skill
+    </button>
+  );
+}
+
+function renderWithAgents() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <DialogProvider>
+        <OpenAgents />
+        <DialogHost />
+      </DialogProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('closing a skill opened from ⚙ Agents', () => {
+  afterEach(cleanup);
+
+  it('Huỷ returns to ⚙ Agents', async () => {
+    renderWithAgents();
+    fireEvent.click(screen.getByText('mở agents'));
+    fireEvent.click(await screen.findByText('sửa skill'));
+    expect(await screen.findByText('✎ Sửa code-reviewer')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Huỷ'));
+    expect(await screen.findByText('⚙ Agents mở')).toBeInTheDocument();
+    expect(screen.queryByText('✎ Sửa code-reviewer')).not.toBeInTheDocument();
+  });
+
+  it('Esc returns to ⚙ Agents too', async () => {
+    renderWithAgents();
+    fireEvent.click(screen.getByText('mở agents'));
+    fireEvent.click(await screen.findByText('sửa skill'));
+    await screen.findByText('✎ Sửa code-reviewer');
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(await screen.findByText('⚙ Agents mở')).toBeInTheDocument();
+    expect(screen.queryByText('✎ Sửa code-reviewer')).not.toBeInTheDocument();
+  });
+
+  it('a skill opened without a back request closes to nothing', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DialogProvider>
+          <OpenSkill />
+          <DialogHost />
+        </DialogProvider>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText('mở skill'));
+    fireEvent.click(await screen.findByText('Huỷ'));
+    await waitFor(() => expect(screen.queryByText('✎ Sửa code-reviewer')).not.toBeInTheDocument());
+    expect(screen.queryByText('⚙ Agents mở')).not.toBeInTheDocument();
+  });
+});
 
 describe('preloadDialogs', () => {
   it('requests the doc chunk once: a second call returns the same promise', async () => {

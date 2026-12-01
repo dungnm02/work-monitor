@@ -165,7 +165,12 @@ export function AgentsDialog(_: DialogProps<'agents'>) {
         {runner &&
           ((runner.agents ?? []).length ? (
             (runner.agents ?? []).map((agent) => (
-              <AgentRow key={agent.name} agent={agent} runner={runner} onEdit={(name) => open({ kind: 'skill', name })} />
+              <AgentRow
+                key={agent.name}
+                agent={agent}
+                runner={runner}
+                onEdit={(name) => open({ kind: 'skill', name, back: { kind: 'agents' } })}
+              />
             ))
           ) : (
             <p className="text-sm text-muted">Không có skill nào trong thư mục skills.</p>
