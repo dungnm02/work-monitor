@@ -2,6 +2,7 @@ import type { DragEndEvent } from '@dnd-kit/core';
 import type { Card } from '@work-monitor/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, postJson } from '../../api/client';
+import { useToast } from '../../app/toast';
 
 // A move the user made that the server state does not show yet. `settled` = the server accepted it.
 interface Override {
@@ -10,17 +11,15 @@ interface Override {
 }
 type Overrides = Record<string, Override>;
 
-const ERROR_MS = 5000;
-
 function without(map: Overrides, key: string): Overrides {
   return Object.fromEntries(Object.entries(map).filter(([k]) => k !== key));
 }
 
 // Drag & drop of cards between columns (old board: the dragstart / drop handlers and bumpCount).
-// The move is shown at once; a refused move puts the card back and shows the server reason.
+// The move is shown at once; a refused move puts the card back and the server reason is toasted.
 export function useCardMoves(cards: Card[]) {
   const [overrides, setOverrides] = useState<Overrides>({});
-  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   // A confirmed move is dropped once a newer server state arrives (SSE): the state then carries the change.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `cards` is the trigger (a new server state), not an input
@@ -31,24 +30,20 @@ export function useCardMoves(cards: Card[]) {
     });
   }, [cards]);
 
-  useEffect(() => {
-    if (!error) return;
-    const timer = setTimeout(() => setError(null), ERROR_MS);
-    return () => clearTimeout(timer);
-  }, [error]);
-
-  const move = useCallback(async (key: string, column: string) => {
-    setError(null);
-    setOverrides((prev) => ({ ...prev, [key]: { column, settled: false } }));
-    try {
-      await postJson('/api/move', { key, column });
-      setOverrides((prev) => (prev[key]?.column === column ? { ...prev, [key]: { column, settled: true } } : prev));
-    } catch (err) {
-      // Only this move's override is dropped: a newer move of the same card keeps its own.
-      setOverrides((prev) => (prev[key]?.column === column ? without(prev, key) : prev));
-      setError(err instanceof ApiError ? err.reason : 'Không chuyển được thẻ');
-    }
-  }, []);
+  const move = useCallback(
+    async (key: string, column: string) => {
+      setOverrides((prev) => ({ ...prev, [key]: { column, settled: false } }));
+      try {
+        await postJson('/api/move', { key, column });
+        setOverrides((prev) => (prev[key]?.column === column ? { ...prev, [key]: { column, settled: true } } : prev));
+      } catch (err) {
+        // Only this move's override is dropped: a newer move of the same card keeps its own.
+        setOverrides((prev) => (prev[key]?.column === column ? without(prev, key) : prev));
+        toast(err instanceof ApiError ? err.reason : 'Không chuyển được thẻ');
+      }
+    },
+    [toast],
+  );
 
   const shown = useMemo(
     () =>
@@ -71,5 +66,5 @@ export function useCardMoves(cards: Card[]) {
     [shown, move],
   );
 
-  return { cards: shown, error, move, onDragEnd };
+  return { cards: shown, move, onDragEnd };
 }

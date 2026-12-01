@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
+import { useToast } from '../../app/toast';
 
 type Runner = Extract<NonNullable<BoardState['runner']>, { enabled: true }>;
 type HarnessInfo = { scoped?: boolean; summary?: string | null };
@@ -25,7 +26,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
   latest.current = agent;
   const [draft, setDraft] = useState<Draft>(() => draftOf(agent));
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
 
   const labelOf = (id: string) => runner.actions?.find((x) => x.id === id)?.label ?? id;
   // Harness whose permissions the board cannot restrict: say so, with the setup agent's declaration when there is one.
@@ -37,12 +38,12 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
 
   async function save(next: Draft) {
     setDraft(next);
-    setError(null);
     setPending(true);
     try {
       await postJson('/api/agents', { name: agent.name, harness: next.harness, model: next.model.trim(), enabled: next.enabled });
     } catch (err) {
-      setError(err instanceof ApiError ? err.reason : 'Không lưu được agent');
+      // Old board: the reason is toasted and the controls go back to what the server has.
+      toast(err instanceof ApiError ? err.reason : 'Không lưu được agent');
       setDraft(draftOf(latest.current));
     } finally {
       setPending(false);
@@ -134,11 +135,6 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
           {info.summary ?? 'Chưa khai báo — chạy setup theo monitor/AGENT-SETUP.md'}
         </div>
       )}
-      {error && (
-        <div role="alert" className="text-xs font-semibold text-danger">
-          {error}
-        </div>
-      )}
     </div>
   );
 }
@@ -169,7 +165,12 @@ export function AgentsDialog(_: DialogProps<'agents'>) {
         {runner &&
           ((runner.agents ?? []).length ? (
             (runner.agents ?? []).map((agent) => (
-              <AgentRow key={agent.name} agent={agent} runner={runner} onEdit={(name) => open({ kind: 'skill', name })} />
+              <AgentRow
+                key={agent.name}
+                agent={agent}
+                runner={runner}
+                onEdit={(name) => open({ kind: 'skill', name, back: { kind: 'agents' } })}
+              />
             ))
           ) : (
             <p className="text-sm text-muted">Không có skill nào trong thư mục skills.</p>

@@ -9,6 +9,25 @@ const { spawn, execFileSync } = require('child_process');
 
 const SERVER = path.join(__dirname, '..', 'server.js');
 
+// Polls until the spawned server answers GET /api/state with 200 (the port is up), then returns the state. A fixed
+// delay flaked under parallel load; this waits as long as the server needs, up to 10 s, and fails if it exited.
+async function waitForServer(base, child, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = '';
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) assert.fail(`server exited with code ${child.exitCode} before it answered`);
+    try {
+      const res = await fetch(`${base}/api/state`);
+      if (res.ok) return await res.json();
+      lastError = `HTTP ${res.status}`;
+    } catch (err) {
+      lastError = err.message;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.fail(`server at ${base} did not answer within ${timeoutMs} ms (${lastError})`);
+}
+
 test('agent docs: listed in workflow order, served read-only, no path traversal', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');
@@ -26,11 +45,7 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
-  let state;
-  for (let i = 0; i < 50 && !state; i++) {
-    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
-  }
-  assert.ok(state, 'server started');
+  const state = await waitForServer(base, child);
 
   const card = state.cards.find((c) => c.key === 'ABC-101');
   assert.deepEqual(card.docs.map((d) => d.label), ['BA 1', 'BA 2', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
@@ -68,11 +83,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const getState = async () => (await fetch(`${base}/api/state`)).json();
-  let state;
-  for (let i = 0; i < 50 && !state; i++) {
-    try { state = await getState(); } catch { await new Promise((r) => setTimeout(r, 100)); }
-  }
-  assert.ok(state, 'server started');
+  let state = await waitForServer(base, child);
 
   const card = (key) => state.cards.find((c) => c.key === key);
   assert.equal(card('ABC-101').analyzed, true);
@@ -114,11 +125,7 @@ async function startMock(t, events, extra = {}) {
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
-  let state;
-  for (let i = 0; i < 50 && !state; i++) {
-    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
-  }
-  assert.ok(state, 'server started');
+  const state = await waitForServer(base, child);
   const html = await (await fetch(base + '/')).text();
   const token = /const TOKEN = '([0-9a-f]+)'/.exec(html)[1];
   const post = (p, body, headers = { 'X-WM-Token': token }) => new Promise((resolve, reject) => {
@@ -273,11 +280,7 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
-  let state;
-  for (let i = 0; i < 50 && !state; i++) {
-    try { state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
-  }
-  assert.ok(state, 'server started');
+  const state = await waitForServer(`http://127.0.0.1:${port}`, child);
   assert.equal(state.runner.enabled, true);
   assert.deepEqual(state.cards.find((c) => c.key === 'ABC-101').resumable, ['analyze']);
 });
@@ -310,11 +313,7 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
-  let state;
-  for (let i = 0; i < 50 && !state; i++) {
-    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
-  }
-  assert.ok(state, 'server started');
+  const state = await waitForServer(base, child);
   const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/')).text())[1];
   const post = (body) => fetch(`${base}/api/skill`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, 'X-WM-Token': token }, body: JSON.stringify(body) });
 
@@ -522,9 +521,7 @@ async function startNext(t, dist) {
   const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 50; i++) {
-    try { await fetch(`${base}/api/state`); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
-  }
+  await waitForServer(base, child);
   // Raw request: fetch() would normalise the dot segments and hide the traversal cases.
   const raw = (urlPath, headers = {}) => new Promise((resolve, reject) => {
     http.request({ host: '127.0.0.1', port, method: 'GET', path: urlPath, headers: { Host: `localhost:${port}`, ...headers } }, (res) => {
@@ -618,11 +615,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
   const child = spawn(process.execPath, ['--require', preload, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
-  let state;
-  for (let i = 0; i < 50 && !state; i++) {
-    try { state = await (await fetch(`${base}/api/state`)).json(); } catch { await new Promise((r) => setTimeout(r, 100)); }
-  }
-  assert.ok(state, 'server started');
+  const state = await waitForServer(base, child);
   const calls = () => (fs.existsSync(spyLog) ? fs.readFileSync(spyLog, 'utf8').split('\n').filter(Boolean).length : 0);
 
   const before = calls();

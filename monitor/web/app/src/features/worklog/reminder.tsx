@@ -4,7 +4,7 @@ import { getJson } from '../../api/client';
 import { useDialogActions } from '../../app/dialog';
 import { type Draft, DraftSchema } from './draft';
 import { fmtH, shouldPrompt, stepEnded } from './format';
-import { dismissed, isPending, useWorklogStore } from './store';
+import { dismissed, isPending } from './store';
 
 interface Prompt {
   key: string;
@@ -12,10 +12,9 @@ interface Prompt {
   hours: number;
 }
 
-// Asks "Log …?" when a card's step ends (old board rule), and shows the result toast of a worklog. Mounted once by App.
+// Asks "Log …?" when a card's step ends (old board rule). Mounted once by App.
 export function WorklogReminder({ state }: { state: BoardState | undefined }) {
   const { open } = useDialogActions();
-  const { toast } = useWorklogStore();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const prevColumns = useRef<Map<string, Card['column']> | null>(null);
   // key|since of the step ends already handled: one prompt per step end, as the old board.
@@ -86,14 +85,6 @@ export function WorklogReminder({ state }: { state: BoardState | undefined }) {
           >
             ✕
           </button>
-        </div>
-      )}
-      {toast && (
-        <div
-          role="status"
-          className={`fixed bottom-4 left-1/2 z-40 max-w-[min(90vw,520px)] -translate-x-1/2 rounded-lg px-3.5 py-2.5 text-sm shadow-lg ${toast.ok ? 'bg-ok text-on-accent' : 'bg-danger text-on-accent'}`}
-        >
-          {toast.text}
         </div>
       )}
     </>

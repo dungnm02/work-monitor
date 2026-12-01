@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
+import { useToast } from '../../app/toast';
 
 interface SkillSection {
   heading: string;
@@ -47,6 +48,7 @@ export function SkillDialog({ request }: DialogProps<'skill'>) {
 
 function SkillForm({ skill }: { skill: SkillData }) {
   const { close } = useDialogActions();
+  const toast = useToast();
   const ids = useId();
   const [description, setDescription] = useState(skill.description);
   const [preamble, setPreamble] = useState(skill.preamble);
@@ -70,6 +72,7 @@ function SkillForm({ skill }: { skill: SkillData }) {
     };
     try {
       await postJson('/api/skill', body);
+      toast(`Đã lưu ${skill.name}`, { ok: true });
       close();
     } catch (err) {
       // 409 (file changed) or a validation error: keep the form and its text so nothing typed is lost.

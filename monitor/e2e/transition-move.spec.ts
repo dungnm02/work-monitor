@@ -16,6 +16,40 @@ async function dragTo(page: Page, card: Locator, column: Locator) {
   await page.mouse.up();
 }
 
+// Runs before the drag test on purpose: a board move of ABC-101 replaces its step (the proposals come from the step's
+// phase), so the proposals are only there until the first move. The mock adapter keeps the Jira changes in memory.
+test('ABC-101 proposes two sub-task changes: confirm sends both and shows each result', async ({ page }) => {
+  await page.goto('/next/');
+  const card = page.locator('article[data-key="ABC-101"]');
+  await expect(card.getByText('🔄 Đề xuất Jira: Implement → Done · Self test → In Progress')).toBeVisible();
+  await card.getByRole('button', { name: 'Xem & xác nhận' }).click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Cập nhật trạng thái sub-task · ABC-101')).toBeVisible();
+  const rows = dialog.locator('label');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Implement · ABC-109: ● In Progress → Done');
+  await expect(rows.nth(1)).toContainText('Self test · ABC-114: ○ To Do → In Progress');
+
+  const posted = page.waitForRequest((req) => req.method() === 'POST' && req.url().endsWith('/api/transition'));
+  await dialog.getByRole('button', { name: 'Ghi lên Jira' }).click();
+  expect((await posted).postDataJSON()).toEqual({
+    key: 'ABC-101',
+    items: [
+      { issue: 'ABC-109', to: 'done' },
+      { issue: 'ABC-114', to: 'indeterminate' },
+    ],
+  });
+  await expect(rows.nth(0)).toContainText('đã cập nhật');
+  await expect(rows.nth(1)).toContainText('đã cập nhật');
+  await expect(dialog.getByRole('status')).toHaveText('Đã cập nhật 2 sub-task');
+
+  await dialog.getByRole('button', { name: 'Đóng' }).click();
+  await expect(dialog).toHaveCount(0);
+  // The new statuses are on the board: Self test is In Progress and nothing is left to propose.
+  await expect(card.getByRole('button', { name: 'Xem & xác nhận' })).toHaveCount(0);
+});
+
 test('drag ABC-101 to another column: it stays there after a reload', async ({ page }) => {
   await page.goto('/next/');
   const card = page.locator('article[data-key="ABC-101"]');

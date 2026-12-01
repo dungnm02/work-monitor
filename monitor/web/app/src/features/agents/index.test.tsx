@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
 import { DialogHost, DialogProvider } from '../../app/dialog';
+import { ToastProvider } from '../../app/toast';
 import { loadFixture } from '../../board/test-utils';
 import { AgentsDialog } from '.';
 
@@ -80,10 +81,12 @@ function renderAgents(state: BoardState = withRunner()) {
   client.setQueryData(STATE_KEY, state);
   return render(
     <QueryClientProvider client={client}>
-      <DialogProvider>
-        <AgentsDialog request={{ kind: 'agents' }} />
-        <DialogHost />
-      </DialogProvider>
+      <ToastProvider>
+        <DialogProvider>
+          <AgentsDialog request={{ kind: 'agents' }} />
+          <DialogHost />
+        </DialogProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }

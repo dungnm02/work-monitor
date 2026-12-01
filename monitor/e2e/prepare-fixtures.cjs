@@ -2,6 +2,7 @@
 // server never sees a half-built fixture (Playwright may start webServer before globalSetup).
 // - .tmp/events.jsonl: one runner event per fixtures/agent-work/<KEY>/ pointing the card at .tmp/repo, whose
 //   .agent-work/<KEY>/ holds a copy of those docs (the board lists them as 📄 docs);
+//   ABC-101 also gets a Self test step (P10), so the board proposes its Jira sub-task changes;
 // - .tmp/runner/repo: git repo on `main`; .tmp/runner/repo-worktrees/ABC-102 on feature/ABC-102 with a ~300 KB
 //   package-lock.json change, a source change and an untracked file (🔀 Diff with a collapsed lockfile);
 // - .tmp/fakebin: a fake `claude` (sh + .cmd) first on PATH, so ▶ in a test never starts a real agent.
@@ -22,6 +23,19 @@ const lines = keys.map((key) => {
   fs.cpSync(path.join(fixtures, key), path.join(docsRepo, '.agent-work', key), { recursive: true });
   return JSON.stringify({ source: 'runner', event: 'run-end', task: key, ts, cwd: docsRepo });
 });
+// ABC-101 is in Self test (step P10): its phase then has ABC-114 `new` and ABC-109 still In Progress, so the board
+// proposes Implement → Done and Self test → In Progress. Only a status line carries a step to the board. It is the
+// newest event of the card, so it replaces the run-end above (same ts: the later line wins).
+lines.push(
+  JSON.stringify({
+    source: 'runner',
+    event: 'run-end',
+    task: 'ABC-101',
+    ts,
+    cwd: docsRepo,
+    status: { status: 'done', step: 'P10', next: 'Self test SSO login' },
+  }),
+);
 fs.writeFileSync(path.join(dir, 'events.jsonl'), lines.map((l) => `${l}\n`).join(''));
 
 const root = path.join(dir, 'runner');

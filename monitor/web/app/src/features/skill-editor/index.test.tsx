@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { DialogHost, DialogProvider, type DialogRequest, useDialog } from '../../app/dialog';
+import { ToastProvider } from '../../app/toast';
 
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
@@ -39,10 +40,12 @@ function renderSkill() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <DialogProvider>
-        <Opener request={{ kind: 'skill', name: 'code-reviewer' }} />
-        <DialogHost />
-      </DialogProvider>
+      <ToastProvider>
+        <DialogProvider>
+          <Opener request={{ kind: 'skill', name: 'code-reviewer' }} />
+          <DialogHost />
+        </DialogProvider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
 }
@@ -102,6 +105,7 @@ describe('SkillDialog', () => {
       ],
     });
     await waitFor(() => expect(screen.queryByLabelText('Description')).toBeNull());
+    expect(screen.getByRole('status')).toHaveTextContent('Đã lưu code-reviewer');
   });
 
   it('keeps the text and shows the reason when the file changed (409)', async () => {
