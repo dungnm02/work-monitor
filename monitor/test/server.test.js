@@ -511,3 +511,91 @@ test('agent queue: a queued change is shown as queued, not as a proposal; the sa
   assert.deepEqual(c.queuedTransitions.map((q) => q.issue), ['ABC-109', 'ABC-114']);
   assert.deepEqual(c.proposals, []);
 });
+
+// /next: the new web build (monitor/web/dist), served read-only with the POST token injected.
+async function startNext(t, dist) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-next-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, '');
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_WEB_DIST: dist, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 50; i++) {
+    try { await fetch(`${base}/api/state`); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
+  }
+  // Raw request: fetch() would normalise the dot segments and hide the traversal cases.
+  const raw = (urlPath, headers = {}) => new Promise((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port, method: 'GET', path: urlPath, headers: { Host: `localhost:${port}`, ...headers } }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], location: res.headers.location, body }));
+    }).on('error', reject).end();
+  });
+  return { base, port, raw };
+}
+
+function makeDist(root) {
+  const dist = path.join(root, 'dist');
+  fs.mkdirSync(path.join(dist, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(dist, 'index.html'), '<meta name="wm-token" content="__WM_TOKEN__"><script src="/next/assets/app.js"></script>');
+  const files = { 'assets/app.js': 'js', 'assets/app.css': 'css', 'assets/logo.svg': 'svg', 'assets/f.woff2': 'woff', 'assets/d.json': '{}', 'assets/p.png': 'png', 'assets/app.js.map': 'map', 'assets/x.bin': 'bin' };
+  for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(dist, f), body);
+  return dist;
+}
+
+test('next: token injected, asset types, traversal 404, no build 503, redirect', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-next-root-'));
+  const dist = makeDist(tmp);
+  fs.writeFileSync(path.join(tmp, 'secret.txt'), 'secret');
+  fs.writeFileSync(path.join(tmp, 'dist-evil.txt'), 'x');
+  const { base, raw } = await startNext(t, dist);
+
+  // Redirect and index: token replaced everywhere, the same token as the old board.
+  const redirect = await raw('/next');
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.location, '/next/');
+  const index = await raw('/next/');
+  assert.equal(index.status, 200);
+  assert.equal(index.type, 'text/html; charset=utf-8');
+  assert.ok(!index.body.includes('__WM_TOKEN__'));
+  const nextToken = /name="wm-token" content="([0-9a-f]{32})"/.exec(index.body)[1];
+  const oldToken = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/')).text())[1];
+  assert.equal(nextToken, oldToken);
+  assert.equal((await raw('/next/index.html')).body, index.body, '/next/index.html is the same page');
+
+  // Asset content types.
+  const types = { 'app.js': 'text/javascript', 'app.css': 'text/css', 'logo.svg': 'image/svg+xml', 'f.woff2': 'font/woff2', 'd.json': 'application/json', 'p.png': 'image/png', 'app.js.map': 'application/json', 'x.bin': 'application/octet-stream' };
+  for (const [f, type] of Object.entries(types)) {
+    const r = await raw(`/next/assets/${f}`);
+    assert.equal(r.status, 200, f);
+    assert.equal(r.type.split(';')[0], type.split(';')[0], f);
+    assert.equal(r.body, fs.readFileSync(path.join(dist, 'assets', f), 'utf8'), `${f} body is the file itself`);
+  }
+
+  // Traversal and absolute paths: never a 200, never a file outside dist.
+  const bad = [
+    '/next/../secret.txt', '/next/%2e%2e/secret.txt', '/next/%2e%2e%2fsecret.txt', '/next/..%2fsecret.txt', '/next/%2e%2e%5csecret.txt',
+    '/next/../dist-evil.txt', '/next/%2e%2e/dist-evil.txt', '/next//etc/passwd', `/next/${path.join(tmp, 'secret.txt')}`, '/next/%2F' + encodeURIComponent(path.join(tmp, 'secret.txt')).slice(3),
+    '/next/assets/%00', '/next/%E0%A4%A', '/next/assets', '/next/nope.js',
+  ];
+  for (const p of bad) {
+    const r = await raw(p);
+    assert.equal(r.status, 404, p);
+    assert.ok(!r.body.includes('secret'), p);
+  }
+});
+
+test('next: no build yet → 503 text/plain with the build command', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-next-empty-'));
+  const { base, raw } = await startNext(t, path.join(tmp, 'missing-dist'));
+  for (const p of ['/next/', '/next/assets/app.js']) {
+    const r = await raw(p);
+    assert.equal(r.status, 503, p);
+    assert.equal(r.type, 'text/plain; charset=utf-8', p);
+    assert.equal(r.body, 'Bản mới chưa được build — chạy: npm run build', p);
+  }
+  assert.equal((await fetch(base + '/')).status, 200, 'the old board still works');
+});

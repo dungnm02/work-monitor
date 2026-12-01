@@ -61,3 +61,9 @@
 ### Task Z: Checklist pass (after all tracks merged)
 
 - [ ] Walk the spec checklist on `/next` with the mock adapter and a temp runner repo; e2e `checklist.spec.ts` touching each item once. Tick items in the spec file (`- [x]` added next to each bullet). Commit `test(monitor): cover the feature checklist on next`.
+
+### Task Y: visual parity fixes found after G1 (any wave-2 slot, lead-owned files)
+- Header: action buttons right-aligned in one row with the connection dot, like the old board.
+- Overdue / "không kịp hạn" badge: light red background + red text (old `.badge` danger style), not solid red.
+- Days-off row under the header (Track B adds the control; place it where the old board had it).
+- Compare `/` and `/next/` screenshots at 1600×900 before closing G3.

@@ -1,0 +1,74 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Board } from './Board';
+import { renderCounts } from './Card';
+import { loadFixture, WithDialogs } from './test-utils';
+
+describe('Board', () => {
+  afterEach(() => {
+    cleanup();
+    renderCounts.clear();
+  });
+
+  it('shows the columns in state order, each with its card count', () => {
+    const state = loadFixture();
+    const { container } = render(
+      <WithDialogs>
+        <Board state={state} />
+      </WithDialogs>,
+    );
+
+    const sections = [...container.querySelectorAll('section[data-col]')];
+    expect(sections.map((s) => s.getAttribute('data-col'))).toEqual(state.columns);
+
+    const counts = Object.fromEntries(
+      sections.map((s) => [s.getAttribute('data-col'), within(s as HTMLElement).queryAllByRole('article').length]),
+    );
+    expect(counts).toEqual({ todo: 3, ai: 0, you: 0, doing: 2, others: 0, done: 1 });
+  });
+
+  it('shows each card with its key, title, phase strip and doc buttons', () => {
+    render(
+      <WithDialogs>
+        <Board state={loadFixture()} />
+      </WithDialogs>,
+    );
+    const card = screen.getByText('ABC-101').closest('article') as HTMLElement;
+    expect(within(card).getByText('Màn hình đăng nhập bằng SSO')).toBeInTheDocument();
+    expect(within(card).getByText('Implement')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: /analysis\.md/ })).toBeInTheDocument();
+  });
+
+  it('a doc button opens the doc dialog', () => {
+    render(
+      <WithDialogs>
+        <Board state={loadFixture()} />
+      </WithDialogs>,
+    );
+    const card = screen.getByText('ABC-101').closest('article') as HTMLElement;
+    fireEvent.click(within(card).getByRole('button', { name: /analysis\.md/ }));
+    expect(screen.getByText('Đang xây dựng')).toBeInTheDocument();
+  });
+
+  it('an SSE-style update re-renders only the card whose data changed', () => {
+    const base = loadFixture();
+    const { rerender } = render(
+      <WithDialogs>
+        <Board state={base} />
+      </WithDialogs>,
+    );
+    renderCounts.clear();
+
+    // New objects with the same content for ABC-102, a changed title for ABC-101.
+    const next = { ...base, cards: base.cards.map((c) => (c.key === 'ABC-101' ? { ...c, title: 'Đổi tiêu đề' } : { ...c })) };
+    rerender(
+      <WithDialogs>
+        <Board state={next} />
+      </WithDialogs>,
+    );
+
+    expect(renderCounts.get('ABC-101') ?? 0).toBeGreaterThan(0);
+    expect(renderCounts.get('ABC-102') ?? 0).toBe(0);
+    expect(screen.getByText('Đổi tiêu đề')).toBeInTheDocument();
+  });
+});

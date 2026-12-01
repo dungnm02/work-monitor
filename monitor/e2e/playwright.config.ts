@@ -3,7 +3,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Loaded as CommonJS (root package.json has no "type": "module"), so __dirname is available.
 const repoRoot = path.resolve(__dirname, '../..');
-const PORT = 4390;
+// E2E_PORT lets parallel worktrees run their own e2e server.
+const PORT = Number(process.env.E2E_PORT || 4390);
 
 export default defineConfig({
   testDir: __dirname,

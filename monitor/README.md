@@ -21,6 +21,18 @@ Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
 Cần `npm ci` và `npm run build` một lần sau khi clone hoặc pull (Node 22.12+).
 
+## Bản mới (/next)
+
+Bản viết lại bằng React chạy song song với board cũ, cùng server và cùng API. Hiện chỉ có phần đọc (header, cột, thẻ, link doc); popup, form và thao tác sẽ có ở các bước sau. Board cũ vẫn là mặc định.
+
+```bash
+npm ci               # lần đầu (hoặc sau khi pull có đổi package)
+npm run build        # build bản mới vào monitor/web/dist
+npm start            # rồi mở http://localhost:4317/next/
+```
+
+Khi sửa bản mới: `npm run dev` build lại web khi đổi mã, và khởi động lại server khi đổi `monitor/server.js`. Chưa build mà mở `/next/` thì trang báo cần chạy `npm run build`.
+
 ## Tự chạy khi mở máy (Windows)
 
 Dùng `monitor\start-board.bat [profile]` (mặc định `company`; ví dụ `monitor\start-board.bat home`). File này chạy đúng lệnh của `npm run start:<profile>`.

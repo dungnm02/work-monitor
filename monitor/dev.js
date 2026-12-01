@@ -1,0 +1,23 @@
+'use strict';
+// npm run dev: rebuilds the new web app when its source changes, and restarts the server when its code changes.
+// Plain Node, so the same on Windows and Linux (no extra dependency). The server reads web/dist on each request.
+const { spawn } = require('child_process');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+const win = process.platform === 'win32';
+const children = [
+  spawn(win ? 'npm.cmd' : 'npm', ['run', 'build:watch', '-w', '@work-monitor/web'], { cwd: root, stdio: 'inherit', shell: win }),
+  spawn(process.execPath, ['--watch', `--env-file-if-exists=${path.join(__dirname, '.env')}`, path.join(__dirname, 'server.js')], { cwd: root, stdio: 'inherit' }),
+];
+
+let stopping = false;
+function stop(code) {
+  if (stopping) return;
+  stopping = true;
+  for (const child of children) child.kill();
+  process.exitCode = code;
+}
+for (const child of children) child.on('exit', (code) => stop(code ?? 0));
+process.on('SIGINT', () => stop(0));
+process.on('SIGTERM', () => stop(0));
