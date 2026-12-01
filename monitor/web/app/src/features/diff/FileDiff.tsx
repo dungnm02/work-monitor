@@ -1,0 +1,40 @@
+import { DiffModeEnum, DiffView } from '@git-diff-view/react';
+import '@git-diff-view/react/styles/diff-view.css';
+import { useMemo, useState } from 'react';
+import { countChanges, type DiffChunk, hunksOf, shouldCollapse } from './parse';
+
+export type DiffLayout = 'side-by-side' | 'line-by-line';
+
+// One file of the diff: a header row (path, counts) and, when expanded, the diff itself.
+// Collapsed files mount nothing, so a huge lockfile costs nothing until the user opens it.
+export function FileDiff({ chunk, layout }: { chunk: DiffChunk; layout: DiffLayout }) {
+  const [open, setOpen] = useState(() => !shouldCollapse(chunk.path, chunk.text));
+  const counts = useMemo(() => countChanges(chunk.text), [chunk.text]);
+  const hunks = useMemo(() => hunksOf(chunk.text), [chunk.text]);
+
+  return (
+    <section className="rounded-md border border-line">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left text-xs hover:bg-chip"
+      >
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        <span className="min-w-0 flex-1 truncate font-mono">{chunk.path}</span>
+        {chunk.untracked && <span className="rounded-full bg-chip px-2 py-0.5 text-muted">mới (chưa track)</span>}
+        <span className="text-ok">{`+${counts.added}`}</span>
+        <span className="text-danger">{`−${counts.deleted}`}</span>
+      </button>
+      {open &&
+        (hunks ? (
+          <DiffView
+            data={{ oldFile: { fileName: chunk.path }, newFile: { fileName: chunk.path }, hunks: [hunks] }}
+            diffViewMode={layout === 'line-by-line' ? DiffModeEnum.Unified : DiffModeEnum.Split}
+          />
+        ) : (
+          <pre className="overflow-auto whitespace-pre px-3 pb-3 text-xs text-muted">{chunk.text}</pre>
+        ))}
+    </section>
+  );
+}
