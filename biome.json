@@ -1,0 +1,28 @@
+{
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 140
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true
+    }
+  },
+  "files": {
+    "includes": [
+      "monitor/web/app/**",
+      "monitor/e2e/**",
+      "biome.json",
+      "monitor/web/*.json",
+      "monitor/e2e/*.json"
+    ]
+  }
+}
