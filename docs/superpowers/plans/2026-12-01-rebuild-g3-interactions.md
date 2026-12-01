@@ -73,3 +73,9 @@
 - Overdue / "không kịp hạn" badge: light red background + red text (old `.badge` danger style), not solid red.
 - Days-off row under the header (Track B adds the control; place it where the old board had it).
 - Compare `/` and `/next/` screenshots at 1600×900 before closing G3.
+
+### Task X: follow-ups from the wave reports (lead, before Task Z)
+- One shared toast (`app/toast.tsx`, used by worklog, agents save "Đã lưu <name>", move errors, transition results) replacing the per-feature banners/toasts added in tracks A, B, D.
+- Transition e2e: add a step event to `prepare-fixtures.cjs` so ABC-101 gets a proposal (Self test sub-task ABC-114 `new` → confirm button shows), then cover confirm → result in `transition-move.spec.ts`.
+- `monitor/test/server.test.js` "agent docs" flaked under parallel load (5 s startup wait): wait for the port instead of a fixed delay.
+- ✎ Sửa skill from ⚙ Agents replaces the agents dialog (old board stacked them): closing the skill dialog should return to ⚙ Agents.
