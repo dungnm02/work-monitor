@@ -75,9 +75,9 @@ function CardBody({ card }: { card: CardData }) {
         <CardActions card={card} />
         <button
           type="button"
-          disabled
-          title="Log giờ làm vào Jira (bản sau)"
-          className="rounded-md px-2 py-1 text-xs text-muted disabled:opacity-50"
+          title="Log giờ làm vào Jira"
+          onClick={() => open({ kind: 'worklog', key: card.key })}
+          className="rounded-md px-2 py-1 text-xs text-muted hover:bg-chip"
         >
           ⏱ Giờ
         </button>
