@@ -11,10 +11,7 @@
     }
   },
   "linter": {
-    "enabled": true,
-    "rules": {
-      "recommended": true
-    }
+    "enabled": true
   },
   "files": {
     "includes": [
@@ -24,5 +21,10 @@
       "monitor/web/*.json",
       "monitor/e2e/*.json"
     ]
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
   }
 }
