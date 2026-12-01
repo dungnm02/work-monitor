@@ -7,6 +7,7 @@ import { JiraBanner } from './board/JiraBanner';
 import { ActivityPanel } from './features/activity';
 import { NeedsYou } from './features/needs-you';
 import { useNotifications } from './features/notify';
+import { CommandPalette } from './features/palette';
 import { WorklogReminder } from './features/worklog/reminder';
 
 export function App() {
@@ -50,6 +51,7 @@ export function App() {
       )}
       <WorklogReminder state={state} />
       <ActivityPanel />
+      <CommandPalette state={state} />
     </div>
   );
 }
