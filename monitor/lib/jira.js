@@ -74,6 +74,8 @@ function restAdapter({ base, email, token, boardId, startField = 'customfield_10
   // One Confluence page as { title, url, content } or, when it cannot be read, { title: url, url, content: null, error }.
   const confluencePage = async (url) => {
     try {
+      // The Basic auth header is for the Jira site only: a link to another host (pasted into the ticket) is never fetched.
+      if (new URL(url).origin !== new URL(root).origin) return { title: url, url, content: null, error: 'Trang ngoài site Jira — không đọc' };
       const id = (/\/pages\/(\d+)/.exec(url) || /[?&]pageId=(\d+)/.exec(url) || [])[1];
       if (!id) return { title: url, url, content: null, error: 'Không tìm thấy mã trang trong URL' };
       const res = await fetch(`${new URL(url).origin}/wiki/rest/api/content/${id}?expand=body.storage`, { headers });
@@ -155,6 +157,12 @@ function toRaw(it, root, startField = 'customfield_10015') {
   };
 }
 
+// Seconds from the env -> ms. A value that is not a positive number (NaN, 0, negative) means the 60 s default.
+function scriptTimeoutMs(value) {
+  const sec = Number(value);
+  return (Number.isFinite(sec) && sec > 0 ? sec : 60) * 1000;
+}
+
 function adapterFromEnv(env = process.env, opts = {}) {
   if (env.JIRA_ADAPTER === 'agent') {
     // Lazy require: agent-jira -> runner; keeps this file free of that chain.
@@ -174,7 +182,7 @@ function adapterFromEnv(env = process.env, opts = {}) {
       worklog: env.JIRA_SCRIPT_WORKLOG,
       transition: env.JIRA_SCRIPT_TRANSITION,
       context: env.JIRA_SCRIPT_CONTEXT,
-      timeoutMs: Number(env.JIRA_SCRIPT_TIMEOUT_SECONDS || 60) * 1000,
+      timeoutMs: scriptTimeoutMs(env.JIRA_SCRIPT_TIMEOUT_SECONDS),
     });
   }
   if ((env.JIRA_ADAPTER || 'mock') === 'rest') {

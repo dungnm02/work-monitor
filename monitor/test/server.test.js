@@ -782,3 +782,16 @@ test('task context: a failing script is called once across polls, and the card s
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(fs.readFileSync(calls, 'utf8').trim().split('\n').length, 1, 'no second call without ↻');
 });
+
+test('log work: the parent target shows the Jira status, not the column guess', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  // ABC-102 is To Do on Jira (statusCategory new), but an event moves its card to "you" (waiting for the human).
+  fs.writeFileSync(events, `${JSON.stringify({ ts: new Date().toISOString(), event: 'waiting', task: 'ABC-102', message: 'AI đang chờ bạn' })}\n`);
+  const { base } = await startMock(t, events);
+  const card = (await (await fetch(`${base}/api/state`)).json()).cards.find((c) => c.key === 'ABC-102');
+  assert.equal(card.column, 'you');
+  const draft = await (await fetch(`${base}/api/worklog-draft?key=ABC-102`)).json();
+  assert.equal(draft.targets[0].key, 'ABC-102');
+  assert.equal(draft.targets[0].statusCategory, 'new');
+});

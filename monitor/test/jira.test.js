@@ -135,6 +135,16 @@ test('adapter selection and missing config', () => {
   assert.throws(() => adapterFromEnv({ JIRA_ADAPTER: 'rest', JIRA_BASE_URL: 'x' }), /JIRA_EMAIL/);
 });
 
+test('script adapter: a bad JIRA_SCRIPT_TIMEOUT_SECONDS falls back to 60 s, not an instant timeout', async () => {
+  // A 0.3 s script must succeed: with NaN ms the timer would fire at once and reject.
+  const sprint = `sleep 0.3; echo '{"issues":[]}'`;
+  for (const bad of ['abc', '0', '-5']) {
+    const adapter = adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: sprint, JIRA_SCRIPT_TIMEOUT_SECONDS: bad });
+    const data = await adapter.getSprint();
+    assert.deepEqual(data.issues, [], `timeout ${bad}`);
+  }
+});
+
 test('rest transition: picks the first transition whose target is in the category, POSTs its id', async () => {
   const transitions = [
     { id: '11', to: { statusCategory: { key: 'new' } } },
@@ -186,7 +196,7 @@ test('mock getContext: ABC-101 has a description link, 2 comments and 2 pages (o
 });
 
 test('rest getContext: wiki description and comment give one page from the Confluence REST API', async () => {
-  const page = 'https://x.atlassian.net/wiki/spaces/A/pages/123/Title';
+  const page = 'https://acme.atlassian.net/wiki/spaces/A/pages/123/Title';
   const calls = stubFetch([
     [/\/rest\/api\/2\/issue\/ABC-1\?fields=description,comment/, () => ({
       fields: { description: `BA: ${page}`, comment: { comments: [{ author: { displayName: 'Ann' }, created: '2026-11-30T09:00:00+07:00', body: `see ${page}` }] } },
@@ -198,13 +208,13 @@ test('rest getContext: wiki description and comment give one page from the Confl
   assert.deepEqual(ctx.comments, [{ author: 'Ann', created: '2026-11-30T09:00:00+07:00', body: `see ${page}` }]);
   assert.deepEqual(ctx.pages, [{ title: 'Đặc tả', url: page, content: 'a&b\nc' }]);
   assert.equal(calls[0].url, 'https://acme.atlassian.net/rest/api/2/issue/ABC-1?fields=description,comment');
-  assert.equal(calls[1].url, 'https://x.atlassian.net/wiki/rest/api/content/123?expand=body.storage');
+  assert.equal(calls[1].url, 'https://acme.atlassian.net/wiki/rest/api/content/123?expand=body.storage');
   assert.equal(calls[1].opts.headers.Authorization, 'Basic ' + Buffer.from('me@acme.com:t0k').toString('base64'));
 });
 
 test('rest getContext: a URL without a page id, or a failed page call, is kept with its error', async () => {
-  const space = 'https://x.atlassian.net/wiki/spaces/A/overview';
-  const gone = 'https://x.atlassian.net/wiki/spaces/A/pages/999/Gone';
+  const space = 'https://acme.atlassian.net/wiki/spaces/A/overview';
+  const gone = 'https://acme.atlassian.net/wiki/spaces/A/pages/999/Gone';
   stubFetch([
     [/\/rest\/api\/2\/issue\/ABC-1\?/, () => ({ fields: { description: `${space} ${gone}`, comment: { comments: [] } } })],
   ]);
@@ -215,4 +225,19 @@ test('rest getContext: a URL without a page id, or a failed page call, is kept w
   assert.ok(ctx.pages[0].error);
   assert.equal(ctx.pages[1].content, null);
   assert.match(ctx.pages[1].error, /Confluence 404/);
+});
+
+test('rest getContext: a /wiki/ link on another host is never fetched, so the Jira auth never leaves the site', async () => {
+  const own = 'https://acme.atlassian.net/wiki/spaces/A/pages/123/Title';
+  const evil = 'https://evil.example/wiki/spaces/X/pages/1';
+  const calls = stubFetch([
+    [/\/rest\/api\/2\/issue\/ABC-1\?/, () => ({ fields: { description: `${own} ${evil}`, comment: { comments: [] } } })],
+    [/\/wiki\/rest\/api\/content\/123/, () => ({ title: 'Own', body: { storage: { value: '<p>ok</p>' } } })],
+  ]);
+  const ctx = await restAdapter(cfg).getContext('ABC-1');
+  assert.equal(calls.some((c) => c.url.startsWith('https://evil.example/')), false, 'no fetch to the foreign host');
+  assert.equal(calls.some((c) => c.url.includes('evil.example') && c.opts && c.opts.headers && c.opts.headers.Authorization), false);
+  const foreign = ctx.pages.find((p) => p.url === evil);
+  assert.deepEqual(foreign, { title: evil, url: evil, content: null, error: 'Trang ngoài site Jira — không đọc' });
+  assert.equal(ctx.pages.find((p) => p.url === own).content, 'ok');
 });

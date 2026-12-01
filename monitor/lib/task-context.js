@@ -22,6 +22,9 @@ function slugify(title) {
   return s || 'trang';
 }
 
+// A page's name: its title, else its url (a page with no string title must still have a label).
+const pageLabel = (p) => (typeof p.title === 'string' && p.title.trim() ? p.title : (p.url || 'Trang'));
+
 // The page text for one page: heading, source line, then the content (cut at MAX_PAGE_CHARS) or the error.
 function pageText(page) {
   const body = page.content == null
@@ -29,7 +32,7 @@ function pageText(page) {
     : page.content.length > MAX_PAGE_CHARS
       ? `${page.content.slice(0, MAX_PAGE_CHARS)}\n\n… (cắt bớt, trang dài ${page.content.length} ký tự)`
       : page.content;
-  return [`# ${page.title}`, page.url ? `Nguồn: ${page.url}` : '', body].filter(Boolean).join('\n\n');
+  return [`# ${pageLabel(page)}`, page.url ? `Nguồn: ${page.url}` : '', body].filter(Boolean).join('\n\n');
 }
 
 // Data from an adapter's getContext -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
@@ -49,11 +52,11 @@ function renderContext({ key, description, comments = [], pages = [] }) {
   const files = [{ file: 'jira.md', title: 'Jira', url: null, error: null, text: `${jiraSections.join('\n\n')}\n` }];
   const used = new Set(['jira']);
   for (const p of kept) {
-    const base = slugify(p.title);
+    const base = slugify(pageLabel(p));
     let name = base;
     for (let n = 2; used.has(name); n++) name = `${base}-${n}`;
     used.add(name);
-    files.push({ file: `${name}.md`, title: p.title, url: p.url || null, error: p.error || null, text: pageText(p) });
+    files.push({ file: `${name}.md`, title: pageLabel(p), url: p.url || null, error: p.error || null, text: pageText(p) });
   }
   return files;
 }

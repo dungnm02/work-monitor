@@ -325,7 +325,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     if (action.diff) {
       const untracked = git(dir, ['ls-files', '--others', '--exclude-standard']);
-      const diff = git(dir, ['diff', config.base]) + (untracked ? `\n\n# Untracked files (read them directly):\n${untracked}\n` : '');
+      const diff = git(dir, ['diff', '--merge-base', config.base]) + (untracked ? `\n\n# Untracked files (read them directly):\n${untracked}\n` : '');
       fs.writeFileSync(path.join(work, 'diff.patch'), diff);
     }
 
