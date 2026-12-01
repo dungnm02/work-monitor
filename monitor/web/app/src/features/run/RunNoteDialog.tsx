@@ -28,11 +28,11 @@ export function RunNoteDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-30 bg-black/40" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
         {request && (
           <Dialog.Content
             aria-describedby={undefined}
-            className="fixed left-1/2 top-1/2 z-40 w-[min(480px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-[20px] bg-panel p-5 text-text shadow-xl"
+            className="fixed left-1/2 top-1/2 z-50 w-[min(480px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-[20px] bg-panel p-5 text-text shadow-xl"
           >
             <NoteForm request={request} onClose={onClose} onSubmit={onSubmit} />
           </Dialog.Content>

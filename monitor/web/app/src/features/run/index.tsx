@@ -141,7 +141,7 @@ export function CardActions({ card }: { card: Card }) {
             align="start"
             // Capped to the room Radix finds, so a long menu scrolls instead of running off the screen.
             style={{ maxHeight: 'var(--radix-dropdown-menu-content-available-height)' }}
-            className="z-30 min-w-[200px] overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-card"
+            className="z-50 min-w-[200px] overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-card"
           >
             {[...groups].map(([skill, actions]) => (
               <DropdownMenu.Group key={skill} aria-label={skill}>

@@ -190,13 +190,15 @@ function DrawerHeader({ request }: { request: CardScopedRequest }) {
   );
 }
 
+// Layers: header z-10, activity panel z-20, dialogs z-40 (above the sticky header), nested dialogs / menus /
+// popovers z-50 (they open from inside a dialog), toast z-60.
 // Card dialogs open as a right-side drawer; the global ones (report, agents, skill) stay centered.
 function contentClass(request: DialogRequest): string {
   if ('key' in request) {
     const width = request.kind === 'diff' ? 'w-[min(1200px,96vw)]' : 'w-[min(720px,96vw)]';
-    return `fixed inset-y-3 right-3 flex flex-col ${width} rounded-[20px] border border-line bg-panel text-text shadow-card`;
+    return `fixed inset-y-3 right-3 z-40 flex flex-col ${width} rounded-[20px] border border-line bg-panel text-text shadow-card`;
   }
-  return 'fixed left-1/2 top-1/2 max-h-[90vh] w-[min(960px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card';
+  return 'fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[min(960px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card';
 }
 
 // Renders the one dialog in `current`. Its key changes with the request, so a new request unmounts the old
@@ -214,7 +216,7 @@ export function DialogHost() {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-[#2b2620]/30" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-[#2b2620]/30" />
         {current && Current && (
           <Dialog.Content className={contentClass(current)} aria-describedby={undefined}>
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>

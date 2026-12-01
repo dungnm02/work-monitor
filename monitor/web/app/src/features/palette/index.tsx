@@ -151,13 +151,13 @@ export function CommandPalette({ state }: { state: BoardState | undefined }) {
   return (
     <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-[#2b2620]/30" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-[#2b2620]/30" />
         <Dialog.Content
           aria-describedby={undefined}
           onCloseAutoFocus={(e) => {
             if (ran.current) e.preventDefault();
           }}
-          className="fixed left-1/2 top-[12vh] w-[min(640px,94vw)] -translate-x-1/2 overflow-hidden rounded-[20px] border border-line bg-panel text-text shadow-card"
+          className="fixed left-1/2 top-[12vh] z-40 w-[min(640px,94vw)] -translate-x-1/2 overflow-hidden rounded-[20px] border border-line bg-panel text-text shadow-card"
         >
           <Dialog.Title className="sr-only">Tìm lệnh</Dialog.Title>
           <PaletteBody commands={commands} onRun={run} />

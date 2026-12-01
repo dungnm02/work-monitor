@@ -170,9 +170,9 @@ export function LogDayDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-[#2b2620]/30" />
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-[#2b2620]/30" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 max-h-[90vh] w-[min(640px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card"
+          className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[min(640px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card"
           aria-describedby={undefined}
         >
           <LogDayBody onClose={() => onOpenChange(false)} />

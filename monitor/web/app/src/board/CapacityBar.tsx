@@ -44,7 +44,7 @@ export function CapacityBar({ cap }: { cap: Capacity }) {
         <Popover.Content
           align="start"
           sideOffset={8}
-          className="z-30 flex w-[min(560px,94vw)] flex-col gap-3 rounded-2xl border border-line bg-panel p-4 text-sm shadow-card"
+          className="z-50 flex w-[min(560px,94vw)] flex-col gap-3 rounded-2xl border border-line bg-panel p-4 text-sm shadow-card"
         >
           {cap.warnings.map((w) => (
             <span key={w} className="text-xs font-semibold text-danger">
