@@ -102,28 +102,28 @@ web: TanStack Query ◄──────────────┘ setQueryDat
 
 ## Danh sách tính năng phải giữ (bản mới phải làm đủ, đây là checklist cho G4)
 
-- **Header:** tên sprint, WIP slot/review (vượt giới hạn hoặc đầy), trạng thái kết nối SSE, 🔔 Bật thông báo, ⚙ Agents, 📋 Báo cáo (copy clipboard, nếu không copy được thì hiện để copy tay), ⏳ Tiến trình, ↻ Tải lại sprint (kèm phản hồi khi bấm).
-- **Banner lỗi Jira**, trạng thái sync của adapter `agent` (đang sync, số mục đang chờ).
-- **Cột và thẻ:**
-  - kéo thả thẻ (`/api/move`),
-  - phase strip của sub-task,
-  - nhãn bước của người,
-  - badge thời gian và capacity,
-  - cảnh báo stall/silent,
-  - link BA (Confluence) và 📄 doc của agent,
-  - ▶ hành động gợi ý, menu ⋯ Chạy agent (nhóm theo agent, có ↻ tiếp tục phiên và "phiên mới"), ⏹ Huỷ, 📜 Log, 🔀 Diff, 📝 Editor,
-  - ngày nghỉ (`/api/days-off`).
-- **Popup:**
-  - Doc (markdown + mermaid).
-  - Log: tự tải lại mỗi 2 giây, giữ ở cuối nếu đang ở cuối.
-  - Diff: 1 hoặc 2 cột, nhớ lựa chọn trong `localStorage` `wm.diffMode`; có ghi chú "đang chạy" và ghi chú bị cắt bớt.
-  - Báo cáo.
-- **Worklog:** nháp giờ (`/api/worklog-draft`), chọn sub-task đích, remaining, comment, cảnh báo vượt 1.5×OE, toast nhắc log giờ cuối ngày (bỏ qua theo ngày), trạng thái xếp hàng của adapter `agent`.
-- **Transition:** đề xuất đổi status sub-task, xác nhận trước khi ghi, kết quả từng mục, các mục đang chờ trong hàng đợi.
-- **⚙ Agents:** chọn harness, model, bật/tắt cho từng agent; cảnh báo ⚠️ quyền của harness. **✎ Sửa skill:** form có khoá tên, khoá tên mục và mục Report status.
-- **Activity panel:** tiến trình đang chạy, xoá các mục đã xong.
-- **Thông báo trình duyệt:** chờ người, có thể treo (silent/stall).
-- **Bảo mật:** POST phải có token và Origin hợp lệ, server chỉ lắng nghe 127.0.0.1, không dùng CDN.
+- **Header:** tên sprint, WIP slot/review (vượt giới hạn hoặc đầy), trạng thái kết nối SSE, 🔔 Bật thông báo, ⚙ Agents, 📋 Báo cáo (copy clipboard, nếu không copy được thì hiện để copy tay), ⏳ Tiến trình, ↻ Tải lại sprint (kèm phản hồi khi bấm). ⚠️ chưa kiểm WIP vượt giới hạn (fixture chỉ có trạng thái đầy) và quyền 🔔 thật của trình duyệt
+- **Banner lỗi Jira**, trạng thái sync của adapter `agent` (đang sync, số mục đang chờ). ⚠️ fixture mock không có lỗi Jira và không dùng adapter `agent`
+- **Cột và thẻ:** ⚠️ xem mục con
+  - kéo thả thẻ (`/api/move`), ✅
+  - phase strip của sub-task, ✅
+  - nhãn bước của người, ✅
+  - badge thời gian và capacity, ✅
+  - cảnh báo stall/silent, ⚠️ fixture không có run treo hay thẻ bị treo; thông báo chỉ có unit test
+  - link BA (Confluence) và 📄 doc của agent, ✅
+  - ▶ hành động gợi ý, menu ⋯ Chạy agent (nhóm theo agent, có ↻ tiếp tục phiên và "phiên mới"), ⏹ Huỷ, 📜 Log, 🔀 Diff, 📝 Editor, ⚠️ fixture không có run đang chạy, card có log hay phiên để tiếp tục (⏹, 📜, ↻ và "phiên mới" chỉ unit test)
+  - ngày nghỉ (`/api/days-off`). ✅
+- **Popup:** ⚠️ xem mục con
+  - Doc (markdown + mermaid). ✅
+  - Log: tự tải lại mỗi 2 giây, giữ ở cuối nếu đang ở cuối. ⚠️ fixture không có log của card; tự tải mỗi 2 s chỉ unit test
+  - Diff: 1 hoặc 2 cột, nhớ lựa chọn trong `localStorage` `wm.diffMode`; có ghi chú "đang chạy" và ghi chú bị cắt bớt. ⚠️ e2e kiểm chế độ cột và nhớ lựa chọn; chưa có diff đang chạy hay bị cắt bớt trong fixture
+  - Báo cáo. ✅
+- **Worklog:** nháp giờ (`/api/worklog-draft`), chọn sub-task đích, remaining, comment, cảnh báo vượt 1.5×OE, toast nhắc log giờ cuối ngày (bỏ qua theo ngày), trạng thái xếp hàng của adapter `agent`. ⚠️ toast nhắc cuối ngày phụ thuộc giờ thật (chỉ unit test); xếp hàng của adapter `agent` không có trong mock
+- **Transition:** đề xuất đổi status sub-task, xác nhận trước khi ghi, kết quả từng mục, các mục đang chờ trong hàng đợi. ⚠️ mục đang chờ trong hàng đợi cần adapter `agent`, mock không có
+- **⚙ Agents:** chọn harness, model, bật/tắt cho từng agent; cảnh báo ⚠️ quyền của harness. **✎ Sửa skill:** form có khoá tên, khoá tên mục và mục Report status. ⚠️ cảnh báo quyền harness không hiện: harness trong fixture (claude) giới hạn được quyền
+- **Activity panel:** tiến trình đang chạy, xoá các mục đã xong. ✅
+- **Thông báo trình duyệt:** chờ người, có thể treo (silent/stall). ⚠️ quyền thông báo thật và thẻ treo không có trong fixture; chỉ unit test
+- **Bảo mật:** POST phải có token và Origin hợp lệ, server chỉ lắng nghe 127.0.0.1, không dùng CDN. ✅
 
 ## Hiệu năng (sửa trong lúc chuyển)
 

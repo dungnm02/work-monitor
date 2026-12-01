@@ -22,7 +22,7 @@ function visibleItems(items: readonly ActivityItem[], runKeys: Set<string>): Act
   return items.filter((a) => !(a.kind === 'run' && a.status === 'running' && a.key !== undefined && runKeys.has(a.key)));
 }
 
-const BUTTON = 'rounded-md border border-line bg-panel px-3 py-1.5 text-xs hover:bg-chip';
+const BUTTON = 'min-h-8 rounded-lg border border-line bg-panel px-3 text-sm hover:bg-chip';
 
 // Header button: the running count, ⚠ when the newest finished request failed and the panel was not opened since.
 export function ActivityButton() {

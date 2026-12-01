@@ -26,12 +26,15 @@ const runnerMenu = (state: BoardState): RunnerMenu | undefined =>
       }
     : undefined;
 
-const BUTTON = 'rounded-md border border-line bg-panel px-2 py-1 text-xs hover:bg-chip';
-const PRIMARY = 'rounded-md border border-accent bg-accent px-2 py-1 text-xs font-medium text-on-accent hover:opacity-90';
+// The old board's card actions: plain muted buttons, a bordered ⋯ menu, and the accent ▶ action; all 32 px high.
+const GHOST = 'inline-flex min-h-8 items-center rounded-md px-2 text-xs text-muted hover:bg-chip';
+const MENU = 'inline-flex min-h-8 items-center rounded-md border border-line bg-panel px-2 text-xs hover:bg-chip';
+const PRIMARY =
+  'inline-flex min-h-8 items-center rounded-md border border-accent bg-accent px-3 text-xs font-medium text-on-accent hover:opacity-90';
 
 function Btn({ onClick, title, primary, children }: { onClick: () => void; title?: string; primary?: boolean; children: ReactNode }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={primary ? PRIMARY : BUTTON}>
+    <button type="button" title={title} onClick={onClick} className={primary ? PRIMARY : GHOST}>
       {children}
     </button>
   );
@@ -122,7 +125,7 @@ export function CardActions({ card }: { card: Card }) {
     <>
       {primary}
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className={BUTTON}>⋯ Chạy agent</DropdownMenu.Trigger>
+        <DropdownMenu.Trigger className={MENU}>⋯ Chạy agent</DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="start"

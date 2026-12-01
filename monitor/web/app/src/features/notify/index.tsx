@@ -76,7 +76,7 @@ export function NotifyButton() {
       disabled={unsupported}
       title={unsupported ? 'Trình duyệt không hỗ trợ thông báo' : 'Thông báo khi có agent treo hoặc thẻ chờ bạn'}
       onClick={() => void ask()}
-      className="rounded-md border border-line bg-panel px-3 py-1.5 text-xs hover:bg-chip disabled:cursor-not-allowed disabled:opacity-50"
+      className="min-h-8 rounded-lg border border-line bg-panel px-3 text-sm hover:bg-chip disabled:cursor-not-allowed disabled:opacity-50"
     >
       {label}
     </button>

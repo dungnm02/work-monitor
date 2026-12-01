@@ -43,3 +43,9 @@
 :root {
   color-scheme: light;
 }
+
+/* The old board's base size (14 px); cards, titles and headers are sized from it. */
+body {
+  font-size: 14px;
+  line-height: 1.4;
+}
