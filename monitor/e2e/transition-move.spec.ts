@@ -51,7 +51,8 @@ test('ABC-101 proposes two sub-task changes: confirm sends both and shows each r
   await expect(rows.nth(1)).toContainText('đã cập nhật');
   await expect(dialog.getByRole('status')).toHaveText('Đã cập nhật 2 sub-task');
 
-  await dialog.getByRole('button', { name: 'Đóng' }).click();
+  // The drawer's own × button is also named Đóng; this one is the dialog's text button.
+  await dialog.locator('button', { hasText: 'Đóng' }).click();
   await expect(dialog).toHaveCount(0);
   // The new statuses are on the board: Self test is In Progress and nothing is left to propose.
   await expect(card.getByRole('button', { name: 'Xem & xác nhận' })).toHaveCount(0);

@@ -1,9 +1,15 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import type { Card } from '@work-monitor/shared';
 import { Component, type ComponentType, createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from 'react';
+import { useBoardCard } from '../features/card/useBoardCard';
+import { Close } from './icons';
+import { BTN_GHOST } from './ui';
 
 // Every dialog the board can open. Only one is open at a time: a new request replaces the old one.
+// Requests with a `key` are card-scoped: they open in the card drawer, with its tabs. The others stay centered.
 // `back`: the request to show again when this one closes (the skill editor returns to ⚙ Agents, as the old board stacked them).
 export type DialogRequest =
+  | { kind: 'card'; key: string }
   | { kind: 'doc'; key: string; file: string }
   | { kind: 'log'; key: string }
   | { kind: 'diff'; key: string }
@@ -15,20 +21,19 @@ export type DialogRequest =
 
 export type DialogKind = DialogRequest['kind'];
 export type DialogOf<K extends DialogKind> = Extract<DialogRequest, { kind: K }>;
+type CardScopedRequest = Extract<DialogRequest, { key: string }>;
 
 const TITLES: Record<DialogKind, string> = {
+  card: 'Tổng quan',
   doc: 'Tài liệu',
   log: 'Log',
   diff: 'Diff',
   report: 'Báo cáo',
-  worklog: '⏱ Log giờ',
+  worklog: 'Log giờ',
   transition: 'Cập nhật trạng thái sub-task',
-  agents: '⚙ Agents',
-  skill: '✎ Sửa skill',
+  agents: 'Agents',
+  skill: 'Sửa skill',
 };
-
-// Dialogs that need the full width (side-by-side diff). Others use the default width.
-const WIDE: ReadonlySet<DialogKind> = new Set<DialogKind>(['diff']);
 
 // One component per kind. Each feature folder exports its own <Kind>Dialog.
 // Each dialog gets the whole request as `request`: spreading it would lose `key` (React reserves that prop name).
@@ -54,6 +59,7 @@ export function preloadDialogs(): Promise<unknown> {
 }
 
 const DIALOGS: { [K in DialogKind]: ComponentType<DialogProps<K>> } = {
+  card: lazy(() => import('../features/card').then((m) => ({ default: m.CardDialog }))),
   doc: lazy(() => loadDoc().then((m) => ({ default: m.DocDialog }))),
   log: lazy(() => import('../features/log').then((m) => ({ default: m.LogDialog }))),
   diff: lazy(() => import('../features/diff').then((m) => ({ default: m.DiffDialog }))),
@@ -127,6 +133,72 @@ class DialogLoadBoundary extends Component<{ children: ReactNode }, { failed: bo
   }
 }
 
+// The drawer's tabs. Tổng quan and Giờ always show; the others only when the card has what they show.
+interface DrawerTab {
+  kind: DialogKind;
+  label: string;
+  request: DialogRequest;
+}
+function drawerTabs(key: string, card: Card | undefined): DrawerTab[] {
+  const file = card?.docs.map((d) => (typeof d.file === 'string' ? d.file : null)).find((f) => f !== null);
+  const tabs: DrawerTab[] = [{ kind: 'card', label: 'Tổng quan', request: { kind: 'card', key } }];
+  if (file) tabs.push({ kind: 'doc', label: 'Tài liệu', request: { kind: 'doc', key, file } });
+  if (card?.hasLog) tabs.push({ kind: 'log', label: 'Log', request: { kind: 'log', key } });
+  if (card?.worktree) tabs.push({ kind: 'diff', label: 'Diff', request: { kind: 'diff', key } });
+  tabs.push({ kind: 'worklog', label: 'Giờ', request: { kind: 'worklog', key } });
+  return tabs;
+}
+
+const TAB = 'min-h-9 flex-none whitespace-nowrap rounded-xl px-3 text-sm font-semibold';
+const TAB_SELECTED = 'bg-chip text-text';
+const TAB_IDLE = 'text-muted hover:bg-chip';
+
+// The drawer's top: the card key and title, the close button, and one tab per view of the card.
+function DrawerHeader({ request }: { request: CardScopedRequest }) {
+  const { key } = request;
+  const card = useBoardCard(key);
+  const { open } = useDialogActions();
+  return (
+    <div className="flex-none border-b border-line px-5 pt-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-muted">{key}</div>
+          {card && <div className="truncate text-base font-bold">{card.title}</div>}
+        </div>
+        <Dialog.Close aria-label="Đóng" className={BTN_GHOST}>
+          <Close />
+        </Dialog.Close>
+      </div>
+      <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto">
+        {drawerTabs(key, card).map((tab) => {
+          const selected = tab.kind === request.kind;
+          return (
+            <button
+              key={tab.kind}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => open(tab.request)}
+              className={`${TAB} ${selected ? TAB_SELECTED : TAB_IDLE}`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// Card dialogs open as a right-side drawer; the global ones (report, agents, skill) stay centered.
+function contentClass(request: DialogRequest): string {
+  if ('key' in request) {
+    const width = request.kind === 'diff' ? 'w-[min(1200px,96vw)]' : 'w-[min(720px,96vw)]';
+    return `fixed inset-y-3 right-3 flex flex-col ${width} rounded-[20px] border border-line bg-panel text-text shadow-card`;
+  }
+  return 'fixed left-1/2 top-1/2 max-h-[90vh] w-[min(960px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card';
+}
+
 // Renders the one dialog in `current`. Its key changes with the request, so a new request unmounts the old
 // dialog and its queries abort. Closing unmounts it the same way.
 export function DialogHost() {
@@ -144,16 +216,16 @@ export function DialogHost() {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-[#2b2620]/30" />
         {current && Current && (
-          <Dialog.Content
-            className={`fixed left-1/2 top-1/2 max-h-[90vh] ${WIDE.has(current.kind) ? 'w-[96vw]' : 'w-[min(960px,94vw)]'} -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card`}
-            aria-describedby={undefined}
-          >
+          <Dialog.Content className={contentClass(current)} aria-describedby={undefined}>
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
-            <DialogLoadBoundary>
-              <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
-                <Current request={current} />
-              </Suspense>
-            </DialogLoadBoundary>
+            {'key' in current && <DrawerHeader request={current} />}
+            <div className={'key' in current ? 'min-h-0 flex-1 overflow-auto' : undefined}>
+              <DialogLoadBoundary>
+                <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
+                  <Current request={current} />
+                </Suspense>
+              </DialogLoadBoundary>
+            </div>
           </Dialog.Content>
         )}
       </Dialog.Portal>

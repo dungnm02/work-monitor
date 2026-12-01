@@ -7,7 +7,8 @@ const MODEL = 'e2e-model-4397';
 async function openAgents(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Agents' }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
+  // The dialog's sr-only title and its visible heading share the name: check the visible one (rendered last).
+  await expect(dialog.getByRole('heading', { name: 'Agents', exact: true }).last()).toBeVisible();
   return dialog;
 }
 
@@ -58,6 +59,7 @@ test('skill editor: locked Report status is read-only and cancel leaves the skil
   await page.getByRole('button', { name: 'Huỷ' }).click();
   await expect(description).toHaveCount(0);
   // Closing the skill returns to ⚙ Agents, the dialog it was opened from.
-  await expect(dialog.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible();
+  // The dialog's sr-only title and its visible heading share the name: check the visible one (rendered last).
+  await expect(dialog.getByRole('heading', { name: 'Agents', exact: true }).last()).toBeVisible();
   await expect(rowOf(dialog, 'code-reviewer')).toBeVisible();
 });

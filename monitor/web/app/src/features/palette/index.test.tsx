@@ -85,7 +85,7 @@ describe('CommandPalette', () => {
     fireEvent.keyDown(search(), { key: 'ArrowDown' });
     fireEvent.keyDown(search(), { key: 'Enter' });
     expect(screen.queryByRole('dialog', { name: 'Tìm lệnh' })).toBeNull();
-    expect(screen.getByRole('dialog', { name: '⏱ Log giờ' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Log giờ' })).toBeInTheDocument();
   });
 
   it('Enter during IME composition does not run a command', () => {

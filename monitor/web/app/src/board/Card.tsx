@@ -41,7 +41,13 @@ function CardBody({ card }: { card: CardData }) {
         {card.urgent && <span className={`${PILL} bg-chip`}>🔥 Xin quyền</span>}
         {card.time && <TimeBadge time={card.time} />}
       </div>
-      <div className="my-1.5 text-[15px] font-bold leading-snug">{card.title}</div>
+      <button
+        type="button"
+        onClick={() => open({ kind: 'card', key: card.key })}
+        className="my-1.5 block w-full text-left text-[15px] font-bold leading-snug hover:underline"
+      >
+        {card.title}
+      </button>
       <PhaseStrip card={card} />
       {card.running ? (
         <div className="mt-2 flex items-center gap-2.5 rounded-xl bg-ai px-3 py-2 text-xs font-medium text-ai-line">

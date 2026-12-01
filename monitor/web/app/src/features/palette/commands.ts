@@ -58,7 +58,12 @@ export function buildCommands(state: BoardState | undefined, deps: CommandDeps):
   const task: Command[] = [];
   for (const card of state?.cards ?? []) {
     const { key } = card;
-    task.push({ id: `task:${key}:focus`, label: `${key} · ${card.title}`, hint: key, group: 'Task', run: () => focusCard(key) });
+    // Opens the card drawer (works for a card in a folded column too) and flashes the card behind it.
+    const openCard = () => {
+      focusCard(key);
+      open({ kind: 'card', key });
+    };
+    task.push({ id: `task:${key}:focus`, label: `${key} · ${card.title}`, hint: key, group: 'Task', run: openCard });
     task.push({ id: `task:${key}:worklog`, label: `Log giờ ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'worklog', key }) });
     if (card.worktree) {
       task.push({ id: `task:${key}:diff`, label: `Xem diff ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'diff', key }) });
