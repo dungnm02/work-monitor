@@ -283,7 +283,7 @@ function readBody(req) {
 
 function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-  res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
 // /next/<path>: a file under WEB_DIST only. The resolved path must stay inside it (no ../, %2e%2e, absolute paths).

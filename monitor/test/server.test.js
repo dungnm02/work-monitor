@@ -572,6 +572,7 @@ test('next: token injected, asset types, traversal 404, no build 503, redirect',
     const r = await raw(`/next/assets/${f}`);
     assert.equal(r.status, 200, f);
     assert.equal(r.type.split(';')[0], type.split(';')[0], f);
+    assert.equal(r.body, fs.readFileSync(path.join(dist, 'assets', f), 'utf8'), `${f} body is the file itself`);
   }
 
   // Traversal and absolute paths: never a 200, never a file outside dist.
