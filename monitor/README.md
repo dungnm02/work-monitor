@@ -15,7 +15,7 @@ Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 **Công ty (`JIRA_ADAPTER=agent`):** board không gọi Jira. Bấm **↻ Tải lại sprint** để agent headless chạy skill Jira và ghi file sprint; log giờ xếp hàng và agent gửi ở lần đồng bộ tới. Chi tiết: [docs/06-setup.md](../docs/06-setup.md).
 
-**Script (`JIRA_ADAPTER=script`):** board chạy ba lệnh bạn tự viết (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), trao đổi JSON qua stdin/stdout. Nhanh hơn `agent` vì không qua browser; ghi lên Jira ngay khi bạn xác nhận. Contract: [docs/08-jira-scripts.md](../docs/08-jira-scripts.md).
+**Script (`JIRA_ADAPTER=script`):** board chạy ba lệnh bạn tự viết (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), trao đổi JSON qua stdin/stdout. Nhanh hơn `agent` vì không qua browser; ghi lên Jira ngay khi bạn xác nhận. Lệnh thứ tư `JIRA_SCRIPT_CONTEXT` (tuỳ chọn) lấy description, comment và trang Confluence của task một lần, cho thẻ (`📄 Jira`, `📄 <tên trang>`) và cho agent. Contract: [docs/08-jira-scripts.md](../docs/08-jira-scripts.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
