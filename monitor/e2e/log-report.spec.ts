@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-// The new board (/next/). ABC-101 lists 📄 analysis.md (shared fixture), so the doc dialog can open here.
+// The new board (/). ABC-101 lists 📄 analysis.md (shared fixture), so the doc dialog can open here.
 const REPORT_TITLE_COPIED = '📋 Báo cáo estimate (đã copy)';
 const DOC_TITLE = '📄 analysis.md · ABC-101 (chỉ đọc)';
 
@@ -15,7 +15,7 @@ async function openDoc(page: Page) {
 
 test.beforeEach(async ({ context, page }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto('/next/');
+  await page.goto('/');
   await expect(page.locator('article[data-key="ABC-101"]')).toBeVisible();
 });
 

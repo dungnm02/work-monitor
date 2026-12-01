@@ -113,8 +113,8 @@ For each such harness the human named:
 ```
 npm run start:<profile>
 ```
-Run it in the background, then check that `http://localhost:4317` answers (or the port in `WORK_MONITOR_PORT`).
-**Expected:** the server prints its URL, and the page answers with HTTP 200.
+Run it in the background, then check that `http://localhost:4317/` answers (or the port in `WORK_MONITOR_PORT`).
+**Expected:** the server prints its URL, and `http://localhost:4317/` answers HTTP 200 with the new board (the HTML has `name="wm-token"`). `http://localhost:4317/legacy` is the old board and also answers 200; it is kept for one week. If the server printed `Build lỗi` and exited, or `/` answers 503 with `Bản mới chưa được build`, that is a failure: report it. A warning `Bản build của board cũ hơn mã nguồn` is not a failure: report it and go on.
 **On failure:** report the server output. If the port is in use, report which process holds it. Do not kill it, and do not pick another port unless the human asks you to.
 
 ### 7. First real check (the human acts, you observe)

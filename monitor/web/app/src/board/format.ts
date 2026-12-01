@@ -1,6 +1,6 @@
 import type { BoardState } from '@work-monitor/shared';
 
-// Same wording as the old board (monitor/web/index.html: sprintText, ago, minutesSince).
+// Same wording as the old board (monitor/legacy/index.html: sprintText, ago, minutesSince).
 
 export function sprintText(sprint: BoardState['sprint']): string {
   if (!sprint) return 'Chưa có sprint';

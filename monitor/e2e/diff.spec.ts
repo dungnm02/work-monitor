@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 // 🔀 Diff of ABC-102 (runner fixture): package-lock.json is a big change and collapses; the source files open.
 test.describe('🔀 Diff dialog', () => {
   test('source files open, the lockfile collapses, and the layout choice is kept across opens', async ({ page }) => {
-    await page.goto('/next/');
+    await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
     await card.getByRole('button', { name: '🔀 Diff' }).click();
 

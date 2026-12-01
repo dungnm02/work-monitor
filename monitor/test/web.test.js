@@ -21,7 +21,7 @@ function checkPage(html) {
 }
 
 test('board page: inline script parses and has no early </script>', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'legacy', 'index.html'), 'utf8');
   assert.ok(checkPage(html) >= 1);
 });
 
@@ -45,14 +45,14 @@ test('diff2html (vendored): escapes file text and names, parses worktreeDiff unt
 });
 
 test('agents dialog: header button, dialog and POST route are in the page (⚙ Agents)', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'legacy', 'index.html'), 'utf8');
   assert.match(html, /<button id="agentsBtn"/);
   assert.match(html, /<dialog id="agentsDlg"/);
   assert.match(html, /post\('\/api\/agents'/, 'the dialog posts to the route');
 });
 
 test('skill editor: dialog, edit button and routes are in the page (✎ Sửa skill)', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'legacy', 'index.html'), 'utf8');
   assert.match(html, /<dialog id="skillDlg"/);
   assert.match(html, /data-edit="\$\{esc\(a\.name\)\}"/, 'every agent row has the edit button');
   assert.match(html, /fetch\(`\/api\/skill\?name=/, 'the dialog reads the route');

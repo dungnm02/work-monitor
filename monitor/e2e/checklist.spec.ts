@@ -2,7 +2,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { expect, type Page, test } from '@playwright/test';
 
-// One pass over the spec's feature checklist ("Danh sách tính năng phải giữ") on /next/, with the mock adapter and the
+// One pass over the spec's feature checklist ("Danh sách tính năng phải giữ") on /, with the mock adapter and the
 // shared fixtures. Items that another spec already drives end to end are checked here only for the control: it renders,
 // and where it is cheap it opens or acts. Nothing here moves ABC-101 or confirms a Jira write: transition-move.spec
 // needs ABC-101's proposals to be there, and worklog/transition writes stay with their own specs.
@@ -14,7 +14,7 @@ import { expect, type Page, test } from '@playwright/test';
 const PORT = Number(process.env.E2E_PORT || 4390);
 
 async function openNext(page: Page) {
-  await page.goto('/next/');
+  await page.goto('/');
   await expect(page.locator('article[data-key="ABC-101"]')).toBeVisible();
 }
 
@@ -139,7 +139,7 @@ test('security: POST needs the token and a local Origin; no third-party requests
   // Re-post the current days off: a no-op that proves the token and Origin are what the page sends.
   const state = await (await request.get('/api/state')).json();
   const days = state.capacity.daysOff as string[];
-  const html = await (await request.get('/next/')).text();
+  const html = await (await request.get('/')).text();
   const token = /name="wm-token" content="([^"]+)"/.exec(html)?.[1] ?? '';
   expect(token.length).toBeGreaterThan(0);
   const origin = `http://localhost:${PORT}`;

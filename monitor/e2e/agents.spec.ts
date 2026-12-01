@@ -16,7 +16,7 @@ function rowOf(dialog: Locator, name: string): Locator {
 }
 
 test('agents: a model change is saved and still there after reload', async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   await expect(page.locator('article[data-key]').first()).toBeVisible();
 
   let dialog = await openAgents(page);
@@ -44,7 +44,7 @@ test('agents: a model change is saved and still there after reload', async ({ pa
 });
 
 test('skill editor: locked Report status is read-only and cancel leaves the skill alone', async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   await expect(page.locator('article[data-key]').first()).toBeVisible();
 
   const dialog = await openAgents(page);

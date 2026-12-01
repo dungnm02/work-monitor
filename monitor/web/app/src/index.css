@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Colours ported from the old board (monitor/web/index.html :root). */
+/* Colours ported from the old board (monitor/legacy/index.html :root). */
 @theme {
   --color-bg: #fafafa;
   --color-panel: #ffffff;

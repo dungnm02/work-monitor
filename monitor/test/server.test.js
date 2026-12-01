@@ -92,7 +92,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
   assert.ok(card('ABC-101').time, 'card with OE has a badge');
   for (const k of ['week', 'hours', 'warnings']) assert.ok(k in state.capacity, k);
 
-  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/')).text())[1];
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/legacy')).text())[1];
   // http.request: sets Origin by hand, like the page's own origin.
   const post = (body, headers = {}) => new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
@@ -126,7 +126,7 @@ async function startMock(t, events, extra = {}) {
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const state = await waitForServer(base, child);
-  const html = await (await fetch(base + '/')).text();
+  const html = await (await fetch(base + '/legacy')).text();
   const token = /const TOKEN = '([0-9a-f]+)'/.exec(html)[1];
   const post = (p, body, headers = { 'X-WM-Token': token }) => new Promise((resolve, reject) => {
     const data = JSON.stringify(body);
@@ -314,7 +314,7 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const state = await waitForServer(base, child);
-  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/')).text())[1];
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/legacy')).text())[1];
   const post = (body) => fetch(`${base}/api/skill`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, 'X-WM-Token': token }, body: JSON.stringify(body) });
 
   const got = await (await fetch(`${base}/api/skill?name=plan-writer`)).json();
@@ -511,9 +511,10 @@ test('agent queue: a queued change is shown as queued, not as a proposal; the sa
   assert.deepEqual(c.proposals, []);
 });
 
-// /next: the new web build (monitor/web/dist), served read-only with the POST token injected.
-async function startNext(t, dist) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-next-'));
+// Web: the new build (monitor/web/dist) at /, its assets under /assets/, the old board at /legacy, /next redirects to /.
+// WORK_MONITOR_WEB_DIST points at a temp dist, so the server never builds during tests.
+async function startWeb(t, dist) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-web-'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
   const port = 40000 + Math.floor(Math.random() * 20000);
@@ -528,7 +529,7 @@ async function startNext(t, dist) {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (c) => { body += c; });
-      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], location: res.headers.location, body }));
+      res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], location: res.headers.location, cache: res.headers['cache-control'], body }));
     }).on('error', reject).end();
   });
   return { base, port, raw };
@@ -537,46 +538,43 @@ async function startNext(t, dist) {
 function makeDist(root) {
   const dist = path.join(root, 'dist');
   fs.mkdirSync(path.join(dist, 'assets'), { recursive: true });
-  fs.writeFileSync(path.join(dist, 'index.html'), '<meta name="wm-token" content="__WM_TOKEN__"><script src="/next/assets/app.js"></script>');
+  fs.writeFileSync(path.join(dist, 'index.html'), '<meta name="wm-token" content="__WM_TOKEN__"><script src="/assets/app.js"></script>');
   const files = { 'assets/app.js': 'js', 'assets/app.css': 'css', 'assets/logo.svg': 'svg', 'assets/f.woff2': 'woff', 'assets/d.json': '{}', 'assets/p.png': 'png', 'assets/app.js.map': 'map', 'assets/x.bin': 'bin' };
   for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(dist, f), body);
   return dist;
 }
 
-test('next: token injected, asset types, traversal 404, no build 503, redirect', async (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-next-root-'));
+test('web: new board at /, assets under /assets/, token injected, traversal 404', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-web-root-'));
   const dist = makeDist(tmp);
   fs.writeFileSync(path.join(tmp, 'secret.txt'), 'secret');
   fs.writeFileSync(path.join(tmp, 'dist-evil.txt'), 'x');
-  const { base, raw } = await startNext(t, dist);
+  const { raw } = await startWeb(t, dist);
 
-  // Redirect and index: token replaced everywhere, the same token as the old board.
-  const redirect = await raw('/next');
-  assert.equal(redirect.status, 301);
-  assert.equal(redirect.location, '/next/');
-  const index = await raw('/next/');
+  const index = await raw('/');
   assert.equal(index.status, 200);
   assert.equal(index.type, 'text/html; charset=utf-8');
+  assert.equal(index.cache, 'no-store', 'the page itself is never cached');
   assert.ok(!index.body.includes('__WM_TOKEN__'));
-  const nextToken = /name="wm-token" content="([0-9a-f]{32})"/.exec(index.body)[1];
-  const oldToken = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/')).text())[1];
-  assert.equal(nextToken, oldToken);
-  assert.equal((await raw('/next/index.html')).body, index.body, '/next/index.html is the same page');
+  assert.match(index.body, /name="wm-token" content="[0-9a-f]{32}"/);
+  assert.ok(index.body.includes('<script src="/assets/app.js">'), 'the built page references /assets/');
 
-  // Asset content types.
+  // Asset content types, and hashed assets are cached for a year.
   const types = { 'app.js': 'text/javascript', 'app.css': 'text/css', 'logo.svg': 'image/svg+xml', 'f.woff2': 'font/woff2', 'd.json': 'application/json', 'p.png': 'image/png', 'app.js.map': 'application/json', 'x.bin': 'application/octet-stream' };
   for (const [f, type] of Object.entries(types)) {
-    const r = await raw(`/next/assets/${f}`);
+    const r = await raw(`/assets/${f}`);
     assert.equal(r.status, 200, f);
     assert.equal(r.type.split(';')[0], type.split(';')[0], f);
+    assert.equal(r.cache, 'public, max-age=31536000, immutable', f);
     assert.equal(r.body, fs.readFileSync(path.join(dist, 'assets', f), 'utf8'), `${f} body is the file itself`);
   }
 
-  // Traversal and absolute paths: never a 200, never a file outside dist.
+  // Traversal and absolute paths: never a 200, never a file outside dist/assets.
   const bad = [
-    '/next/../secret.txt', '/next/%2e%2e/secret.txt', '/next/%2e%2e%2fsecret.txt', '/next/..%2fsecret.txt', '/next/%2e%2e%5csecret.txt',
-    '/next/../dist-evil.txt', '/next/%2e%2e/dist-evil.txt', '/next//etc/passwd', `/next/${path.join(tmp, 'secret.txt')}`, '/next/%2F' + encodeURIComponent(path.join(tmp, 'secret.txt')).slice(3),
-    '/next/assets/%00', '/next/%E0%A4%A', '/next/assets', '/next/nope.js',
+    '/../secret.txt', '/%2e%2e/secret.txt', '/%2e%2e%2fsecret.txt', '/..%2fsecret.txt', '/%2e%2e%5csecret.txt',
+    '/../dist-evil.txt', '/%2e%2e/dist-evil.txt', '/assets/../index.html', '/assets/../../secret.txt', '/assets/..%2f..%2fsecret.txt',
+    '/assets/%2e%2e%2f%2e%2e%2fsecret.txt', `/assets/${path.join(tmp, 'secret.txt')}`, '/assets/%2F' + encodeURIComponent(path.join(tmp, 'secret.txt')).slice(3),
+    '/assets//etc/passwd', '/assets/%00', '/assets/%E0%A4%A', '/assets', '/assets/', '/assets/nope.js', '/nope.js', '/index.html',
   ];
   for (const p of bad) {
     const r = await raw(p);
@@ -585,16 +583,49 @@ test('next: token injected, asset types, traversal 404, no build 503, redirect',
   }
 });
 
-test('next: no build yet → 503 text/plain with the build command', async (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-next-empty-'));
-  const { base, raw } = await startNext(t, path.join(tmp, 'missing-dist'));
-  for (const p of ['/next/', '/next/assets/app.js']) {
+test('web: /next, /next/ and /next/<anything> redirect to /', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-web-next-'));
+  const { raw } = await startWeb(t, makeDist(tmp));
+  for (const p of ['/next', '/next/', '/next/assets/app.js', '/next/anything/else']) {
+    const r = await raw(p);
+    assert.equal(r.status, 301, p);
+    assert.equal(r.location, '/', p);
+  }
+});
+
+test('web: /legacy serves the old board (token and injected functions), /legacy/ redirects', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-web-legacy-'));
+  const { base, raw } = await startWeb(t, makeDist(tmp));
+  const legacy = await raw('/legacy');
+  assert.equal(legacy.status, 200);
+  assert.equal(legacy.type, 'text/html; charset=utf-8');
+  assert.ok(!legacy.body.includes('__WM_TOKEN__'));
+  assert.ok(legacy.body.includes('/*__WM_PROMPT__*/') === false, 'the prompt placeholder is replaced');
+  assert.match(legacy.body, /function stepEnded\b/);
+  assert.match(legacy.body, /function shouldPrompt\b/);
+  assert.match(legacy.body, /function mdToHtml\b/);
+  assert.ok(legacy.body.includes('<div id="sprint"') || legacy.body.includes('id="sprint"'), 'the old board markup');
+  assert.ok(legacy.body.includes('/vendor/diff2html.min.js'), 'the vendored diff2html still loads');
+  // Same token as the new board, so both pages can POST.
+  const newToken = /name="wm-token" content="([0-9a-f]{32})"/.exec((await raw('/')).body)[1];
+  assert.equal(/const TOKEN = '([0-9a-f]+)'/.exec(legacy.body)[1], newToken);
+  // The old page's API calls stay absolute.
+  assert.equal((await fetch(base + '/api/state')).status, 200);
+  const slash = await raw('/legacy/');
+  assert.equal(slash.status, 301);
+  assert.equal(slash.location, '/legacy');
+});
+
+test('web: no build yet -> 503 text/plain with the build command, /legacy still works', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-web-empty-'));
+  const { raw } = await startWeb(t, path.join(tmp, 'missing-dist'));
+  for (const p of ['/', '/assets/app.js']) {
     const r = await raw(p);
     assert.equal(r.status, 503, p);
     assert.equal(r.type, 'text/plain; charset=utf-8', p);
     assert.equal(r.body, 'Bản mới chưa được build — chạy: npm run build', p);
   }
-  assert.equal((await fetch(base + '/')).status, 200, 'the old board still works');
+  assert.equal((await raw('/legacy')).status, 200, 'the old board still works');
 });
 
 // perf: /api/doc finds its card in the last computed state; a preload counts readEvents calls (no production hook).

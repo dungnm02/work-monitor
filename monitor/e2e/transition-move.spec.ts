@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
-// Drag & drop of cards and the days-off boxes on /next/, against the mock adapter. The shared fixtures
+// Drag & drop of cards and the days-off boxes on /, against the mock adapter. The shared fixtures
 // (prepare-fixtures.cjs) give ABC-101 in "Bạn đang làm" (doing), which can move to "Chờ người khác" (others).
 
 async function dragTo(page: Page, card: Locator, column: Locator) {
@@ -19,7 +19,7 @@ async function dragTo(page: Page, card: Locator, column: Locator) {
 // Runs before the drag test on purpose: a board move of ABC-101 replaces its step (the proposals come from the step's
 // phase), so the proposals are only there until the first move. The mock adapter keeps the Jira changes in memory.
 test('ABC-101 proposes two sub-task changes: confirm sends both and shows each result', async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   const card = page.locator('article[data-key="ABC-101"]');
   await expect(card.getByText('🔄 Đề xuất Jira: Implement → Done · Self test → In Progress')).toBeVisible();
   await card.getByRole('button', { name: 'Xem & xác nhận' }).click();
@@ -53,7 +53,7 @@ test('ABC-101 proposes two sub-task changes: confirm sends both and shows each r
 // A drag that starts inside the run-note dialog (a portal under the card) must not move the card: selecting text in
 // the note by dragging is not a drag of the card.
 test('a drag that starts in the run note does not move ABC-101', async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   const card = page.locator('article[data-key="ABC-101"]');
   await expect(card).toBeVisible();
   // The fixture's run-end status puts ABC-101 in "Chờ bạn" (you) at start, so that is where it must stay.
@@ -83,7 +83,7 @@ test('a drag that starts in the run note does not move ABC-101', async ({ page }
 });
 
 test('drag ABC-101 to another column: it stays there after a reload', async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   const card = page.locator('article[data-key="ABC-101"]');
   await expect(card).toBeVisible();
   const others = page.locator('section[data-col="others"]');
@@ -97,7 +97,7 @@ test('drag ABC-101 to another column: it stays there after a reload', async ({ p
 });
 
 test('a days-off box is saved and still ticked after a reload; it is put back afterwards', async ({ page }) => {
-  await page.goto('/next/');
+  await page.goto('/');
   // The week is the server's current week, so the first box (Monday) is taken from the page, not hard-coded.
   const monday = page.locator('input[data-act="day-off"]').first();
   await expect(monday).toBeVisible();

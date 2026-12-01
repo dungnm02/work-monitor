@@ -15,7 +15,7 @@ const DIFF_FIRST_LINE = 'Xin chào';
 
 test.describe('@perf', () => {
   test('a 194 KB doc is visible within 800 ms cold and 500 ms warm at CPU x6', async ({ page }) => {
-    await page.goto('/next/');
+    await page.goto('/');
     const card = page.locator('article[data-key="ABC-101"]');
     await expect(card).toBeVisible();
 
@@ -46,7 +46,7 @@ test.describe('@perf', () => {
   });
 
   test('the 🔀 Diff of ABC-102 shows its first changed line within 1000 ms cold and warm at CPU x6', async ({ page }) => {
-    await page.goto('/next/');
+    await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
     await expect(card).toBeVisible();
 

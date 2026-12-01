@@ -8,7 +8,12 @@ const root = path.join(__dirname, '..');
 const win = process.platform === 'win32';
 const children = [
   spawn(win ? 'npm.cmd' : 'npm', ['run', 'build:watch', '-w', '@work-monitor/web'], { cwd: root, stdio: 'inherit', shell: win }),
-  spawn(process.execPath, ['--watch', `--env-file-if-exists=${path.join(__dirname, '.env')}`, path.join(__dirname, 'server.js')], { cwd: root, stdio: 'inherit' }),
+  spawn(process.execPath, ['--watch', `--env-file-if-exists=${path.join(__dirname, '.env')}`, path.join(__dirname, 'server.js')], {
+    cwd: root,
+    stdio: 'inherit',
+    // build:watch above owns the build: the server must not start a second one (setting the dist path skips its startup build).
+    env: { ...process.env, WORK_MONITOR_WEB_DIST: path.join(__dirname, 'web', 'dist') },
+  }),
 ];
 
 let stopping = false;

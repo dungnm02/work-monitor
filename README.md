@@ -35,6 +35,8 @@ docs/
 .claude/skills  →         junction tới .agents/skills cho Claude Code (git-ignored)
 templates/                file copy vào từng repo FE
 monitor/                  web kanban + hook Claude Code (npm start)
+  web/app/                giao diện mới (React + Vite), build vào web/dist
+  legacy/index.html       giao diện cũ, chạy ở /legacy trong một tuần rồi bỏ
 ```
 
 Tài liệu mới đặt trong `docs/`, đánh số tiếp theo thứ tự giai đoạn (ví dụ `06-...md`).
@@ -42,7 +44,7 @@ Tài liệu mới đặt trong `docs/`, đánh số tiếp theo thứ tự giai 
 ## Chạy Work Monitor
 
 ```bash
-npm start   # mở http://localhost:4317
+npm start   # mở http://localhost:4317 (giao diện mới ở /, bản cũ ở /legacy)
 npm test
 ```
 

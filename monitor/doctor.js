@@ -10,6 +10,7 @@ const ICON = { ok: '✅', warn: '⚠️', fail: '❌' };
 const JIRA_TIMEOUT_MS = 15000;
 const { HARNESSES, harnessNames, getHarness } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
+const { webBuildStatus, webBuildInputs } = require('./lib/web-build');
 
 function defaultDeps() {
   return {
@@ -23,6 +24,7 @@ function defaultDeps() {
     adapterFromEnv: require('./lib/jira').adapterFromEnv,
     homedir: os.homedir(),
     readDecls: (env) => readDeclarations(declPath(env)),
+    webBuild: () => webBuildStatus(webBuildInputs(), fs),
   };
 }
 
@@ -41,6 +43,15 @@ function depsCheck(deps) {
   return deps.exists(dir)
     ? { name: 'Dependencies', level: 'ok', detail: 'node_modules', fix: '' }
     : { name: 'Dependencies', level: 'warn', detail: 'chưa có node_modules', fix: 'Chạy npm ci rồi npm run build ở thư mục gốc repo' };
+}
+
+// The new board's build (monitor/web/dist): missing → fail; older than its sources → warn (the board still runs).
+function webBuildCheck(deps) {
+  const status = deps.webBuild();
+  if (status === 'ok') return { name: 'Web build', level: 'ok', detail: 'dist', fix: '' };
+  if (status === 'missing') return { name: 'Web build', level: 'fail', detail: 'chưa build', fix: 'Chạy npm run build ở thư mục gốc repo' };
+  if (status === 'stale') return { name: 'Web build', level: 'warn', detail: 'cũ hơn mã nguồn', fix: 'Chạy npm run build ở thư mục gốc repo' };
+  return { name: 'Web build', level: 'warn', detail: 'chưa có node_modules', fix: 'Chạy npm ci rồi npm run build ở thư mục gốc repo' };
 }
 
 // Jira: build the adapter, then ask it for the active sprint (bounded by a timeout).
@@ -158,7 +169,7 @@ function hookChecks(env, deps) {
 
 async function runChecks(env, deps) {
   const d = { ...defaultDeps(), ...deps };
-  const checks = [nodeCheck(d), depsCheck(d)];
+  const checks = [nodeCheck(d), depsCheck(d), webBuildCheck(d)];
   checks.push({ name: 'Profile', level: 'ok', detail: env.WORK_MONITOR_PROFILE || 'không có (chỉ monitor/.env)', fix: '' });
   checks.push(await jiraCheck(env, d));
   checks.push(...runnerChecks(env, d));

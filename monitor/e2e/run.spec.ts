@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 // while WIP is full, so the server refuses a run there: that is the error path. 🔀 Diff / 📝 Editor use ABC-102.
 test.describe('run actions', () => {
   test('⋯ Chạy agent asks for a note, starts the run, and the activity panel lists it', async ({ page }) => {
-    await page.goto('/next/');
+    await page.goto('/');
     const card = page.locator('article[data-key="ABC-111"]');
     await expect(card).toBeVisible();
 
@@ -25,7 +25,7 @@ test.describe('run actions', () => {
   });
 
   test('a refused run shows the server reason in the panel, and Thử lại sends it again', async ({ page }) => {
-    await page.goto('/next/');
+    await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
     await card.getByRole('button', { name: /Chạy agent/ }).click();
     await page.getByRole('menuitem').first().click();
@@ -40,7 +40,7 @@ test.describe('run actions', () => {
   });
 
   test('Huỷ in the note dialog starts nothing', async ({ page }) => {
-    await page.goto('/next/');
+    await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
     await card.getByRole('button', { name: /Chạy agent/ }).click();
     await page.getByRole('menuitem').first().click();
@@ -54,7 +54,7 @@ test.describe('run actions', () => {
   });
 
   test('📝 Editor opens the worktree and the panel records it', async ({ page }) => {
-    await page.goto('/next/');
+    await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
     await card.getByRole('button', { name: '📝 Editor' }).click();
 
@@ -67,7 +67,7 @@ test.describe('run actions', () => {
   test('🔔 can be pressed without a page error', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
-    await page.goto('/next/');
+    await page.goto('/');
     await page.getByRole('button', { name: /Bật thông báo|Đã bật|Bị chặn/ }).click();
     await expect(page.getByRole('button', { name: /Đã bật|Bị chặn|Bật thông báo/ })).toBeVisible();
     expect(errors).toEqual([]);
