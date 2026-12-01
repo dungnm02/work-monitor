@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { type ComponentType, createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from 'react';
+import { Component, type ComponentType, createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from 'react';
 
 // Every dialog the board can open. Only one is open at a time: a new request replaces the old one.
 // `back`: the request to show again when this one closes (the skill editor returns to ⚙ Agents, as the old board stacked them).
@@ -104,6 +104,29 @@ export function useDialog(): DialogApi {
   return { current: current ?? null, ...actions };
 }
 
+// A dialog chunk that cannot load (the web build changed while the page was open, so its hashed file is gone) must not
+// blank the board: the error stays inside the dialog, which offers a reload. The host keys the dialog by request, so the
+// boundary is fresh for each request.
+class DialogLoadBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div role="alert" className="p-5">
+        <p className="text-muted">Không mở được cửa sổ này — có thể board vừa được cập nhật.</p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-3 rounded border border-line px-3 py-1 text-sm">
+          Tải lại trang
+        </button>
+      </div>
+    );
+  }
+}
+
 // Renders the one dialog in `current`. Its key changes with the request, so a new request unmounts the old
 // dialog and its queries abort. Closing unmounts it the same way.
 export function DialogHost() {
@@ -126,9 +149,11 @@ export function DialogHost() {
             aria-describedby={undefined}
           >
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
-            <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
-              <Current request={current} />
-            </Suspense>
+            <DialogLoadBoundary>
+              <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
+                <Current request={current} />
+              </Suspense>
+            </DialogLoadBoundary>
           </Dialog.Content>
         )}
       </Dialog.Portal>
