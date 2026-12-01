@@ -21,7 +21,8 @@
     "typecheck": "npm run typecheck -w @work-monitor/web",
     "lint": "biome check monitor/web/app monitor/e2e",
     "test": "node --test monitor/test/*.test.js && npm run test -w @work-monitor/web && npm run test -w @work-monitor/shared",
-    "e2e": "playwright test -c monitor/e2e",
+    "e2e": "playwright test -c monitor/e2e --grep-invert @perf",
+    "perf": "playwright test -c monitor/e2e --grep @perf",
     "verify": "npm test"
   },
   "devDependencies": {

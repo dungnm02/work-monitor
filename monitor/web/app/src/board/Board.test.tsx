@@ -40,7 +40,7 @@ describe('Board', () => {
     expect(within(card).getByRole('button', { name: /analysis\.md/ })).toBeInTheDocument();
   });
 
-  it('a doc button opens the doc dialog', () => {
+  it('a doc button opens the doc dialog', async () => {
     // The doc request never settles here: only the dialog's heading is checked.
     vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
     render(
@@ -52,7 +52,7 @@ describe('Board', () => {
     );
     const card = screen.getByText('ABC-101').closest('article') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: /analysis\.md/ }));
-    expect(screen.getByRole('heading', { name: '📄 analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '📄 analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DialogHost, DialogProvider, useDialog } from './dialog';
+import { DialogHost, DialogProvider, preloadDialogs, useDialog } from './dialog';
 
 // The report dialog loads /api/report; keep it pending so only the dialog's title is checked here.
 vi.mock('../api/client', () => ({ getText: () => new Promise<string>(() => {}) }));
@@ -54,27 +54,35 @@ function renderHost() {
   );
 }
 
+describe('preloadDialogs', () => {
+  it('requests the doc chunk once: a second call returns the same promise', async () => {
+    const first = preloadDialogs();
+    expect(preloadDialogs()).toBe(first);
+    await expect(first).resolves.toBeDefined();
+  });
+});
+
 describe('DialogHost', () => {
   // Vitest runs without globals, so Testing Library does not clean up between tests by itself.
   afterEach(cleanup);
 
-  it('passes the whole request, task key included, to the dialog', () => {
+  it('passes the whole request, task key included, to the dialog', async () => {
     renderHost();
     fireEvent.click(screen.getByText('mở doc'));
-    expect(screen.getByText('tài liệu analysis.md của ABC-1')).toBeTruthy();
+    expect(await screen.findByText('tài liệu analysis.md của ABC-1')).toBeTruthy();
   });
 
-  it('a new request replaces the open dialog and aborts the old one', () => {
+  it('a new request replaces the open dialog and aborts the old one', async () => {
     seen.aborted = [];
     renderHost();
 
     fireEvent.click(screen.getByText('mở doc'));
-    expect(screen.getByText('tài liệu analysis.md của ABC-1')).toBeInTheDocument();
+    expect(await screen.findByText('tài liệu analysis.md của ABC-1')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('mở báo cáo'));
     expect(seen.aborted).toEqual(['analysis.md']);
     expect(screen.queryByText('tài liệu analysis.md của ABC-1')).not.toBeInTheDocument();
-    expect(screen.getByText('📋 Báo cáo estimate')).toBeInTheDocument();
+    expect(await screen.findByText('📋 Báo cáo estimate')).toBeInTheDocument();
   });
 
   it('closing aborts the open dialog and removes it', () => {

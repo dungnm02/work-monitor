@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useBoardState } from './api/useBoardState';
+import { preloadDialogs } from './app/dialog';
 import { Board } from './board/Board';
 import { Header } from './board/Header';
 import { JiraBanner } from './board/JiraBanner';
@@ -8,6 +9,19 @@ import { useNotifications } from './features/notify';
 export function App() {
   const { state, connected, schemaError } = useBoardState();
   useNotifications(state);
+
+  // Once the board has rendered, warm the doc dialog's chunk while the browser is idle (1 s later where there is no
+  // requestIdleCallback), so the first 📄 click does not wait for the download.
+  const hasState = Boolean(state);
+  useEffect(() => {
+    if (!hasState) return;
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(() => void preloadDialogs());
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(() => void preloadDialogs(), 1000);
+    return () => clearTimeout(id);
+  }, [hasState]);
 
   // Tab title shows how many cards wait for you, as the old board does.
   useEffect(() => {

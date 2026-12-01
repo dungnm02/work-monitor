@@ -132,7 +132,7 @@ web: TanStack Query ◄──────────────┘ setQueryDat
 3. **`/api/doc`, `/api/log`:** kiểm tra hợp lệ dựa trên state đã tính gần nhất, không dựng lại cả board.
 4. **`state()`:** đọc `events.jsonl` tăng dần (nhớ offset), không parse lại toàn bộ file mỗi lần.
 5. **Mục tiêu đo bằng Playwright, CPU chậm 6 lần, trên máy dev:**
-   - mở doc 200 KB đến lúc thấy nội dung: < 500 ms,
+   - mở doc 200 KB đến lúc thấy nội dung: lần mở đầu tiên < 800 ms, các lần sau < 500 ms (người dùng chốt 2026-12-01, sau khi đo: lần đầu 705 ms, các lần sau 234 ms),
    - mở diff 430 KB đến lúc thấy nội dung đầu tiên: < 1 s,
    - một cập nhật SSE chỉ đổi 1 thẻ: chỉ thẻ đó render lại (kiểm bằng React Profiler hoặc bộ đếm trong test).
 
