@@ -12,6 +12,9 @@ test.describe('🔀 Diff dialog', () => {
     await expect(dialog.getByRole('button', { name: /src\/app\.ts/ })).toHaveAttribute('aria-expanded', 'true');
     await expect(dialog.getByRole('button', { name: /src\/filter\.ts/ })).toHaveAttribute('aria-expanded', 'true');
     await expect(dialog.getByRole('button', { name: /package-lock\.json/ })).toHaveAttribute('aria-expanded', 'false');
+    // The library draws rows: the changed line of the tracked file and a line of the untracked file.
+    await expect(dialog.getByText('Xin chào', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('active', { exact: false }).first()).toBeVisible();
 
     await dialog.getByRole('button', { name: '1 cột' }).click();
     await expect(dialog.getByRole('button', { name: '1 cột' })).toHaveAttribute('aria-pressed', 'true');

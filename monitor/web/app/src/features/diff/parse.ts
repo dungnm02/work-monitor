@@ -55,8 +55,14 @@ export function countChanges(text: string): { added: number; deleted: number } {
   return { added, deleted };
 }
 
-// The hunks the diff library takes: everything from the first @@ line. Null for binary or empty entries.
-export function hunksOf(text: string): string | null {
+// The patch the diff library takes: the "--- " / "+++ " pair right before the first @@ line, then the hunks.
+// The library builds no rows without the file header, so a diff with no header gets one made from `path`.
+// Null for binary or empty entries (no @@ line).
+export function hunksOf(text: string, path: string): string | null {
   const at = text.search(/^@@ /m);
-  return at < 0 ? null : text.slice(at);
+  if (at < 0) return null;
+  const before = text.slice(0, at);
+  const header = /(^|\n)(--- [^\n]*\n\+\+\+ [^\n]*\n)$/.exec(before);
+  if (header) return header[2] + text.slice(at);
+  return `--- a/${path}\n+++ b/${path}\n${text.slice(at)}`;
 }
