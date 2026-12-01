@@ -1,6 +1,180 @@
-import type { DialogProps } from '../../app/dialog';
+import { useQuery } from '@tanstack/react-query';
+import type { Agent, BoardState } from '@work-monitor/shared';
+import { useRef, useState } from 'react';
+import { ApiError, getJson, postJson } from '../../api/client';
+import { STATE_KEY } from '../../api/useBoardState';
+import { type DialogProps, useDialogActions } from '../../app/dialog';
 
-// Placeholder until the feature is built (G2/G3).
-export function AgentsDialog(_props: DialogProps<'agents'>) {
-  return <p className="p-5 text-muted">Đang xây dựng</p>;
+type Runner = Extract<NonNullable<BoardState['runner']>, { enabled: true }>;
+type HarnessInfo = { scoped?: boolean; summary?: string | null };
+
+// The controls of one row. The select shows '' for the default harness, as the old board did.
+interface Draft {
+  harness: string;
+  model: string;
+  enabled: boolean;
+}
+
+function draftOf(a: Agent): Draft {
+  return { harness: a.harness === a.defaultHarness ? '' : (a.harness ?? ''), model: a.model ?? '', enabled: a.enabled ?? false };
+}
+
+// One row: the controls keep what the user typed. The server state (SSE) does not overwrite them; only a refused save does.
+function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onEdit: (name: string) => void }) {
+  const latest = useRef(agent);
+  latest.current = agent;
+  const [draft, setDraft] = useState<Draft>(() => draftOf(agent));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const labelOf = (id: string) => runner.actions?.find((x) => x.id === id)?.label ?? id;
+  // Harness whose permissions the board cannot restrict: say so, with the setup agent's declaration when there is one.
+  const info = runner.harnessInfo?.[agent.harness ?? ''] as HarnessInfo | undefined;
+  const harnessOptions: [string, string][] = [
+    ['', `Mặc định (${agent.defaultHarness ?? ''})`],
+    ...(runner.harnesses ?? []).map((h): [string, string] => [h, h]),
+  ];
+
+  async function save(next: Draft) {
+    setDraft(next);
+    setError(null);
+    setPending(true);
+    try {
+      await postJson('/api/agents', { name: agent.name, harness: next.harness, model: next.model.trim(), enabled: next.enabled });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.reason : 'Không lưu được agent');
+      setDraft(draftOf(latest.current));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const head = (
+    <>
+      <div>
+        <b>{agent.name}</b>
+      </div>
+      {agent.description && <div className="text-xs text-muted">{agent.description}</div>}
+      <div>
+        <button type="button" className="text-xs underline" onClick={() => onEdit(agent.name)}>
+          ✎ Sửa skill
+        </button>
+      </div>
+    </>
+  );
+
+  if (!agent.actions.length) {
+    return (
+      <div data-agent={agent.name} className="grid gap-1.5 rounded-lg border border-line p-3">
+        {head}
+        <div className="text-xs text-muted">Chưa có nút trên board</div>
+      </div>
+    );
+  }
+
+  return (
+    <div data-agent={agent.name} className="grid gap-1.5 rounded-lg border border-line p-3">
+      {head}
+      <div className="flex flex-wrap gap-1">
+        {agent.actions.map((id) => (
+          <span key={id} className="rounded-full bg-chip px-2 py-0.5 text-xs font-medium">
+            {labelOf(id)}
+          </span>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-sm">
+        <label className="flex items-center gap-1.5">
+          Harness
+          <select
+            className="min-h-8 rounded-md border border-line bg-panel px-2"
+            value={draft.harness}
+            disabled={pending}
+            onChange={(e) => void save({ ...draft, harness: e.target.value })}
+          >
+            {harnessOptions.map(([value, text]) => (
+              <option key={value} value={value}>
+                {text}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-1.5">
+          Model
+          <input
+            type="text"
+            className="w-[150px] max-w-full rounded-md border border-line bg-panel px-2 py-1"
+            placeholder="mặc định"
+            maxLength={80}
+            value={draft.model}
+            disabled={pending}
+            onChange={(e) => setDraft({ ...draft, model: e.target.value })}
+            onBlur={(e) => {
+              const model = e.target.value.trim();
+              if (model !== (agent.model ?? '').trim()) void save({ ...draft, model });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+          />
+        </label>
+        <label className="flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={draft.enabled}
+            disabled={pending}
+            onChange={(e) => void save({ ...draft, enabled: e.target.checked })}
+          />
+          Bật
+        </label>
+      </div>
+      {info && !info.scoped && (
+        <div className="text-xs font-semibold text-warn">
+          ⚠️ Quyền do {agent.harness} tự quyết — board không giới hạn được (verify / đọc Jira / lệnh shell theo config của {agent.harness})
+          <br />
+          {info.summary ?? 'Chưa khai báo — chạy setup theo monitor/AGENT-SETUP.md'}
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="text-xs font-semibold text-danger">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ⚙ Agents: one row per skill in .agents/skills. Each change is saved on its own (POST /api/agents).
+export function AgentsDialog(_: DialogProps<'agents'>) {
+  const { close, open } = useDialogActions();
+  const { data: state } = useQuery({
+    queryKey: STATE_KEY,
+    queryFn: ({ signal }) => getJson<BoardState>('/api/state', undefined, signal),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const runner = state?.runner?.enabled ? state.runner : null;
+
+  return (
+    <div className="flex max-h-[90vh] flex-col gap-3 p-5">
+      <div className="flex items-center gap-3">
+        <p className="font-semibold">⚙ Agents</p>
+        <span className="flex-1" />
+        <button type="button" className="rounded-md border border-line bg-panel px-3 py-1.5 text-xs hover:bg-chip" onClick={close}>
+          Đóng
+        </button>
+      </div>
+      <p className="text-xs text-muted">Lưu theo máy (~/.work-monitor/agents.json). Model để trống = mặc định của CLI.</p>
+      <div className="flex flex-col gap-3 overflow-auto">
+        {!runner && <p className="text-sm text-muted">Runner chưa bật</p>}
+        {runner &&
+          ((runner.agents ?? []).length ? (
+            (runner.agents ?? []).map((agent) => (
+              <AgentRow key={agent.name} agent={agent} runner={runner} onEdit={(name) => open({ kind: 'skill', name })} />
+            ))
+          ) : (
+            <p className="text-sm text-muted">Không có skill nào trong thư mục skills.</p>
+          ))}
+      </div>
+    </div>
+  );
 }
