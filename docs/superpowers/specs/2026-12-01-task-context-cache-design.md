@@ -88,6 +88,17 @@ Thư mục: `~/.work-monitor/context/<KEY>/` (tuỳ chọn ghi đè bằng `WORK
   - Script lỗi thì là `error`. Nếu còn bản cũ, bản cũ vẫn được liệt kê. Nếu không có bản cũ, thẻ không có mục ngữ cảnh nào.
 - Lấy lỗi thì nhớ lỗi trong bộ nhớ (trạng thái lỗi được ưu tiên hơn "chưa có `index.json`" khi lọc hàng đợi) và không tự thử lại (chỉ thử lại khi bấm ↻ hoặc khởi động lại server), để một script lỗi không bị gọi liên tục.
 
+### Sub-task pha
+
+- Với thẻ task (`card.type === 'task'`), ngữ cảnh lưu cả các sub-task pha của thẻ (Analyze, Design, Implement, Self test; là `card.phases` mà board đã gắn vào thẻ).
+- Board gọi `getContext` một lần cho task cha, rồi mỗi sub-task một lần, tuần tự, mỗi lần một key (đầu vào vẫn là `{ "key" }`, không đổi hợp đồng script). Hàm `gatherContext(getContext, key, subtasks)` trong `lib/task-context.js` gộp kết quả:
+  - lỗi của task cha làm cả lần lấy thất bại, bản cũ được giữ (như trước);
+  - lỗi của một sub-task được ghi ngay trong mục của sub-task, các phần còn lại vẫn được giữ;
+  - `pages` là trang của cha, rồi trang của từng sub-task, bỏ trùng theo `url` (cái đến trước thắng); trang không có `url` luôn được giữ.
+- Trong `jira.md`, sau `## Comments` của task cha, mỗi sub-task có mục `## Sub-task <nhãn> · <KEY>` với `### Description` và `### Comments` (comment dùng `####`, cũ trước); sub-task lỗi thì chỉ có dòng `Không lấy được: <lỗi>`.
+- Review card và sub-task Fix không đổi: chỉ lấy key của chính nó. Không có sub-task thì nội dung `jira.md` giống hệt trước.
+- Runner: dòng ngữ cảnh trong prompt nhắc tới sub-task descriptions/comments.
+
 ## Trên board (state + UI)
 
 - `card.docs` có thêm các mục ngữ cảnh: `{ label: <title>, file: 'context/<file>', href: <url>|null, source: 'context' }`. `jira.md` có nhãn `Jira`. Các mục này đứng trước 📄 doc của agent.
