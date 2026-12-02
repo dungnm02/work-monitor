@@ -41,9 +41,22 @@ Chia theo **ai đang giữ việc**, không chia theo phase.
 | Loại thẻ | Lấy từ Jira khi | Ghi chú |
 |---|---|---|
 | **Task** | Task Implement trong sprint đang chạy, giao cho bạn | Thẻ chính |
-| **Review** | Sub-task Review giao cho bạn **và bạn đã chuyển sang In Progress** | Bạn chủ động nhận review thì mới hiện |
+| **Review** | Sub-task Review giao cho bạn, kể cả khi còn To Do | Luồng riêng, xem mục bên dưới |
 
 Task cha có tiêu đề **bắt đầu bằng** "Review" (không có "fix") là task chứa Task Review → ẩn. Task cha chỉ nhắc "review" ở giữa tiêu đề vẫn là thẻ Task.
+
+### Thẻ Review
+
+Thẻ Review là luồng riêng của reviewer, không có các bước của tác giả (Analyze, Design, Implement, Self test). Thẻ hiện ngay từ cột 📋 Todo; không cần chuyển sang In Progress trước.
+
+- Pill trên thẻ: `Review design` (tên sub-task có "design") hoặc `Review code` (còn lại).
+- Thẻ Review chỉ có một hành động: **Review** (skill `reviewer`, mode `peer`). Menu không hiện các hành động của thẻ Task.
+- Review code: hộp ghi chú có ô **Nhánh PR** (bắt buộc). Board lấy nhánh đó về và đưa diff vào `.agent-work/<KEY>/diff.patch`; chạy trong repo chính, không tạo worktree (docs/05).
+- Review design: agent đọc trang design của Task Implement liên kết "relates to" với Task Review cha.
+- Đề xuất Jira (chỉ ghi khi bạn bấm **Ghi lên Jira**, như thẻ Task):
+  - Khi bắt đầu review (RD2 / RI2): sub-task To Do → In Progress; Task Review cha To Do → In Progress.
+  - Khi kéo thẻ sang Xong (RD9b / RI11b, RI12): sub-task chưa Done → Done; khi mọi sub-task Review cùng cha đã Done thì Task Review cha → Done.
+- WIP: thẻ Review còn To Do không tính vào giới hạn 1 review.
 
 Nội dung thẻ: mã Jira · tiêu đề · bước hiện tại (P1–P14 / R1–R5 nếu có) · thời gian ở cột hiện tại · badge (⛔, 🔥 xin quyền) · badge thời gian.
 
@@ -63,7 +76,7 @@ Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement*
 - Hộp xác nhận liệt kê từng thay đổi, đã tick sẵn. Bỏ tick mục không muốn đổi, rồi bấm **Ghi lên Jira**: chỉ lúc này board mới gửi lên Jira (tối đa 10 mục mỗi lần). Board không tự ghi và không có hẹn giờ ghi.
 - Nếu có mục lỗi, thông báo đỏ nêu rõ mục nào lỗi và vì sao; mục lỗi có nút **Thử lại** trong ⏳ Tiến trình. Khi không nhận được trả lời (hết thời gian chờ, mất kết nối), không có nút thử lại: Jira có thể đã đổi, hãy kiểm tra Jira trước.
 - Với `JIRA_ADAPTER=agent`, nút là **Xếp hàng gửi lên Jira**: thay đổi nằm trong `worklog-outbox.jsonl` và agent gửi ở lần đồng bộ tới. Thẻ chỉ đổi khi sprint được tải lại.
-- Sub-task không khớp pha nào, hoặc chứa "fix" (cấu trúc cũ), bị bỏ qua. Sub-task Review vẫn là thẻ Review như cũ.
+- Sub-task không khớp pha nào, hoặc chứa "fix" (cấu trúc cũ), bị bỏ qua. Sub-task Review là thẻ Review (xem mục Thẻ Review).
 
 Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`), hoặc từ hành động ▶ vừa chạy nếu hành động đó mới hơn bước (ACTION_PHASE). Nếu pha đó không có trên thẻ, lấy pha đầu tiên đang In Progress.
 
@@ -78,7 +91,7 @@ P14 và các bước R không thuộc pha nào. P6, P11–P13 là bước cũ �
 
 #### Đề xuất theo luồng Implement
 
-Board đề xuất ngay khi bạn bấm ▶ một hành động, không chờ agent báo bước. Luật này chỉ áp dụng cho thẻ Task (luồng Implement của tác giả); thẻ Review giữ như cũ. Board chỉ đề xuất, và chỉ khi bạn bấm **Ghi lên Jira** thì mới ghi.
+Board đề xuất ngay khi bạn bấm ▶ một hành động, không chờ agent báo bước. Luật này chỉ áp dụng cho thẻ Task (luồng Implement của tác giả); thẻ Review có đề xuất riêng (xem mục Thẻ Review). Board chỉ đề xuất, và chỉ khi bạn bấm **Ghi lên Jira** thì mới ghi.
 
 | Hành động ▶ (id) | Pha hiện tại | Đề xuất |
 |---|---|---|
@@ -99,7 +112,6 @@ Chưa làm (để sau):
 
 - **Design → In Review** (D5): cần thêm đích `review` vào hợp đồng transition (script, REST, agent).
 - **Self Test → Done** (I6) tự chuyển ngay trước khi mở PR (F1–F3): chờ có hành động mở PR; hiện được gộp vào lúc kéo thẻ sang Xong.
-- **Thẻ Review → Done** (RD9b, RI11b) khi kéo thẻ Review sang Xong.
 - **Sub-task Fix Review Design / Fix Review Implement**: cấu trúc cũ, đã bỏ khỏi workflow; `JIRA_EXCLUDE_REGEX` vẫn loại nếu Jira còn sót.
 
 Tên pha và regex khớp tên sub-task đổi được bằng `JIRA_PHASES` trong `monitor/.env`, dạng `Nhãn=regex;Nhãn=regex` (mặc định: `Analyze=analy[sz];Design=design;Implement=implement;Self test=self[\s-]?test|integrat`). Regex sai thì bỏ qua và dùng mặc định, server ghi cảnh báo ra console.

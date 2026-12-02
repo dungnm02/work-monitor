@@ -50,6 +50,8 @@ Headless (CI / n8n):
 scripts/run-agent.sh reviewer gemini "ABC-123 mode=self target=code"
 ```
 
+Peer review code cần tên nhánh PR: trên board nhập ở ô **Nhánh PR**; chạy tay, đưa nhánh hoặc diff cho agent.
+
 Quyền mặc định hẹp (chỉ sửa file + `npm run verify` với Claude). Skill cần `git` / `gh` → đặt `AGENT_FLAGS`, **chỉ trong CI / container**.
 
 ## 4. Luồng file giữa các agent

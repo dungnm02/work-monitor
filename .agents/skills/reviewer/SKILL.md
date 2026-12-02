@@ -10,9 +10,9 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Ap
 ## Input
 - Target: `target=design|plan|code`.
 - Mode: `self` (author, before sending the work on) · `peer` (reviewer on someone else's work). Peer + plan is not used.
-- Design: the design (`design.md`, a link, or content) + BA docs / acceptance criteria.
+- Design: the design (`design.md`, a link, or content) + BA docs / acceptance criteria. Mode `peer` on a review card: the design page (Confluence) of the Task Implement linked by "relates to" to the parent Task Review. Find it with the Jira / Confluence tools, or in `context/` if the board saved it.
 - Plan: `.agent-work/<TASK-KEY>/PLAN.md` + `design.md` / `analysis.md` for the acceptance criteria.
-- Code: task key or PR number. Diff: `git diff <base-branch>...HEAD` (mode `self`) or `gh pr diff <PR>` (mode `peer`). Also read `.agent-work/<TASK-KEY>/PLAN.md` if present.
+- Code: task key or PR number. Diff: `git diff <base-branch>...HEAD` (mode `self`). Mode `peer`: read `.agent-work/<TASK-KEY>/diff.patch`, which the runner prepares from the PR branch; if it is missing, use the diff the human gives you. Also read `.agent-work/<TASK-KEY>/PLAN.md` if present.
 
 ## Process
 1. **Read the source.** Design: summarize the acceptance criteria from the BA docs — read the original source, not just the design. Plan: read PLAN.md as a tough reviewer; do not edit it. Code: read the code around each change, not only the diff.
@@ -81,6 +81,8 @@ Target `code`:
 ```
 Severity: Blocker / Major / Minor / Nit. No issues → write "No comments" (design, plan) or "No findings" (code).
 Only report findings you can tie to a specific line of code; no generic concerns (code).
+
+**Re-review:** if `review-<target>.md` already exists, review only what changed since that file was written, and check each earlier comment (resolved / not yet). Record the result in a `## Re-review` section of the same file; do not rewrite the earlier sections.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.

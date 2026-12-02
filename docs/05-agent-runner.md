@@ -45,6 +45,8 @@ Gợi ý ▶ dựa vào **skill + target** trong dòng status cuối, không ch�
 
 Target của `review` (server tính khi bấm): skill vừa chạy solution-designer → `design`, plan-writer → `plan`, code-implementer → `code`, reviewer → target của lần đó. Không có → theo pha: `design` → `design`, còn lại → `code`. Chỉ target `code` đưa `git diff` vào prompt.
 
+Trên **thẻ Review** (sub-task Review), `review` là reviewer `peer` với target `design` hoặc `code` theo tên sub-task. Chạy trong repo chính, **không tạo worktree**, ghi `.agent-work/<KEY>/` ở repo chính. Review code cần nhánh PR (ô **Nhánh PR** trên board): runner chạy `git fetch origin <nhánh>` rồi ghi `git diff <base>...FETCH_HEAD` vào `.agent-work/<KEY>/diff.patch`. Tên nhánh được kiểm tra trước khi vào lệnh git; lỗi fetch thì dừng với lý do.
+
 Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có thể kèm **ghi chú** (link tài liệu BA, phương án đã chọn...) — ghi chú đi vào prompt, không bao giờ vào dòng lệnh.
 
 Chưa làm: `pr-manager` (commit / push / mở PR) — khó hoàn tác, giữ làm tay.
@@ -81,7 +83,7 @@ Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối co
 - Prompt đi qua **stdin**; tham số dòng lệnh chỉ là hằng số → không có chèn lệnh.
   - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` — cờ này đã **deprecated**, chưa thử).
   - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--session-id <uuid>` / `--resume <uuid>` — id đã kiểm tra dạng UUID, xem "Phiên" bên dưới; + `--allowedTools "Bash(npm run verify)"` cho `implement`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
-- `review` với target `code`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` → agent không cần quyền shell.
+- `review` với target `code`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` (thẻ Review: diff của nhánh PR, xem trên) → agent không cần quyền shell.
 - Mỗi task **chỉ một lượt chạy cùng lúc**; luật WIP kiểm tra trước khi chạy.
 - Log: `.agent-work/<KEY>/runs/<thời-điểm>-<hành-động>.log` trong worktree, xem được trên board. Có nút **Huỷ**.
 - **Rule / skill local** (`AGENTS.md`, `.gemini/`, `.agents/skills/`… chưa commit hoặc bị gitignore) **không có** trong worktree, vì worktree chỉ có file đã commit. Đặt `RUNNER_LOCAL_FILES` (đường dẫn tương đối với repo, cách nhau bằng dấu cách) để board chép chúng vào worktree **trước mỗi lần chạy** (luôn là bản mới nhất). File đã track không bị ghi đè (báo cảnh báo trong log). Bản chép được thêm vào `info/exclude` nên agent không commit nhầm. Gemini chỉ đọc `AGENTS.md` khi `.gemini/settings.json` có `"context": {"fileName": "AGENTS.md"}` (chưa kiểm chứng).

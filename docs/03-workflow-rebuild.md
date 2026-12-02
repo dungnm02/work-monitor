@@ -48,9 +48,9 @@ PR được Approve → `jira-flow-agent` đóng sub-task của Task Implement; 
 
 | # | Hành động của người | Trigger | Agent chuẩn bị trước | Tự động sau khi xong | Mức |
 |---|---|---|---|---|---|
-| R1 | **Duyệt** design với kết quả checklist | Design In Review | `reviewer` (peer, target=design): tóm tắt AC, checklist Đạt/Không đạt, comment soạn sẵn | Đăng comment đã chọn | 🟡 |
+| R1 | **Duyệt** design với kết quả checklist | Design In Review | `reviewer` (peer, target=design), chạy bằng nút Review trên thẻ Review: tóm tắt AC, checklist Đạt/Không đạt, comment soạn sẵn | Đăng comment đã chọn | 🟡 |
 | R2 | **Quyết định** Approve / Request changes cho design | R1 xong | — | Status + thông báo + log time | 🔴 |
-| R3 | **Duyệt** PR với finding | PR mở + CI pass | `reviewer` (peer, target=code): tóm tắt PR, finding theo mức độ, comment soạn sẵn, **đánh dấu có cần chạy local không** | Đăng comment đã chọn | 🟡 |
+| R3 | **Duyệt** PR với finding | PR mở + CI pass | `reviewer` (peer, target=code), chạy bằng nút Review trên thẻ Review với nhánh PR: tóm tắt PR, finding theo mức độ, comment soạn sẵn, **đánh dấu có cần chạy local không** | Đăng comment đã chọn | 🟡 |
 | R4 | **Chạy** thử local *(chỉ khi R3 đánh dấu cần)* | R3 xong | Checklist test lấy từ `test-assistant` | — | 🟡 |
 | R5 | **Quyết định** Approve / Request changes cho PR | R3 (R4) xong | — | Status + thông báo + log time | 🔴 |
 
