@@ -1,0 +1,99 @@
+---
+name: reviewer
+description: Review a design, a plan or a code diff against a checklist and draft findings by severity. Mode self is for the author's self-check before sending the work on; mode peer is for a reviewer on someone else's work (design, or code from a PR). Should run in a DIFFERENT agent / session than the one that wrote the work. Never edits; never decides Approve.
+---
+
+# reviewer
+
+Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Approve / Request changes** — that is a human's job.
+
+## Input
+- Target: `target=design|plan|code`.
+- Mode: `self` (author, before sending the work on) · `peer` (reviewer on someone else's work). Peer + plan is not used.
+- Design: the design (`design.md`, a link, or content) + BA docs / acceptance criteria.
+- Plan: `.agent-work/<TASK-KEY>/PLAN.md` + `design.md` / `analysis.md` for the acceptance criteria.
+- Code: task key or PR number. Diff: `git diff <base-branch>...HEAD` (mode `self`) or `gh pr diff <PR>` (mode `peer`). Also read `.agent-work/<TASK-KEY>/PLAN.md` if present.
+
+## Process
+1. **Read the source.** Design: summarize the acceptance criteria from the BA docs — read the original source, not just the design. Plan: read PLAN.md as a tough reviewer; do not edit it. Code: read the code around each change, not only the diff.
+2. **Check** the target against the checklist below. Design: each item Pass / Fail / Unclear.
+3. **Draft** a comment with severity for every Fail / Unclear item (design, plan) or every finding (code).
+
+## Checklist
+### target `design`
+- [ ] Covers all acceptance criteria, no extra scope
+- [ ] Consistent with existing architecture / patterns in the repo
+- [ ] Impact on other modules, API, data (backward compatibility)
+- [ ] Error handling, edge cases, empty / large data
+- [ ] Security: authorization, sensitive data
+- [ ] Performance: number of API calls, large data, caching
+- [ ] Has a test plan
+- [ ] Complexity is reasonable for the solution
+
+### target `plan`
+- [ ] Missed ACs
+- [ ] Missing / extra files
+- [ ] Risky steps
+- [ ] Extra scope
+- [ ] Missing tests
+
+### target `code`
+- [ ] Matches PLAN.md and acceptance criteria; no extra scope
+- [ ] Edge cases: null, empty, limits, API error / timeout, loading
+- [ ] Error handling: no swallowed exceptions, no loss of user input
+- [ ] Security: no leaked tokens / secrets, no unsanitized HTML rendering, UI authorization
+- [ ] Performance: unnecessary re-renders, repeated API calls, large lists without pagination
+- [ ] Meaningful tests (no fake passes, not mocking away all logic)
+- [ ] Dead code, unused imports, console.log
+- [ ] Follows `AGENTS.md` conventions; reuses existing components / hooks
+- [ ] Signs of AI-invented code: APIs / fields not in the docs, unfamiliar package imports
+
+## Output
+`.agent-work/<TASK-KEY>/review-<target>.md`:
+
+Target `design`:
+```markdown
+## Acceptance criteria (from the original source)
+## Checklist
+| Item | Result | Notes |
+## Drafted comments   (mode peer: written for posting to Confluence)
+| Severity | Location in design | Issue | Suggestion |
+```
+Mode `self`: end the file with "Fix before sending for review: <list of Blocker/Major>".
+
+Target `plan`:
+```markdown
+## Acceptance criteria (from design / analysis)
+## Drafted comments
+| Severity | Location in plan | Issue | Suggestion |
+```
+
+Target `code`:
+```markdown
+## PR summary — 3–5 lines: what this PR does   (mode peer only)
+## Findings
+| # | Severity | File:line | Issue | Suggested fix |
+## Needs a local run? Yes / No — reason
+## Drafted PR comments   (mode peer only)
+```
+Severity: Blocker / Major / Minor / Nit. No issues → write "No comments" (design, plan) or "No findings" (code).
+Only report findings you can tie to a specific line of code; no generic concerns (code).
+
+## Report status (Work Monitor)
+As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
+
+```json
+{"skill":"reviewer","mode":"<mode>","target":"<target>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","findings":{"blocker":<n>,"major":<n>,"minor":<n>,"nit":<n>},"note":"<short reason, only when blocked/failed>"}
+```
+
+`findings`: count of rows per Severity in your Drafted comments / Findings table — integers, all four keys always present (0 when none, e.g. "No comments"). Required in every mode and target.
+
+Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
+
+| Mode · target | status | step | next |
+|---|---|---|---|
+| `self` · `design` | `needs-human` | P4 | Fix Blocker/Major, then send for review |
+| `self` · `plan` | `needs-human` | P7 | Fix Blocker/Major, then approve PLAN.md |
+| `self` · `code` | `needs-human` | P8 | Review findings with the diff |
+| `peer` · `design` | `needs-human` | R1 | Pick comments and decide |
+| `peer` · `code` | `needs-human` | R3 | Pick comments and decide |
