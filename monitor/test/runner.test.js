@@ -742,11 +742,13 @@ test('copyLocalFiles: a tracked file is never overwritten', () => {
   const { root, repo } = tempRepo();
   const dir = path.join(root, 'wt', 'ABC-1');
   git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
+  // The checkout may be CRLF (git autocrlf): compare with what git wrote, not a hard-coded ending.
+  const checkedOut = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
   fs.writeFileSync(path.join(repo, 'app.js'), 'changed in main\n');
   const warn = copyLocalFiles(repo, dir, ['app.js']);
   assert.equal(warn.length, 1);
   assert.match(warn[0], /tracked/);
-  assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), 'console.log(1)\n');
+  assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), checkedOut);
 });
 
 test('copyLocalFiles: unsafe paths are refused, missing files reported, nothing copied', () => {

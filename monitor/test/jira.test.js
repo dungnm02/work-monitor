@@ -137,7 +137,8 @@ test('adapter selection and missing config', () => {
 
 test('script adapter: a bad JIRA_SCRIPT_TIMEOUT_SECONDS falls back to 60 s, not an instant timeout', async () => {
   // A 0.3 s script must succeed: with NaN ms the timer would fire at once and reject.
-  const sprint = `sleep 0.3; echo '{"issues":[]}'`;
+  // Node instead of `sleep`: the script runs through the OS shell, and Windows cmd.exe has no sleep binary.
+  const sprint = `"${process.execPath}" -e "setTimeout(()=>process.stdout.write(JSON.stringify({issues:[]})),300)"`;
   for (const bad of ['abc', '0', '-5']) {
     const adapter = adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: sprint, JIRA_SCRIPT_TIMEOUT_SECONDS: bad });
     const data = await adapter.getSprint();
