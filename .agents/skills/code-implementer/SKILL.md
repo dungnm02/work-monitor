@@ -1,6 +1,6 @@
 ---
 name: code-implementer
-description: Write code and tests from an approved PLAN.md, fix issues from review findings, switch the FE from mocks to the real API, fix FE-side integration bugs — always running npm run verify until it passes. Use only after a human has approved PLAN.md.
+description: Write code and tests from an approved PLAN.md, address review findings and FE-side integration errors, switch the FE from mocks to the real API — always running npm run verify until it passes. Use only after a human has approved PLAN.md.
 ---
 
 # code-implementer
@@ -9,7 +9,7 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/PLAN.md` first. No `PLAN.md` → st
 
 ## Input
 - Task key.
-- Mode: `implement` · `fix` · `switch-api` · `fix-integration`.
+- Mode: `implement` · `switch-api`.
 
 ## Rules (all modes)
 1. Only edit files listed under "Files to change / create" in `PLAN.md`.
@@ -20,10 +20,10 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/PLAN.md` first. No `PLAN.md` → st
 6. Run `npm run verify` after changes and fix until it passes — **at most 2 attempts**.
 
 ## Modes
-- `implement`: **Write** code and tests following `PLAN.md`.
-- `fix`: **Fix** the issues in `review-findings.md`, or the approved comments in `pr-triage.md` (types Minor + Design).
+- `implement`: **Write** code and tests following `PLAN.md`. Also fix the FE-side integration errors that the human's note gives.
 - `switch-api`: **Switch** from mocks to the real API following `contract-diff.md`; remove / disable the mocks.
-- `fix-integration`: **Fix** the FE-side issues in `integration-issues.md`.
+
+If `.agent-work/<TASK-KEY>/review-code.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output. This applies to `implement`.
 
 ## Output
 `.agent-work/<TASK-KEY>/implement-report.md`:
@@ -51,6 +51,4 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 | Mode | status | step | next |
 |---|---|---|---|
 | `implement` | `needs-human` | P8 | Review diff + findings |
-| `fix (self-review round)` | `needs-human` | P8 | Review diff |
-| `fix (PR review round)` | `needs-human` | — | Review fix diff + replies |
-| `switch-api / fix-integration` | `needs-human` | P9 | Run main flow against real BE |
+| `switch-api` | `needs-human` | P9 | Run main flow against real BE |

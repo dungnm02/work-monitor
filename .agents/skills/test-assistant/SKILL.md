@@ -1,6 +1,6 @@
 ---
 name: test-assistant
-description: Generate a self-test checklist from acceptance criteria (main flow + edge cases) and narrow down what must be retested from a fix-round diff. A human still runs the tests and records the results.
+description: Generate a self-test checklist from acceptance criteria (main flow + edge cases), narrowed to the cases a fix-round diff affects. A human still runs the tests and records the results.
 ---
 
 # test-assistant
@@ -9,11 +9,13 @@ Read `AGENTS.md` first. You **write the checklist**; a human **runs the tests an
 
 ## Input
 - Task key + `.agent-work/<TASK-KEY>/analysis.md` (ACs) + `PLAN.md`.
-- Mode: `checklist` · `retest-scope`.
+- Optional: the fix-round diff.
+- Mode: `checklist`.
 
 ## Mode `checklist`
 1. **Generate** cases for each AC: steps + expected result.
 2. **Add** edge cases from the fixed catalog below — only the ones that apply to the task.
+3. **Narrow** the cases to those the changed files affect, when a fix-round diff is given.
 
 Edge-case catalog:
 - Loading · empty data · very long / very many items
@@ -23,15 +25,13 @@ Edge-case catalog:
 - Repeated actions: double click, back / refresh mid-flow
 - Responsive · supported browsers (per `AGENTS.md`)
 
+If `.agent-work/<TASK-KEY>/review-code.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output.
+
 Output `test-checklist.md`:
 ```markdown
 | # | AC / Type | Steps | Expected result | Result (Pass/Fail) | Evidence |
 ```
 Leave the last two columns **empty** for the human.
-
-## Mode `retest-scope`
-Extra input: the fix-round diff. **Select** the cases in `test-checklist.md` affected by the changed files, with reasons.
-Output `retest-scope.md`.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
@@ -45,4 +45,3 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 | Mode | status | step | next |
 |---|---|---|---|
 | `checklist` | `needs-human` | P10 | Run the self-test checklist |
-| `retest-scope` | `needs-human` | — | Retest affected cases |
