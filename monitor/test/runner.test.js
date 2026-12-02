@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
+const { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
 const { writeContext } = require('../lib/task-context');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
@@ -78,9 +78,9 @@ function sessionSetup(behavior = 'ok', harness = 'claude') {
   const file = path.join(work, 'sessions.json');
   const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   const write = (obj) => { fs.mkdirSync(work, { recursive: true }); fs.writeFileSync(file, typeof obj === 'string' ? obj : JSON.stringify(obj)); };
-  const run = async (action, session) => {
+  const run = async (action, session, target) => {
     const n = ctx.events.filter((e) => e.event === 'run-end').length;
-    const info = ctx.runner.start({ key: 'ABC-301', title: 'x', action, session });
+    const info = ctx.runner.start({ key: 'ABC-301', title: 'x', action, session, target });
     while (ctx.events.filter((e) => e.event === 'run-end').length === n) await new Promise((r) => setTimeout(r, 30));
     let log = '';
     for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await new Promise((r) => setTimeout(r, 20)); } // log stream flushes after run-end
@@ -95,84 +95,80 @@ test('slugify strips Vietnamese diacritics', () => {
   assert.equal(slugify('Đơn hàng!!'), 'don-hang');
 });
 
-test('suggested action follows step + skill + first word of mode', () => {
+test('suggested action: lean rules per step, writer skill and reviewer target', () => {
+  const clean = { blocker: 0, major: 0, minor: 0, nit: 0 };
   const rows = [
     [{ column: 'todo' }, 'analyze'],
     [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze' }, 'options'],
-    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'check-answers' }, 'options'],
-    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'S' }, 'plan-full'],
-    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'check-answers', size: 'S' }, 'plan-full'],
+    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'S' }, 'plan'],
     [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'M' }, 'options'],
-    [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 's' }, 'options'],
-    [{ step: 'P3', skill: 'solution-designer', mode: 'options', size: 'S' }, 'design'],
     [{ step: 'P3', skill: 'solution-designer', mode: 'options' }, 'design'],
-    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check' }, 'revise-design'],
-    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 0, major: 0, minor: 0, nit: 0 } }, 'plan-full'],
-    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 0, major: 0, minor: 2, nit: 1 } }, 'plan-full'],
-    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 1, major: 0, minor: 0, nit: 0 } }, 'revise-design'],
-    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: 0, major: 1, minor: 0, nit: 0 } }, 'revise-design'],
-    [{ step: 'P4', skill: 'design-reviewer', mode: 'pre-check', findings: { blocker: '0', major: 0, minor: 0, nit: 0 } }, 'revise-design'],
-    [{ step: 'P4', skill: 'solution-designer', mode: 'write', findings: { blocker: 0, major: 0, minor: 0, nit: 0 } }, 'design-check'],
-    [{ step: 'P4', skill: 'solution-designer', mode: 'write' }, 'design-check'],
-    [{ step: 'P4' }, 'design-check'],
-    [{ step: 'P5', skill: 'plan-writer', mode: 'write (scope ui)' }, 'plan-critique'],
-    [{ step: 'P5', skill: 'plan-writer', mode: 'critique' }, 'implement'],
-    [{ step: 'P5', skill: 'plan-writer', mode: 'weird' }, 'plan-critique'],
-    [{ step: 'P7', skill: 'plan-writer', mode: 'critique' }, 'implement'],
-    [{ step: 'P7', skill: 'plan-writer', mode: 'write' }, 'plan-critique'],
-    [{ step: 'P4', skill: 'solution-designer', mode: 'revise' }, 'plan-full'],
-    [{ step: null, skill: 'solution-designer', mode: 'revise' }, 'plan-full'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'self' }, 'fix'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'self', findings: { blocker: 0, major: 0, minor: 0, nit: 0 } }, 'test-checklist'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'self', findings: { blocker: 0, major: 0, minor: 0, nit: 3 } }, 'test-checklist'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'self', findings: { blocker: 0, major: 0, minor: 1, nit: 0 } }, 'fix'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'self', findings: { blocker: 1, major: 0, minor: 0, nit: 0 } }, 'fix'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'self', findings: { nit: 0 } }, 'fix'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'self', findings: { blocker: '0', major: 0, minor: 0 } }, 'fix'],
-    [{ step: 'P8', skill: 'code-implementer', mode: 'implement', findings: { blocker: 0, major: 0, minor: 0, nit: 0 } }, 'self-review'],
-    [{ step: 'P8', skill: 'code-reviewer', mode: 'pr', findings: { blocker: 0, major: 0, minor: 0, nit: 0 } }, 'self-review'],
-    [{ step: 'P8', skill: 'code-implementer', mode: 'fix (self-review round)' }, 'self-review'],
-    [{ step: 'P8', skill: 'code-implementer', mode: 'implement' }, 'self-review'],
+    [{ step: 'P4', skill: 'solution-designer', mode: 'write' }, 'review'],
+    [{ step: 'P7', skill: 'plan-writer', mode: 'write' }, 'review'],
+    [{ step: 'P8', skill: 'code-implementer', mode: 'implement', findings: clean }, 'review'],
     [{ step: 'P9' }, 'test-checklist'],
     [{ step: 'P10' }, 'test-checklist'],
+    // Reviewer verdict: clean -> the next step; findings -> the action that fixes them.
+    [{ step: 'P4', skill: 'reviewer', target: 'design', findings: { blocker: 0, major: 0, minor: 2, nit: 1 } }, 'plan'],
+    [{ step: 'P4', skill: 'reviewer', target: 'design', findings: { blocker: 1, major: 0, minor: 0, nit: 0 } }, 'design'],
+    [{ step: 'P4', skill: 'reviewer', target: 'design', findings: { blocker: 0, major: 1, minor: 0, nit: 0 } }, 'design'],
+    [{ step: 'P4', skill: 'reviewer', target: 'design' }, 'design'],
+    [{ step: 'P7', skill: 'reviewer', target: 'plan', findings: { blocker: 0, major: 0, minor: 3, nit: 0 } }, 'implement'],
+    [{ step: 'P7', skill: 'reviewer', target: 'plan', findings: { blocker: 1, major: 0, minor: 0, nit: 0 } }, 'plan'],
+    [{ step: 'P8', skill: 'reviewer', target: 'code', findings: clean }, 'test-checklist'],
+    [{ step: 'P8', skill: 'reviewer', target: 'code', findings: { blocker: 0, major: 0, minor: 0, nit: 3 } }, 'test-checklist'],
+    [{ step: 'P8', skill: 'reviewer', target: 'code', findings: { blocker: 0, major: 0, minor: 1, nit: 0 } }, 'implement'],
+    [{ step: 'P8', skill: 'reviewer', target: 'code', findings: { blocker: 1, major: 0, minor: 0, nit: 0 } }, 'implement'],
+    [{ step: 'P8', skill: 'reviewer', target: 'code', findings: { nit: 0 } }, 'implement'],
+    [{ step: 'P8', skill: 'reviewer', target: 'code', findings: { blocker: '0', major: 0, minor: 0, nit: 0 } }, 'implement'],
   ];
   for (const [card, want] of rows) {
     const got = suggestAction({ column: 'you', ...card });
     assert.equal(got, want, JSON.stringify(card));
     assert.ok(ACTIONS[got], `${got} is a whitelisted action`);
   }
-  assert.equal(suggestAction({ column: 'doing', step: null }), null);
-  // Fast lane only changes ▶; the design steps stay in the ⋯ menu (it lists ACTIONS).
-  assert.ok(ACTIONS.options && ACTIONS.design && ACTIONS['design-check']);
-  assert.ok(ACTIONS['plan-ui'], 'plan-ui stays in the ⋯ menu');
+  for (const card of [{ step: 'P8', skill: 'reviewer', findings: clean }, { step: 'P8', skill: 'reviewer', target: 'weird', findings: clean }, { step: 'P1' }, { column: 'doing', step: null }]) {
+    assert.equal(suggestAction({ column: 'you', ...card }), null, JSON.stringify(card));
+  }
 });
 
-test('new actions: review ones go to the review harness, fix may run npm run verify', () => {
-  assert.deepEqual(harnessCommand('claude', ACTIONS.fix, 'linux').args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
-  assert.equal(ACTIONS['design-check'].review, true);
-  assert.equal(ACTIONS['plan-critique'].review, true);
-  assert.ok(!ACTIONS.fix.review);
+test('actions: exactly the seven lean actions, review runs on the review harness', () => {
+  assert.deepEqual(Object.keys(ACTIONS), ['analyze', 'options', 'design', 'plan', 'implement', 'test-checklist', 'review']);
+  assert.equal(ACTIONS.review.skill, 'reviewer');
+  assert.equal(ACTIONS.review.review, true);
+  assert.ok(!ACTIONS.implement.review);
 });
 
-test('plan-critique runs on the review harness with the critique input', async () => {
-  const { runner, ended } = setup();
-  const info = runner.start({ key: 'ABC-105', title: 'x', action: 'plan-critique' });
-  assert.equal(info.harness, 'claude');
-  await ended;
-  const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-105', 'prompt.txt'), 'utf8');
-  assert.match(prompt, /Skill input: ABC-105 mode=critique/);
-  assert.match(prompt, /name: plan-writer/);
+test('reviewTarget: the reviewer target, else the writer skill, else the phase', () => {
+  const rows = [
+    [{ skill: 'reviewer', target: 'plan' }, 'plan'],
+    [{ skill: 'reviewer', target: 'weird', phase: 'design' }, 'design'],
+    [{ skill: 'solution-designer', mode: 'write' }, 'design'],
+    [{ skill: 'plan-writer', mode: 'write' }, 'plan'],
+    [{ skill: 'code-implementer', mode: 'implement' }, 'code'],
+    [{ phase: 'design' }, 'design'],
+    [{ phase: 'implement' }, 'code'],
+    [{}, 'code'],
+  ];
+  for (const [card, want] of rows) assert.equal(reviewTarget(card), want, JSON.stringify(card));
 });
 
-test('revise-design runs solution-designer revise on the main harness with design-review.md', async () => {
-  assert.equal(ACTIONS['revise-design'].skill, 'solution-designer');
-  assert.ok(!ACTIONS['revise-design'].review);
-  const { runner, ended } = setup();
-  const info = runner.start({ key: 'ABC-106', title: 'x', action: 'revise-design' });
-  await ended;
-  const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-106', 'prompt.txt'), 'utf8');
-  assert.match(prompt, /Skill input: ABC-106 mode=revise source=design-review\.md/);
-  assert.match(prompt, /name: solution-designer/);
+test('review: the input names its target; diff.patch is written for code only', async () => {
+  const { events, runner, root } = setup();
+  const runEnds = () => events.filter((e) => e.event === 'run-end').length;
+  const work = path.join(root, 'wt', 'ABC-108', '.agent-work', 'ABC-108');
+  runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'design' });
+  while (runEnds() < 1) await new Promise((r) => setTimeout(r, 20));
+  assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-108 mode=self target=design/);
+  assert.equal(fs.existsSync(path.join(work, 'diff.patch')), false, 'design is a document: no diff');
+
+  fs.writeFileSync(path.join(root, 'wt', 'ABC-108', 'app.js'), 'console.log(2)\n');
+  runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'code' });
+  while (runEnds() < 2) await new Promise((r) => setTimeout(r, 20));
+  assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-108 mode=self target=code/);
+  assert.match(fs.readFileSync(path.join(work, 'diff.patch'), 'utf8'), /console\.log\(2\)/);
+
+  assert.throws(() => runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'analyze' }), /không hợp lệ/);
 });
 
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
@@ -180,7 +176,7 @@ test('harness commands: constants only, gemini quoted for cmd.exe on Windows', (
   assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments']);
   const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k].docs);
-  assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'design-check', 'revise-design', 'plan-ui', 'plan-full', 'plan-critique'], 'design / plan agents read Jira comments too (WM-23)');
+  assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'plan', 'review'],'design / plan agents read Jira comments too (WM-23)');
   assert.ok(!harnessCommand('claude', ACTIONS.implement, 'linux').args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
   const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
   assert.equal(g.verbatim, true);
@@ -223,7 +219,7 @@ test('prompt carries the Jira site + issue URL only for doc-reading actions with
   assert.match(analyze, /^Jira issue: https:\/\/site\.atlassian\.net\/browse\/ABC-1$/m);
   assert.doesNotMatch(p(ACTIONS.analyze, null), /Jira site/);
   assert.doesNotMatch(p(ACTIONS.implement, 'https://site.atlassian.net'), /Jira site/);
-  assert.match(p(ACTIONS['plan-full'], 'https://site.atlassian.net'), /^Jira issue: /m, 'plan agents get the issue link too (WM-23)');
+  assert.match(p(ACTIONS.plan, 'https://site.atlassian.net'), /^Jira issue: /m,'plan agents get the issue link too (WM-23)');
   assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira/);
 });
 
@@ -253,7 +249,7 @@ test('log fallback: newest *.log on disk after a restart, read only, no traversa
   const runs = path.join(root, '.agent-work', 'ABC-201', 'runs');
   fs.mkdirSync(path.join(runs, 'x.log'), { recursive: true });
   fs.writeFileSync(path.join(runs, '2026-01-01T00-00-00-000Z-analyze.log'), 'old');
-  fs.writeFileSync(path.join(runs, '2026-01-02T00-00-00-000Z-plan-full.log'), 'new');
+  fs.writeFileSync(path.join(runs, '2026-01-02T00-00-00-000Z-plan.log'), 'new');
   fs.writeFileSync(path.join(runs, 'notes.txt'), 'nope');
   assert.equal(runner.hasLog('ABC-201', root), true);
   assert.equal(runner.logTail('ABC-201', root), 'new');
@@ -265,13 +261,13 @@ test('log fallback: newest *.log on disk after a restart, read only, no traversa
   assert.equal(runner.hasLog('abc-201', root), false);
 });
 
-test('second run reuses the worktree; self-review writes diff.patch and uses the review harness', async () => {
+test('second run reuses the worktree; review of code writes diff.patch and uses the review harness', async () => {
   const { events, runner, root } = setup();
   runner.start({ key: 'ABC-102', title: 'Filter', action: 'analyze' });
   await new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
   const dir = path.join(root, 'wt', 'ABC-102');
   fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(2)\n');
-  const info = runner.start({ key: 'ABC-102', title: 'Filter', action: 'self-review' });
+  const info = runner.start({ key: 'ABC-102', title: 'Filter', action: 'review', target: 'code' });
   assert.equal(info.dir, dir);
   assert.equal(info.harness, 'claude');
   assert.match(fs.readFileSync(path.join(dir, '.agent-work', 'ABC-102', 'diff.patch'), 'utf8'), /console\.log\(2\)/);
@@ -279,7 +275,7 @@ test('second run reuses the worktree; self-review writes diff.patch and uses the
   assert.equal(events.filter((e) => e.event === 'run-end').length, 2);
 });
 
-test('self-review diff.patch is against the merge-base: a commit added to base later is not a revert', async () => {
+test('review diff.patch is against the merge-base: a commit added to base later is not a revert', async () => {
   const { repo, runner, root, ended } = setup();
   runner.start({ key: 'ABC-105', title: 'Base', action: 'analyze' });
   await ended;
@@ -290,7 +286,7 @@ test('self-review diff.patch is against the merge-base: a commit added to base l
   git(repo, 'add', 'base-only.js');
   git(repo, 'commit', '-q', '-m', 'base moves on');
   const next = new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-105')) { clearInterval(t); r(); } }, 50); });
-  runner.start({ key: 'ABC-105', title: 'Base', action: 'self-review' });
+  runner.start({ key: 'ABC-105', title: 'Base', action: 'review', target: 'code' });
   await next;
   const patch = fs.readFileSync(path.join(dir, '.agent-work', 'ABC-105', 'diff.patch'), 'utf8');
   assert.match(patch, /console\.log\(2\)/);
@@ -300,7 +296,7 @@ test('self-review diff.patch is against the merge-base: a commit added to base l
 test('main repo already on the task branch is used directly', async () => {
   const { repo, runner, ended } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-103-x');
-  assert.equal(runner.start({ key: 'ABC-103', title: 'x', action: 'plan-ui' }).dir, repo);
+  assert.equal(runner.start({ key: 'ABC-103', title: 'x', action: 'plan' }).dir, repo);
   await ended;
 });
 
@@ -423,11 +419,11 @@ test('session: corrupt file, bad id or another harness entry -> new session', as
 
 test('session: review actions and gemini runs never save or resume', async () => {
   const s = sessionSetup();
-  const saved = JSON.stringify({ 'self-review': { harness: 'claude', id: ID }, 'design-check': { harness: 'claude', id: ID } });
+  const saved = JSON.stringify({ review: { harness: 'claude', id: ID } });
   s.write(saved);
-  for (const action of ['self-review', 'design-check']) {
-    const r = await s.run(action);
-    assert.equal(s.calls.at(-1), null, action);
+  for (const target of ['design', 'code']) {
+    const r = await s.run('review', undefined, target);
+    assert.equal(s.calls.at(-1), null, target);
     assert.equal(r.info.session, null);
     assert.doesNotMatch(r.log, /# session:/);
   }
@@ -510,13 +506,13 @@ test('resumable: only valid non-review entries for the configured harness, read 
   fs.mkdirSync(work, { recursive: true });
   fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({
     analyze: { harness: 'claude', id: ID },
-    'self-review': { harness: 'claude', id: ID },
+    review: { harness: 'claude', id: ID },
     options: { harness: 'gemini', id: ID },
     design: { harness: 'claude', id: 'nope' },
-    'plan-full': { harness: 'claude', id: ID },
+    plan: { harness: 'claude', id: ID },
     bogus: { harness: 'claude', id: ID },
   }));
-  assert.deepEqual(runner.resumable('ABC-401', root), ['analyze', 'plan-full']);
+  assert.deepEqual(runner.resumable('ABC-401', root), ['analyze', 'plan']);
   assert.deepEqual(runner.resumable('../ABC-401', root), []);
   assert.deepEqual(runner.resumable('ABC-401'), []);
   assert.deepEqual(runner.resumable('ABC-402', root), []);

@@ -282,7 +282,7 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
   const work = path.join(repo, '.agent-work', 'ABC-101');
   fs.mkdirSync(work, { recursive: true });
   const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
-  fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id }, 'self-review': { harness: 'claude', id } }));
+  fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id }, review: { harness: 'claude', id } }));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
