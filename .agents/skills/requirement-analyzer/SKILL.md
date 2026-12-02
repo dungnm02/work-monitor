@@ -21,7 +21,7 @@ Write every output file to `.agent-work/<TASK-KEY>/`.
 3. **Summarize** the current flow / architecture relevant to the task from design docs.
 4. **Find** affected files by searching the repo. Only list paths you actually opened.
 5. **Draft** open questions for BA. Each question has a **working assumption** and the impact if the assumption is wrong.
-6. **Rate** complexity S / M / L for Analyze, Design, Implement, Integrate, with reasons. **Do not give hours** — a human estimates.
+6. **Rate** complexity S / M / L for Analyze, Design, Implement, Self Test, with reasons. **Do not give hours** — a human estimates.
 
 Output `analysis.md`:
 

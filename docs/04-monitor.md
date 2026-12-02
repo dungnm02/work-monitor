@@ -27,7 +27,7 @@ Chia theo **ai đang giữ việc**, không chia theo phase.
 | ✅ **Xong** | Jira: Done | ❌ |
 
 - **Kẹt (⛔) không có cột riêng** mà là badge trong "Chờ bạn": việc bị kẹt nào cũng cần bạn quyết định, và bớt một cột thì đỡ rối mắt.
-- **Ưu tiên trong "Chờ bạn"** (theo bản rebuild): ⛔ kẹt / xin quyền → fix review → duyệt plan / diff → còn lại.
+- **Ưu tiên trong "Chờ bạn"** (theo bản rebuild): ⛔ kẹt / xin quyền → duyệt phân tích / design / plan / diff → còn lại.
 
 ## 2. Luật WIP
 
@@ -63,18 +63,18 @@ Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement*
 - Hộp xác nhận liệt kê từng thay đổi, đã tick sẵn. Bỏ tick mục không muốn đổi, rồi bấm **Ghi lên Jira**: chỉ lúc này board mới gửi lên Jira (tối đa 10 mục mỗi lần). Board không tự ghi và không có hẹn giờ ghi.
 - Nếu có mục lỗi, thông báo đỏ nêu rõ mục nào lỗi và vì sao; mục lỗi có nút **Thử lại** trong ⏳ Tiến trình. Khi không nhận được trả lời (hết thời gian chờ, mất kết nối), không có nút thử lại: Jira có thể đã đổi, hãy kiểm tra Jira trước.
 - Với `JIRA_ADAPTER=agent`, nút là **Xếp hàng gửi lên Jira**: thay đổi nằm trong `worklog-outbox.jsonl` và agent gửi ở lần đồng bộ tới. Thẻ chỉ đổi khi sprint được tải lại.
-- Sub-task không khớp pha nào, hoặc chứa "fix", bị bỏ qua. Sub-task Review vẫn là thẻ Review như cũ.
+- Sub-task không khớp pha nào, hoặc chứa "fix" (cấu trúc cũ), bị bỏ qua. Sub-task Review vẫn là thẻ Review như cũ.
 
 Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`), hoặc từ hành động ▶ vừa chạy nếu hành động đó mới hơn bước (ACTION_PHASE). Nếu pha đó không có trên thẻ, lấy pha đầu tiên đang In Progress.
 
 | Bước | Pha |
 |---|---|
 | P1, P2 | Analyze |
-| P3, P4, P6 | Design |
-| P5, P7, P8 | Implement |
-| P9, P10, P13 | Self test |
+| P3, P4 | Design |
+| P5, P7, P8, P9 | Implement |
+| P10 | Self test |
 
-P11, P12, P14 và các bước R không thuộc pha nào. Khi đó dải dùng pha đang In Progress trên Jira.
+P14 và các bước R không thuộc pha nào. P6, P11–P13 là bước cũ — skills không còn ghi, board coi như không có pha. Khi đó dải dùng pha đang In Progress trên Jira.
 
 #### Đề xuất theo luồng Implement
 
@@ -91,16 +91,16 @@ Luật bổ sung (mỗi mục chỉ xuất hiện khi trạng thái Jira hiện 
 
 - **Task cha** (cùng thẻ, mục `Task (cha)` trong hộp xác nhận): khi thẻ có pha hiện tại và Task cha còn To Do, đề xuất Task cha → In Progress (đề xuất này xuất hiện sau các sub-task). Board không bao giờ đề xuất Done cho Task cha theo pha.
 - **Design → Done** chỉ được đề xuất khi design đã được duyệt: bước P7, pha Self test, hoặc đã chạy `plan-full` trên thẻ. Lý do: E1 cho phép làm phần UI song song khi design còn chờ review (D6), nên lúc đó Design chưa được coi là xong.
-- **Kéo thẻ sang cột Xong** (hoặc Jira đã Done): mọi sub-task pha chưa Done → Done, và Task cha chưa Done → Done (H1–H3).
+- **Kéo thẻ sang cột Xong** (hoặc Jira đã Done): mọi sub-task pha chưa Done → Done, và Task cha chưa Done → Done (H1–H2).
 - Pha đến từ bước (`P…` trong status line) hoặc từ hành động ▶, cái nào mới hơn. Bước của một lần chạy trước không thắng một hành động ▶ mới hơn.
 - Thẻ không có pha hiện tại thì không có đề xuất, kể cả cho Task cha.
 
 Chưa làm (để sau):
 
 - **Design → In Review** (D5): cần thêm đích `review` vào hợp đồng transition (script, REST, agent).
-- **Integrate → Done** (I12) khi mở PR: chờ có hành động mở PR; hiện được gộp vào lúc kéo thẻ sang Xong.
+- **Self Test → Done** (I6) tự chuyển ngay trước khi mở PR (F1–F3): chờ có hành động mở PR; hiện được gộp vào lúc kéo thẻ sang Xong.
 - **Thẻ Review → Done** (RD9b, RI11b) khi kéo thẻ Review sang Xong.
-- **Sub-task Fix Review Design / Fix Review Implement**: đang bị loại bởi `JIRA_EXCLUDE_REGEX`.
+- **Sub-task Fix Review Design / Fix Review Implement**: cấu trúc cũ, đã bỏ khỏi workflow; `JIRA_EXCLUDE_REGEX` vẫn loại nếu Jira còn sót.
 
 Tên pha và regex khớp tên sub-task đổi được bằng `JIRA_PHASES` trong `monitor/.env`, dạng `Nhãn=regex;Nhãn=regex` (mặc định: `Analyze=analy[sz];Design=design;Implement=implement;Self test=self[\s-]?test|integrat`). Regex sai thì bỏ qua và dùng mặc định, server ghi cảnh báo ra console.
 

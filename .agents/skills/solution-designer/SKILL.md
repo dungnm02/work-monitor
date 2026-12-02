@@ -56,4 +56,4 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 |---|---|---|---|
 | `options` | `needs-human` | P3 | Choose a solution option |
 | `write` | `needs-human` | P4 | Review design.md |
-| `revise` | `needs-human` | P6 | Review design revision |
+| `revise` | `needs-human` | — | Review design revision |

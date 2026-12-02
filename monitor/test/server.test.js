@@ -388,8 +388,8 @@ async function fakeJira(t, { failKey = null } = {}) {
   return { url: `http://127.0.0.1:${srv.address().port}`, posted };
 }
 
-// A phase-stop event on ABC-101 (P9 = Self test): proposals = Implement -> Done, Self test -> In Progress.
-const SELFTEST_STOP = (task) => JSON.stringify({ ts: '2026-11-29T10:00:00Z', task, event: 'stop', status: { status: 'needs-human', step: 'P9', next: 'x' } }) + '\n';
+// A phase-stop event on ABC-101 (P10 = Self test): proposals = Implement -> Done, Self test -> In Progress.
+const SELFTEST_STOP = (task) => JSON.stringify({ ts: '2026-11-29T10:00:00Z', task, event: 'stop', status: { status: 'needs-human', step: 'P10', next: 'x' } }) + '\n';
 
 test('transition: proposals on the card, POST /api/transition validation, mock apply, event (WM-26)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));

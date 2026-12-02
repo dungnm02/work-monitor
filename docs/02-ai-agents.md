@@ -16,18 +16,18 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 | # | Agent | Gom theo | Chạy | Quy luật | Bước phụ trách |
 |---|---|---|---|---|---|
-| 1 | `jira-flow-agent` | Dữ liệu: Jira issue | ⚡ | 📏 | B1–B11, C1, C3, D1, D5, D6, D10, D11, E1, E12, I1, I12, F4, G1, G12, H1–H3, RD1, RD2, RD9a, RD9b, RI1, RI2, RI11a, RI11b, RI12 |
-| 2 | `time-log-agent` | Dữ liệu: worklog / thời gian | 🔶 | 📏 | C2, D4, D9, E11, I11, G11, RD8, RI10, D12 (gợi ý) |
-| 3 | `quality-gate` | Mục đích: chặn lỗi bằng máy | ⚡ | 📏 | E7, G6, F1 (hook), RI3 |
+| 1 | `jira-flow-agent` | Dữ liệu: Jira issue | ⚡ | 📏 | B1–B9, C1, C3, D1, D5, D6, D7, E1, E18, I1, I6, F4, H1–H2, RD1, RD2, RD9a, RD9b, RI1, RI2, RI11a, RI11b, RI12 |
+| 2 | `time-log-agent` | Dữ liệu: worklog / thời gian | 🔶 | 📏 | C2, D4, E17, I5, RD8, RI10, D8 (gợi ý) |
+| 3 | `quality-gate` | Mục đích: chặn lỗi bằng máy | ⚡ | 📏 | E7, F1 (hook), RI3 |
 | 4 | `requirement-analyzer` | Dữ liệu: tài liệu yêu cầu + code hiện có | 🔶 | 📐 | A2–A5, A6, A7 (gợi ý), E2 |
-| 5 | `solution-designer` | Dữ liệu: design doc | 🖐 | 🎲 | D2, D3, D7, D8 |
-| 6 | `plan-writer` | Dữ liệu: `PLAN.md` | 🔶 | 🎲 | E3, E4 (đặt câu hỏi), E5 (phản biện), G4 (cập nhật plan) |
-| 7 | `code-implementer` | Mục đích: sửa code | 🔶 | 🎲 | E6, E10, I4, I6, G5 |
-| 8 | `code-reviewer` | Mục đích: review code | 🔶 | 📐 | E8, E9 (hỗ trợ), G7 (hỗ trợ), RI4, RI5, RI6, RI8 |
+| 5 | `solution-designer` | Dữ liệu: design doc | 🖐 | 🎲 | D2, D3 |
+| 6 | `plan-writer` | Dữ liệu: `PLAN.md` | 🔶 | 🎲 | E3, E4 (đặt câu hỏi), E5 (phản biện) |
+| 7 | `code-implementer` | Mục đích: sửa code | 🔶 | 🎲 | E6, E10, E13, E15 |
+| 8 | `code-reviewer` | Mục đích: review code | 🔶 | 📐 | E8, E9 (hỗ trợ), RI4, RI5, RI6, RI8 |
 | 9 | `design-reviewer` | Mục đích: review design | 🔶 | 📐 | RD3, RD4, RD5, RD6 |
-| 10 | `api-integrator` | Dữ liệu: API contract / HTTP | 🔶 | 📐 | I2, I3, I5, I7 |
-| 11 | `test-assistant` | Mục đích: self test | 🖐 | 📐 | I8, I9, I10, G8, RI7 |
-| 12 | `pr-manager` | Dữ liệu: git / Pull Request | 🔶 | 📐 | F1, F2, F3, G2, G3, G9, G10 |
+| 10 | `api-integrator` | Dữ liệu: API contract / HTTP | 🔶 | 📐 | E11–E14, E16 |
+| 11 | `test-assistant` | Mục đích: self test | 🖐 | 📐 | I2, I3, I4, RI7 |
+| 12 | `pr-manager` | Dữ liệu: git / Pull Request | 🔶 | 📐 | F1, F2, F3 |
 | 13 | `exception-router` *(thêm ở Rebuild)* | Mục đích: xử lý ngoại lệ | ⚡ | 📏 (+ LLM khi cần phân loại) | X1–X17 trong [workflow-rebuild.md](03-workflow-rebuild.md#6-exception-routing) |
 
 **Không giao agent (🔴 Human Only):** A1 (nhận yêu cầu), RD7 và RI9 (quyết định Approve / Request changes).
@@ -50,11 +50,11 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Công cụ** | Jira Automation (ưu tiên) hoặc Jira REST API + GitHub webhook |
 
 **Capabilities**
-- **Tạo** Task Implement + 4 sub-task + Task Review + 4 sub-task **từ template** qua Jira API, điền estimate từ `requirement-analyzer` (B1–B10)
-- **Liên kết** Task Review với Task Implement **bằng issue link** (B11)
-- **Chuyển** status sub-task **theo sự kiện**: plan được duyệt → Implement In Progress; PR mở → Implement Done; PR approve → Review Done... (C1, C3, D1, D5, D11, E1, E12, I1, I12, H1, RD2, RD9b, RI2, RI11b, RI12)
-- **Đóng** Task cha **khi kiểm tra thấy** mọi sub-task đã Done (H2–H3)
-- **Gửi** thông báo cho reviewer/author **khi status đổi** (D6, D10, F4, G1, G12, RD1, RD9a, RI1, RI11a)
+- **Tạo** Task Implement + 4 sub-task + Task Review + 2 sub-task **từ template** qua Jira API, điền estimate từ `requirement-analyzer` (B1–B9)
+- **Liên kết** Task Review với Task Implement **bằng issue link "relates to"** (B9)
+- **Chuyển** status sub-task **theo sự kiện**: plan được duyệt → Implement In Progress; Implement xong → Implement Done; PR approve → Review Done... (C1, C3, D1, D5, D7, E1, E18, I1, I6, H1, RD2, RD9b, RI2, RI11b, RI12)
+- **Đóng** Task cha **khi kiểm tra thấy** mọi sub-task đã Done (H1–H2)
+- **Gửi** thông báo cho reviewer/author **khi status đổi** (D6, F4, RD1, RD9a, RI1, RI11a)
 
 ---
 
@@ -66,13 +66,13 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Input → Output** | **Lịch sử chuyển status trong Jira (changelog)** → worklog trên đúng sub-task |
 | **Chạy tự động?** | 🔶 Bán tự động. Tính tự động khi sub-task đổi status; **author duyệt worklog 1 lần cuối ngày** rồi mới ghi lên Jira (tránh rủi ro tự log thay người) |
 | **Quy luật** | 📏 Cố định: thời gian = (lúc rời In Progress) − (lúc vào In Progress), **chỉ tính giờ làm việc** |
-| **Người can thiệp khi** | Thời gian tính ra **> 1,5 × estimate** hoặc **kéo dài qua nhiều ngày** → hỏi xác nhận trước khi log · Có thời gian chờ cần trừ (ví dụ chờ BE fix ở I11) |
+| **Người can thiệp khi** | Thời gian tính ra **> 1,5 × estimate** hoặc **kéo dài qua nhiều ngày** → hỏi xác nhận trước khi log · Có thời gian chờ cần trừ (ví dụ chờ BE fix ở E17) |
 | **Công cụ** | Jira REST API (changelog + worklog), script chạy định kỳ hoặc Jira Automation |
 
 **Capabilities**
-- **Tính** thời gian làm từng sub-task **từ changelog status Jira**, cắt theo giờ làm việc (C2, D4, D9, E11, I11, G11, RD8, RI10)
+- **Tính** thời gian làm từng sub-task **từ changelog status Jira**, cắt theo giờ làm việc (C2, D4, E17, I5, RD8, RI10)
 - **Ghi** worklog vào sub-task **qua Jira API** sau khi author duyệt cuối ngày (P14 trong [workflow-rebuild.md](03-workflow-rebuild.md))
-- **Gợi ý** Remaining time cho Task Implement **bằng cách lấy estimate trừ thời gian đã log** (D12, người chốt số)
+- **Gợi ý** Remaining time cho Task Implement **bằng cách lấy estimate trừ thời gian đã log** (D8, người chốt số)
 
 > Agent này **giải quyết luôn việc "ghi lại timestamp"**: Jira đã lưu sẵn thời điểm chuyển status, không cần ghi tay.
 
@@ -90,7 +90,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Công cụ** | `npm run verify`, husky + lint-staged, CI (GitHub Actions...) |
 
 **Capabilities**
-- **Chạy** lint + type check + unit test **bằng `npm run verify`** sau mỗi lần agent code xong (E7, G6)
+- **Chạy** lint + type check + unit test **bằng `npm run verify`** sau mỗi lần agent code xong (E7)
 - **Chặn** commit lỗi **bằng pre-commit hook** (F1)
 - **Báo** trạng thái CI **trên PR** để reviewer biết trước khi đọc code (RI3)
 
@@ -126,14 +126,14 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Input → Output** | Bản phân tích từ `requirement-analyzer` → các phương án + trade-off → trang Confluence |
 | **Chạy tự động?** | 🖐 Theo yêu cầu. Bạn gọi khi bắt đầu Design |
 | **Quy luật** | 🎲 Thay đổi mỗi lần, phụ thuộc bối cảnh dự án |
-| **Người can thiệp khi** | **Chọn phương án** (D2) · Duyệt trang trước khi gửi review (D3) · Duyệt nội dung sửa theo comment (D8) |
+| **Người can thiệp khi** | **Chọn phương án** (D2) · Duyệt trang trước khi gửi review (D3) · Duyệt nội dung sửa theo comment (ngoài workflow) |
 | **Công cụ** | LLM + quyền đọc repo + quyền ghi Confluence (hoặc xuất markdown để dán) |
 
 **Capabilities**
 - **Đề xuất** 2–3 phương án **kèm trade-off** (công sức, rủi ro, ảnh hưởng code dùng chung) (D2)
 - **Viết** trang design **theo template Confluence của team** từ phương án đã chọn (D3)
-- **Tổng hợp** comment của reviewer **thành danh sách điểm cần sửa** (D7)
-- **Sửa** trang design **theo từng comment**, soạn câu trả lời cho comment không sửa (D8)
+- **Tổng hợp** comment của reviewer **thành danh sách điểm cần sửa**
+- **Sửa** trang design **theo từng comment**, soạn câu trả lời cho comment không sửa
 
 ---
 
@@ -145,14 +145,14 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Input → Output** | Design đã duyệt + AC + repo → `PLAN.md` (theo skill `plan-writer`) |
 | **Chạy tự động?** | 🔶 Bán tự động. Chạy ngay khi Review Design = Done (hoặc từ D6 cho phần UI), **dừng chờ duyệt plan** |
 | **Quy luật** | 🎲 Nội dung thay đổi mỗi task, khung `PLAN.md` cố định |
-| **Người can thiệp khi** | **Trả lời câu hỏi mở** (E4) · **Duyệt plan** (E5) · Duyệt plan cập nhật cho comment loại Thiết kế (G4) |
+| **Người can thiệp khi** | **Trả lời câu hỏi mở** (E4) · **Duyệt plan** (E5) · Duyệt plan cập nhật cho comment loại Thiết kế (ngoài workflow) |
 | **Công cụ** | Agent code bất kỳ + `AGENTS.md` + skill `plan-writer` |
 
 **Capabilities**
 - **Viết** `PLAN.md` **theo skill `plan-writer`**: file sẽ sửa, cách làm, API, kế hoạch test, ngoài phạm vi (E3)
 - **Đặt** câu hỏi mở **thay vì tự giả định** khi tài liệu không rõ (E4)
 - **Phản biện** plan **bằng một phiên/agent khác**: tìm thiếu sót, phạm vi thừa (E5)
-- **Cập nhật** `PLAN.md` **theo comment review loại Thiết kế** (G4)
+- **Cập nhật** `PLAN.md` **theo comment review loại Thiết kế**
 
 ---
 
@@ -164,14 +164,14 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Input → Output** | `PLAN.md` / danh sách lỗi → code thay đổi + `npm run verify` pass + báo cáo |
 | **Chạy tự động?** | 🔶 Bán tự động. Chạy hết plan không cần hỏi, **dừng khi cần sửa file ngoài plan** hoặc xong việc |
 | **Quy luật** | 🎲 Thay đổi mỗi lần; bị giới hạn bởi luật trong `AGENTS.md` |
-| **Người can thiệp khi** | Agent muốn sửa file ngoài plan / thêm dependency · `quality-gate` fail sau 2 lần sửa · Duyệt diff (E9, G7) |
+| **Người can thiệp khi** | Agent muốn sửa file ngoài plan / thêm dependency · `quality-gate` fail sau 2 lần sửa · Duyệt diff (E9) |
 | **Công cụ** | Agent code bất kỳ (Claude Code, Codex, Cursor, Copilot...) + skill `code-implementer` |
 
 **Capabilities**
 - **Viết** code và test **theo `PLAN.md`**, chỉ trong các file được liệt kê (E6)
-- **Sửa** lỗi **từ danh sách finding / diff review** cho đến khi `quality-gate` pass (E10, G5)
-- **Chuyển** FE từ mock sang API thật **theo contract đã đối chiếu** (I4)
-- **Sửa** lỗi tích hợp phía FE **từ log network do `api-integrator` cung cấp** (I6)
+- **Sửa** lỗi **từ danh sách finding / diff review** cho đến khi `quality-gate` pass (E10)
+- **Chuyển** FE từ mock sang API thật **theo contract đã đối chiếu** (E13)
+- **Sửa** lỗi tích hợp phía FE **từ log network do `api-integrator` cung cấp** (E15)
 
 ---
 
@@ -188,7 +188,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 **Capabilities**
 - **Review** diff **theo skill `code-reviewer`**, đọc cả code xung quanh chỗ sửa (E8, RI6)
-- **Đánh dấu** finding **theo mức độ** để người đọc diff tập trung vào chỗ có rủi ro (E9, G7)
+- **Đánh dấu** finding **theo mức độ** để người đọc diff tập trung vào chỗ có rủi ro (E9)
 - **Tóm tắt** PR và design **thành vài dòng** "PR này làm gì" cho reviewer (RI4)
 - **Giải thích** đoạn code khó **khi reviewer hỏi** (RI5)
 - **Soạn** comment PR **kèm mức độ và gợi ý sửa** (RI8)
@@ -220,16 +220,16 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 |---|---|
 | **Mục đích** | Phát hiện lệch giữa FE và BE trước khi bạn test tay |
 | **Input → Output** | Swagger/OpenAPI + type/mock FE + log network → báo cáo chỗ lệch contract + bug report cho BE |
-| **Chạy tự động?** | 🔶 Bán tự động. Chạy khi bắt đầu Integrate; phần đối chiếu contract có thể chạy lại tự động khi Swagger thay đổi |
+| **Chạy tự động?** | 🔶 Bán tự động. Chạy khi bắt đầu tích hợp BE (E11); phần đối chiếu contract có thể chạy lại tự động khi Swagger thay đổi |
 | **Quy luật** | 📐 Cách so sánh cố định, kết quả khác nhau |
-| **Người can thiệp khi** | Xác nhận với BE là API đã sẵn sàng (I2) · Phân xử lỗi thuộc FE hay BE · Gửi bug report cho BE |
+| **Người can thiệp khi** | Xác nhận với BE là API đã sẵn sàng (E11) · Phân xử lỗi thuộc FE hay BE · Gửi bug report cho BE |
 | **Công cụ** | LLM + quyền đọc Swagger + gọi HTTP tới môi trường dev; HAR file / log network |
 
 **Capabilities**
-- **Gọi thử** các endpoint **trong Swagger** trên môi trường dev để xác nhận API đã deploy (I2)
-- **So sánh** Swagger **với type / mock FE**: field, kiểu dữ liệu, mã lỗi (I3)
-- **Phân tích** log network / HAR **khi luồng chính lỗi**, chỉ ra request nào sai và sai ở phía nào (I5)
-- **Soạn** bug report cho BE **kèm request, response, bước tái hiện** (I7)
+- **Gọi thử** các endpoint **trong Swagger** trên môi trường dev để xác nhận API đã deploy (E11)
+- **So sánh** Swagger **với type / mock FE**: field, kiểu dữ liệu, mã lỗi (E12)
+- **Phân tích** log network / HAR **khi luồng chính lỗi**, chỉ ra request nào sai và sai ở phía nào (E14)
+- **Soạn** bug report cho BE **kèm request, response, bước tái hiện** (E16)
 
 ---
 
@@ -245,10 +245,10 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Công cụ** | LLM; sau này thêm Playwright / Cypress |
 
 **Capabilities**
-- **Sinh** checklist test **từ từng AC**, mỗi AC có các bước và kết quả mong đợi (I8)
-- **Bổ sung** case biên **từ danh mục cố định** và từ các file trong diff (I9)
-- **Khoanh** phạm vi test lại **từ diff vòng fix** để không phải test lại toàn bộ (G8, RI7)
-- *(Sau này)* **Viết** E2E test **bằng Playwright** theo checklist và **chụp** screenshot làm bằng chứng (I10). Khi đó I8–I10 lên mức 🔵
+- **Sinh** checklist test **từ từng AC**, mỗi AC có các bước và kết quả mong đợi (I2)
+- **Bổ sung** case biên **từ danh mục cố định** và từ các file trong diff (I3)
+- **Khoanh** phạm vi test lại **từ diff** để không phải test lại toàn bộ
+- *(Sau này)* **Viết** E2E test **bằng Playwright** theo checklist và **chụp** screenshot làm bằng chứng (I4). Khi đó I2–I4 lên mức 🔵
 
 ---
 
@@ -260,15 +260,15 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Input → Output** | Code đã qua `quality-gate` + bằng chứng test → commit + PR; comment review → bảng phân loại + reply soạn sẵn |
 | **Chạy tự động?** | 🔶 Bán tự động. Commit, push, kéo comment tự động; **phân loại và reply chờ duyệt** |
 | **Quy luật** | 📐 Commit/PR theo convention cố định, nội dung thay đổi |
-| **Người can thiệp khi** | **Duyệt bảng phân loại comment** (G4) · Duyệt reply trước khi đăng (G9) |
+| **Người can thiệp khi** | **Duyệt bảng phân loại comment** · Duyệt reply trước khi đăng |
 | **Công cụ** | git, `gh` CLI, script `pr-comments.sh` (đóng gói trong skill `pr-manager`) |
 
 **Capabilities**
-- **Commit** thay đổi **với message theo convention, có mã task** (F1, G10)
+- **Commit** thay đổi **với message theo convention, có mã task** (F1)
 - **Push** branch **và tạo PR** với mô tả, link task, link design, bằng chứng test (F2, F3)
-- **Kéo** toàn bộ comment PR **bằng script `pr-comments.sh` đóng gói trong skill** (G2)
-- **Phân loại** từng comment thành Nhỏ / Thiết kế / Không sửa / Đã xử lý **theo skill `pr-manager` (triage)** (G3)
-- **Soạn** reply cho từng comment **từ những gì đã sửa** để bạn đăng (G9)
+- **Kéo** toàn bộ comment PR **bằng script `pr-comments.sh` đóng gói trong skill**
+- **Phân loại** từng comment thành Nhỏ / Thiết kế / Không sửa / Đã xử lý **theo skill `pr-manager` (triage)**
+- **Soạn** reply cho từng comment **từ những gì đã sửa** để bạn đăng
 
 ---
 

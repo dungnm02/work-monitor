@@ -55,4 +55,4 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 | `write (scope ui)` | `needs-human` | P5 | Review PLAN.md |
 | `write (scope full)` | `needs-human` | P7 | Review PLAN.md |
 | `critique` | `needs-human` | P5 (scope ui) or P7 (scope full) | Read plan-critique.md |
-| `update` | `needs-human` | P11 | Approve updated PLAN.md |
+| `update` | `needs-human` | — | Approve updated PLAN.md |

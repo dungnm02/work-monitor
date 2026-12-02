@@ -4,7 +4,7 @@
 A workspace for redesigning a frontend developer's daily task / code-review workflow with AI agents, and **monitoring that workflow** so a human knows when an AI step is done or needs attention. It is documentation, agent skills, and the Work Monitor app in `monitor/`.
 
 ## Structure
-- `docs/01-workflow-breakdown.md` — the workflow split into minimal steps (A1…H3, RD1…RI12) with AI-level labels.
+- `docs/01-workflow-breakdown.md` — the workflow split into minimal steps (A1…H2, RD1…RI12) with AI-level labels.
 - `docs/02-ai-agents.md` — the 13 agents: grouping, automation level, human checkpoints, capabilities.
 - `docs/03-workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
 - `docs/07-harness-adapters.md` — how each agent CLI (harness) plugs into the monitor: adapter contract, neutral hook events, status per harness.

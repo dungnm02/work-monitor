@@ -16,9 +16,9 @@ const PHASES = [
 // Workflow step (docs/03-workflow-rebuild.md) -> the phase it works in.
 const STEP_PHASE = {
   P1: 'analyze', P2: 'analyze',
-  P3: 'design', P4: 'design', P6: 'design',
-  P5: 'implement', P7: 'implement', P8: 'implement',
-  P9: 'selftest', P10: 'selftest', P13: 'selftest',
+  P3: 'design', P4: 'design',
+  P5: 'implement', P7: 'implement', P8: 'implement', P9: 'implement',
+  P10: 'selftest',
 };
 // Action the runner started (run-start event) -> the phase it works in. Used when it is newer than the step.
 const ACTION_PHASE = {
@@ -29,9 +29,8 @@ const ACTION_PHASE = {
 // Short Vietnamese names of the steps, shown on the card.
 const STEP_LABELS = {
   P1: 'Nhận yêu cầu', P2: 'Duyệt phân tích', P3: 'Chọn phương án', P4: 'Duyệt design', P5: 'Duyệt plan UI',
-  P6: 'Duyệt bản sửa design', P7: 'Duyệt plan logic', P8: 'Duyệt diff + finding', P9: 'Chạy với BE thật',
-  P10: 'Self test', P11: 'Duyệt phân loại comment', P12: 'Duyệt diff vòng fix', P13: 'Self test phần bị ảnh hưởng',
-  P14: 'Duyệt worklog', R1: 'Duyệt design + checklist', R2: 'Quyết định design', R3: 'Duyệt PR + finding',
+  P7: 'Duyệt plan logic', P8: 'Duyệt diff + finding', P9: 'Chạy với BE thật',
+  P10: 'Self test', P14: 'Duyệt worklog', R1: 'Duyệt design + checklist', R2: 'Quyết định design', R3: 'Duyệt PR + finding',
   R4: 'Chạy thử local', R5: 'Quyết định PR',
 };
 
@@ -346,14 +345,12 @@ function canMove(board, key, to) {
   return { ok: true };
 }
 
-// Priority inside "Chờ bạn": blocked/permission > fix review > approvals > the rest; then longest waiting.
-const FIX_REVIEW = new Set(['P11', 'P12', 'P13']);
-const APPROVALS = new Set(['P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'R1', 'R3']);
+// Priority inside "Chờ bạn": blocked/permission > approvals > the rest; then longest waiting.
+const APPROVALS = new Set(['P2', 'P3', 'P4', 'P5', 'P7', 'P8', 'R1', 'R3']);
 function priority(card) {
   if (card.blocked || card.urgent) return 0;
-  if (FIX_REVIEW.has(card.step)) return 1;
-  if (APPROVALS.has(card.step)) return 2;
-  return 3;
+  if (APPROVALS.has(card.step)) return 1;
+  return 2;
 }
 
 function sortCards(cards) {

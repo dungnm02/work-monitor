@@ -52,5 +52,5 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 |---|---|---|---|
 | `implement` | `needs-human` | P8 | Review diff + findings |
 | `fix (self-review round)` | `needs-human` | P8 | Review diff |
-| `fix (PR review round)` | `needs-human` | P12 | Review fix diff + replies |
+| `fix (PR review round)` | `needs-human` | — | Review fix diff + replies |
 | `switch-api / fix-integration` | `needs-human` | P9 | Run main flow against real BE |

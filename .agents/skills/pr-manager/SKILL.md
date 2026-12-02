@@ -39,6 +39,6 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 |---|---|---|---|
 | `commit` | `done` | — | — |
 | `open-pr` | `waiting-others` | — | Wait for PR review |
-| `triage` | `needs-human` | P11 | Approve triage table |
-| `reply` | `needs-human` | P12 | Post replies and push |
+| `triage` | `needs-human` | — | Approve triage table |
+| `reply` | `needs-human` | — | Post replies and push |
 | `lessons` | `needs-human` | — | Review proposed AGENTS.md rules |

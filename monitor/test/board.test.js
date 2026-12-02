@@ -14,7 +14,6 @@ test('classify: only parent tasks and in-progress review sub-tasks become cards'
   const byKey = Object.fromEntries(mock.issues.map((i) => [i.key, classify(i)]));
   assert.equal(byKey['ABC-101'], 'task');
   assert.equal(byKey['ABC-106'], null, 'Analyze sub-task hidden');
-  assert.equal(byKey['ABC-107'], null, 'Fix Review sub-task is author work, hidden');
   assert.equal(byKey['ABC-110'], null, 'Task Review parent is a container');
   assert.equal(byKey['ABC-111'], 'review', 'review sub-task in progress');
   assert.equal(byKey['ABC-112'], null, 'review sub-task still To Do stays hidden');
@@ -286,14 +285,13 @@ test('WIP: at most one review even when a slot is free', () => {
   assert.equal(canMove(b, 'ABC-102', 'doing').ok, true);
 });
 
-test('"Chờ bạn" priority: blocked > fix review > approvals > rest', () => {
+test('"Chờ bạn" priority: blocked > approvals > rest', () => {
   const b = board([
     { ts: '2026-11-29T09:00:00Z', task: 'ABC-102', event: 'Stop' },
     { ts: '2026-11-29T09:10:00Z', task: 'ABC-103', event: 'Stop', status: { status: 'needs-human', step: 'P5' } },
-    { ts: '2026-11-29T09:20:00Z', task: 'ABC-105', event: 'Stop', status: { status: 'needs-human', step: 'P11' } },
     { ts: '2026-11-29T09:30:00Z', task: 'ABC-101', event: 'Stop', status: { status: 'blocked' } },
   ]);
-  assert.deepEqual(b.cards.filter((c) => c.column === 'you').map((c) => c.key), ['ABC-101', 'ABC-105', 'ABC-103', 'ABC-102']);
+  assert.deepEqual(b.cards.filter((c) => c.column === 'you').map((c) => c.key), ['ABC-101', 'ABC-103', 'ABC-102']);
 });
 
 test('task key from branch name', () => {
@@ -390,7 +388,7 @@ test('phases: phase from the step (STEP_PHASE) when that phase exists on the car
   const ev = [{ task: 'P-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P9', next: 'Chạy thử' } }];
   const card = phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: ev }));
   assert.equal(card.step, 'P9');
-  assert.equal(card.phase, 'selftest', 'P9 -> selftest, which exists on the card');
+  assert.equal(card.phase, 'implement', 'P9 = chạy với BE thật, việc của sub-task Implement');
   assert.equal(card.stepLabel, 'Chạy với BE thật');
 });
 

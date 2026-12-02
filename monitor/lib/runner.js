@@ -29,7 +29,7 @@ const ACTIONS = {
   'test-checklist': { skill: 'test-assistant', input: 'mode=checklist', label: 'Checklist test' },
 };
 
-const SUGGEST = { P2: 'options', P3: 'design', P6: 'plan-full', P9: 'test-checklist', P10: 'test-checklist' };
+const SUGGEST = { P2: 'options', P3: 'design', P9: 'test-checklist', P10: 'test-checklist' };
 // Steps reported by 2 skills: decide by skill + first word of mode (agents may write "write (scope ui)").
 // Unknown / missing mode -> default = the earliest missing check. Real keys always contain a space.
 const PLAN = { 'plan-writer critique': 'implement', default: 'plan-critique' };
@@ -47,9 +47,11 @@ function suggestAction(card) {
   if (card.column === 'todo') return 'analyze';
   // Fast lane: an all-S analysis skips the design steps (they stay in the ⋯ menu).
   if (card.step === 'P2' && card.size === 'S') return 'plan-full';
+  const mode = String(card.mode || '').trim().split(/\s+/)[0];
+  // The design revision is not a step of its own; after it the plan can be written.
+  if (card.skill === 'solution-designer' && mode === 'revise') return 'plan-full';
   const bySkill = BY_SKILL[card.step];
   if (!bySkill) return SUGGEST[card.step] || null;
-  const mode = String(card.mode || '').trim().split(/\s+/)[0];
   if (card.step === 'P8' && card.skill === 'code-reviewer' && mode === 'self' && cleanReview(card.findings)) return 'test-checklist';
   if (card.step === 'P4' && card.skill === 'design-reviewer' && mode === 'pre-check' && noBlockers(card.findings)) return 'plan-full';
   return bySkill[`${card.skill} ${mode}`] || bySkill.default;

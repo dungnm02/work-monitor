@@ -45,4 +45,4 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 | Mode | status | step | next |
 |---|---|---|---|
 | `checklist` | `needs-human` | P10 | Run the self-test checklist |
-| `retest-scope` | `needs-human` | P13 | Retest affected cases |
+| `retest-scope` | `needs-human` | — | Retest affected cases |
