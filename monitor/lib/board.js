@@ -17,18 +17,19 @@ const PHASES = [
 const STEP_PHASE = {
   P1: 'analyze', P2: 'analyze',
   P3: 'design', P4: 'design',
-  P5: 'implement', P7: 'implement', P8: 'implement', P9: 'implement',
+  P7: 'implement', P8: 'implement', P9: 'implement',
   P10: 'selftest',
 };
 // Action the runner started (run-start event) -> the phase it works in. Used when it is newer than the step.
+// `review` has no entry: it works in whatever phase the step is in.
 const ACTION_PHASE = {
-  analyze: 'analyze', options: 'design', design: 'design', 'design-check': 'design', 'revise-design': 'design',
-  'plan-ui': 'implement', 'plan-full': 'implement', 'plan-critique': 'implement', implement: 'implement', 'self-review': 'implement', fix: 'implement',
+  analyze: 'analyze', options: 'design', design: 'design',
+  plan: 'implement', implement: 'implement',
   'test-checklist': 'selftest',
 };
 // Short Vietnamese names of the steps, shown on the card.
 const STEP_LABELS = {
-  P1: 'Nhận yêu cầu', P2: 'Duyệt phân tích', P3: 'Chọn phương án', P4: 'Duyệt design', P5: 'Duyệt plan UI',
+  P1: 'Nhận yêu cầu', P2: 'Duyệt phân tích', P3: 'Chọn phương án', P4: 'Duyệt design',
   P7: 'Duyệt plan logic', P8: 'Duyệt diff + finding', P9: 'Chạy với BE thật',
   P10: 'Self test', P14: 'Duyệt worklog', R1: 'Duyệt design + checklist', R2: 'Quyết định design', R3: 'Duyệt PR + finding',
   R4: 'Chạy thử local', R5: 'Quyết định PR',
@@ -123,10 +124,11 @@ function fromStatus(ev) {
   }
 }
 
-// Display fields of a status line. Agents write free text; only accept step codes from the rebuild doc (P5, R3, X6...).
+// Display fields of a status line. Agents write free text; only accept step codes from the rebuild doc (P7, R3, X6...).
 function statusFields(s) {
   const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
-  return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null, findings: s.findings || null, size: s.size || null };
+  const target = typeof s.target === 'string' ? s.target : null; // reviewer: design | plan | code
+  return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null, target, findings: s.findings || null, size: s.size || null };
 }
 
 // Interactive session that stays "AI đang chạy" after its last prompt for stallMin minutes -> { minutes }, else null.
@@ -154,7 +156,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const lastCwd = new Map();
   const lastStatus = new Map(); // task -> { fields, mtime }: newest status line seen, for Stops / run-ends without one
   const lastRun = new Map(); // task -> { action, ts }: newest run-start (the action the runner started)
-  const ranPlanFull = new Set(); // tasks with a run-start of plan-full: the design was reviewed and accepted
+  const ranPlan = new Set(); // tasks with a run-start of plan: the design was accepted before planning
   // shortcut: events carry only the last status line of a run, so a chained run can miss the size; upgrade by reading status.jsonl.
   const analyzerSize = new Map(); // task -> { size, mtime }: from requirement-analyzer, kept after later skills
   for (let ev of events) {
@@ -164,7 +166,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (ev.event === 'prompt' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
     if (ev.event === 'run-start') {
       if (!lastRun.has(ev.task) || ev.ts >= lastRun.get(ev.task).ts) lastRun.set(ev.task, { action: ev.action, ts: ev.ts });
-      if (ev.action === 'plan-full') ranPlanFull.add(ev.task);
+      if (ev.action === 'plan') ranPlan.add(ev.task);
     }
     const ends = ev.event === 'stop' || ev.event === 'run-end';
     // Remember even a stale line (it is still the newest status of the task), but never an older one
@@ -232,11 +234,12 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       proposals: proposalsFor(phases, phase, {
         column: isTask ? column : null,
         parent: isTask ? { key: issue.key, statusCategory: issue.statusCategory } : null,
-        designReady: phase === 'selftest' || step === 'P7' || ranPlanFull.has(issue.key),
+        designReady: phase === 'selftest' || step === 'P7' || ranPlan.has(issue.key),
       }),
       next: extra.next || null,
       skill: extra.skill || null,
       mode: extra.mode || null,
+      target: extra.target || null,
       findings: extra.findings || null,
       size: extra.size || null,
       urgent: !!extra.urgent,
@@ -346,7 +349,7 @@ function canMove(board, key, to) {
 }
 
 // Priority inside "Chờ bạn": blocked/permission > approvals > the rest; then longest waiting.
-const APPROVALS = new Set(['P2', 'P3', 'P4', 'P5', 'P7', 'P8', 'R1', 'R3']);
+const APPROVALS = new Set(['P2', 'P3', 'P4', 'P7', 'P8', 'R1', 'R3']);
 function priority(card) {
   if (card.blocked || card.urgent) return 0;
   if (APPROVALS.has(card.step)) return 1;
