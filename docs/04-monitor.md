@@ -56,7 +56,7 @@ Link tài liệu dưới tiêu đề thẻ: `📄 Jira` và `📄 <tên trang>` 
 Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement**, **Self test**. Thẻ hiện chúng thành một dải chip theo thứ tự pha. Board chỉ đọc Jira khi hiển thị; đổi trạng thái sub-task chỉ xảy ra khi bạn xác nhận một đề xuất (xem dưới):
 
 - ✓ đã Done · ● đang In Progress · ○ chưa bắt đầu. Chip bấm được mở sub-task trên Jira.
-- Chip của **pha hiện tại** được tô nổi (viền và màu accent). Dòng `Bước: <tên ngắn> (P5)` nằm ngay dưới dải.
+- Chip của **pha hiện tại** được tô nổi (viền và màu accent). Dòng `Bước: <tên ngắn> (P7)` nằm ngay dưới dải.
 - Nút ⏱ log giờ có ô **Log vào** để chọn Task cha hoặc một sub-task pha; mặc định là sub-task của pha hiện tại. Giờ vẫn ghi vào sub-task đã chọn trên Jira khi bạn bấm Log (mỗi lần log một lần bấm, board không tự ghi Jira).
 - ⚠ nếu pha hiện tại chưa In Progress, hoặc một pha trước chưa Done (chỉ để nhắc, không đổi cột).
 - **Đề xuất đổi trạng thái**: khi thẻ có đề xuất, thẻ hiện dòng `🔄 Đề xuất Jira: Design → Done · Implement → In Progress` và nút **Xem & xác nhận**. Bảng đề xuất theo từng hành động nằm ở mục **Đề xuất theo luồng Implement** bên dưới. Không có pha hiện tại thì không có đề xuất.
@@ -71,7 +71,7 @@ Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/lib/board.js`), h
 |---|---|
 | P1, P2 | Analyze |
 | P3, P4 | Design |
-| P5, P7, P8, P9 | Implement |
+| P7, P8, P9 | Implement |
 | P10 | Self test |
 
 P14 và các bước R không thuộc pha nào. P6, P11–P13 là bước cũ — skills không còn ghi, board coi như không có pha. Khi đó dải dùng pha đang In Progress trên Jira.
@@ -83,14 +83,14 @@ Board đề xuất ngay khi bạn bấm ▶ một hành động, không chờ ag
 | Hành động ▶ (id) | Pha hiện tại | Đề xuất |
 |---|---|---|
 | `analyze` | Analyze | Analyze → In Progress |
-| `options`, `design`, `design-check`, `revise-design` | Design | Analyze → Done · Design → In Progress |
-| `plan-ui`, `plan-full`, `plan-critique`, `implement`, `self-review`, `fix` | Implement | Analyze, Design → Done (Design: xem luật dưới) · Implement → In Progress |
+| `options`, `design` | Design | Analyze → Done · Design → In Progress |
+| `plan`, `implement` | Implement | Analyze, Design → Done (Design: xem luật dưới) · Implement → In Progress |
 | `test-checklist` | Self test | Implement → Done · Self test → In Progress |
 
 Luật bổ sung (mỗi mục chỉ xuất hiện khi trạng thái Jira hiện tại đúng như điều kiện, ví dụ Design → In Progress chỉ khi Design đang To Do):
 
 - **Task cha** (cùng thẻ, mục `Task (cha)` trong hộp xác nhận): khi thẻ có pha hiện tại và Task cha còn To Do, đề xuất Task cha → In Progress (đề xuất này xuất hiện sau các sub-task). Board không bao giờ đề xuất Done cho Task cha theo pha.
-- **Design → Done** chỉ được đề xuất khi design đã được duyệt: bước P7, pha Self test, hoặc đã chạy `plan-full` trên thẻ. Lý do: E1 cho phép làm phần UI song song khi design còn chờ review (D6), nên lúc đó Design chưa được coi là xong.
+- **Design → Done** chỉ được đề xuất khi design đã được duyệt: bước P7, pha Self test, hoặc đã chạy `plan` trên thẻ. Lý do: author có thể lập plan khi design chưa chắc (E3, author tự quyết), nên lúc đó Design chưa được coi là xong.
 - **Kéo thẻ sang cột Xong** (hoặc Jira đã Done): mọi sub-task pha chưa Done → Done, và Task cha chưa Done → Done (H1–H2).
 - Pha đến từ bước (`P…` trong status line) hoặc từ hành động ▶, cái nào mới hơn. Bước của một lần chạy trước không thắng một hành động ▶ mới hơn.
 - Thẻ không có pha hiện tại thì không có đề xuất, kể cả cho Task cha.
@@ -182,7 +182,7 @@ Từ WM-19, adapter REST lấy thêm (chỉ đọc) `timeoriginalestimate`, `tim
 |---|---|---|---|
 | **M1** | Server + board UI + mock sprint + kéo thẻ + luật WIP | Mở `localhost`, kéo thẻ, thấy bị chặn ở thẻ thứ 3 | ✅ Test + chạy thử server |
 | **M2** | Claude Code hooks → events → thẻ tự chuyển cột + browser notification | Chạy Claude Code trong repo có nhánh `ABC-123`, thẻ tự nhảy cột | ✅ Chạy thật `claude -p` trên nhánh `feature/ABC-101-e2e` |
-| **M3** | Hợp đồng `status.jsonl` trong 9 skill → thẻ hiện bước tiếp theo (P5, P8...) | Chạy `plan-writer`, thẻ hiện "P5 Duyệt PLAN.md" | ✅ Chạy thật skill `test-assistant` → thẻ hiện `P10` |
+| **M3** | Hợp đồng `status.jsonl` trong 8 skill → thẻ hiện bước tiếp theo (P7, P8...) | Chạy `plan-writer`, thẻ hiện "P7 Duyệt PLAN.md" | ✅ Chạy thật skill `test-assistant` → thẻ hiện `P10` |
 | **M4** | Jira REST adapter trên laptop công ty | Board tự tải sprint thật | ✅ Chạy thật với Jira Cloud cá nhân (project `WM`, board scrum); chưa thử Jira công ty |
 | Sau | Hook cho Codex / Gemini · thời gian trong từng cột · ghi ngược lên Jira | — | — |
 

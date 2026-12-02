@@ -12,9 +12,9 @@ Sau khi chia nhỏ workflow và giao nhiều bước cho AI, luồng công việ
 |---|---|---|---|
 | 1 | Chia nhỏ workflow (minimum executable unit, 1 động từ, có ranh giới) | [01-workflow-breakdown](docs/01-workflow-breakdown.md) — 80 bước | ✅ |
 | 2 | Gắn mức AI cho từng bước (Full AI / AI Lead / Human Lead / Human Only) | Cột "Mức AI" trong workflow-breakdown | ✅ |
-| 3 | Thiết kế agent (grouping, naming, capabilities) | [02-ai-agents](docs/02-ai-agents.md) — 13 agent | ✅ |
-| 4 | Rebuild (proactive, song song, gộp bước, exception routing) + đánh giá khả thi | [03-workflow-rebuild](docs/03-workflow-rebuild.md) — 15 điểm chạm của người | ✅ |
-| 5 | Skill cho các agent cần LLM, dùng chung mọi harness | [.agents/skills/](.agents/skills/) — 9 skill | ✅ (chưa chạy thật trên repo FE) |
+| 3 | Thiết kế agent (grouping, naming, capabilities) | [02-ai-agents](docs/02-ai-agents.md) — 12 agent | ✅ |
+| 4 | Rebuild (proactive, song song, gộp bước, exception routing) + đánh giá khả thi | [03-workflow-rebuild](docs/03-workflow-rebuild.md) — 14 điểm chạm của người | ✅ |
+| 5 | Skill cho các agent cần LLM, dùng chung mọi harness | [.agents/skills/](.agents/skills/) — 8 skill | ✅ (chưa chạy thật trên repo FE) |
 | 6 | **Monitor**: biết khi nào AI xong / cần người | [04-monitor](docs/04-monitor.md) — web kanban theo Jira sprint, WIP 2 slot, Claude Code hooks | ✅ M1–M3 chạy được; M4 chạy thật với Jira Cloud cá nhân, chờ thử Jira công ty — [hướng dẫn](monitor/README.md) |
 | 7 | **Agent Runner**: bấm trên board để agent tự chạy bước tiếp theo | [05-agent-runner](docs/05-agent-runner.md) — worktree mỗi task, Claude Code headless (công ty: Gemini), chống CSRF; ⚙ Agents chọn harness / model từng agent và sửa skill bằng form | ✅ Chạy thử với Claude Code thật; Gemini chờ thử ở công ty |
 
@@ -31,7 +31,7 @@ docs/
   04-monitor.md             thiết kế web kanban monitor
   05-agent-runner.md        chạy agent từ board
   08-jira-scripts.md        contract Jira qua script (JIRA_ADAPTER=script)
-.agents/skills/           9 skill (nguồn duy nhất) — Codex, Gemini CLI, Antigravity đọc trực tiếp
+.agents/skills/           8 skill (nguồn duy nhất) — Codex, Gemini CLI, Antigravity đọc trực tiếp
 .claude/skills  →         junction tới .agents/skills cho Claude Code (git-ignored)
 templates/                file copy vào từng repo FE
 monitor/                  web kanban + hook Claude Code (npm start)
@@ -52,7 +52,7 @@ Chi tiết, cấu hình Jira, gỡ hook: [monitor/README.md](monitor/README.md).
 
 ## Dùng skill trong workspace này
 
-Mở thư mục này bằng Claude Code / Codex / Gemini CLI / Antigravity là có 9 skill. Sau khi clone lại, tạo junction cho Claude Code:
+Mở thư mục này bằng Claude Code / Codex / Gemini CLI / Antigravity là có 8 skill. Sau khi clone lại, tạo junction cho Claude Code:
 
 ```bash
 cmd //c "mklink /J .claude\skills .agents\skills"

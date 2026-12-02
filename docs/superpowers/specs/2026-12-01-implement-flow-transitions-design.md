@@ -2,7 +2,7 @@
 
 ## Mục đích
 
-Board đề xuất chuyển status sub-task (và task cha) **ngay khi anh bấm ▶ một action**, theo đúng workflow gốc (`docs/01` phase C/D/E/I/H, `docs/03` P1–P14 — P6, P11–P13 đã bỏ). Hiện tại board chỉ đề xuất sau khi agent báo bước, và không bao giờ đề xuất cho task cha.
+Board đề xuất chuyển status sub-task (và task cha) **ngay khi anh bấm ▶ một action**, theo đúng workflow gốc (`docs/01` phase C/D/E/I/H, `docs/03` P1–P14 — P5, P6, P11–P13 đã bỏ). Hiện tại board chỉ đề xuất sau khi agent báo bước, và không bao giờ đề xuất cho task cha.
 
 Nguyên tắc giữ nguyên: board chỉ **đề xuất**, người bấm xác nhận thì mới ghi lên Jira.
 
@@ -25,8 +25,8 @@ Pha lấy từ tín hiệu **mới nhất** trong hai nguồn:
 | Action | Pha |
 |---|---|
 | analyze | analyze |
-| options, design, design-check, revise-design | design |
-| plan-ui, plan-full, plan-critique, implement, self-review, fix | implement |
+| options, design | design |
+| plan, implement | implement |
 | test-checklist | selftest |
 
 So sánh thời điểm như sau:
@@ -45,8 +45,8 @@ Thẻ có pha hiện tại:
 - Các pha **trước** chưa Done → done. Riêng **Design** chỉ được đề xuất Done khi `designReady`. `designReady` đúng khi một trong ba điều sau đúng:
   - pha hiện tại là selftest;
   - step là P7 (P7 chỉ xảy ra sau khi Review Design đã Done);
-  - task đã từng chạy `plan-full`.
-- Lý do của ngoại lệ: E1 cho phép làm phần UI song song lúc design đang chờ review (D6), nên Design không được đề xuất Done sớm.
+  - task đã từng chạy `plan`.
+- Lý do của ngoại lệ: author có thể lập plan khi design chưa chắc (E3, author tự quyết), nên Design không được đề xuất Done sớm.
 - Pha hiện tại còn To Do → indeterminate.
 - Cha còn To Do (`statusCategory: 'new'`) → indeterminate (C1, ghi chú 2 của `docs/01`).
 

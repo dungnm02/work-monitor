@@ -6,7 +6,7 @@ Xây lại luồng trong [workflow-breakdown.md](01-workflow-breakdown.md) với
 |---|---|---|
 | **Reactive → Proactive** | Agent có thể chuẩn bị **trước khi người cần** không? | 10 việc được làm sẵn (mục 3) |
 | **Parallelization** | Bước này có **thật sự phải chờ** bước trước không? | 4 giai đoạn chạy song song (mục 4) |
-| **Step Consolidation** | Người có **cần chạm vào** bước này không? | 80 bước → **15 điểm chạm của người** (mục 5) |
+| **Step Consolidation** | Người có **cần chạm vào** bước này không? | 80 bước → **14 điểm chạm của người** (mục 5) |
 | **Exception Routing** | Khi lệch luồng chuẩn, **ai xử lý, tự động tới đâu**? | 17 ngoại lệ có đường đi sẵn (mục 6) |
 
 ## 1. Trước và sau
@@ -14,9 +14,9 @@ Xây lại luồng trong [workflow-breakdown.md](01-workflow-breakdown.md) với
 | Chỉ số | Trước | Sau |
 |---|---|---|
 | Tổng số bước | 99 | 80 việc vẫn diễn ra, nhưng **65 việc do agent / automation làm** |
-| Điểm người phải chạm | 99 (kể cả thao tác Jira làm tay) | **15** (author 10, reviewer 5) |
+| Điểm người phải chạm | 99 (kể cả thao tác Jira làm tay) | **14** (author 9, reviewer 5) |
 | Bước 🟢 FA làm tay (chủ yếu thao tác Jira: tạo task, status, log time, thông báo) | 41 | **0** (worklog chỉ còn duyệt 1 lần/ngày — P14) |
-| Implement bắt đầu khi | Review design xong | **Ngay khi gửi design đi review** (phần UI) |
+| Implement bắt đầu khi | Review design xong | **Author quyết định** khi design đủ chắc để plan |
 | Biết BE chưa sẵn sàng khi | Lúc bắt đầu tích hợp BE | **Ngay sau khi chọn phương án** |
 | Xử lý khi lệch luồng | Tự nhớ, tự xử lý | Router chuyển đúng agent / đúng người |
 
@@ -33,9 +33,8 @@ Người chỉ làm các bước dưới đây. Mọi việc khác chạy ở c�
 | P1 | **Nhận** yêu cầu | Ticket được giao | — | `jira-flow-agent` tạo bộ task · `requirement-analyzer` phân tích · `solution-designer` soạn phương án | 🔴 |
 | P2 | **Duyệt** bản phân tích | Bản phân tích sẵn sàng | AC, màn hình, file ảnh hưởng, câu hỏi BA kèm giả định — đã soạn xong | Gửi câu hỏi đã chọn cho BA · Analyze → Done + log time | 🟡 |
 | P3 | **Chọn** phương án giải pháp | P2 xong | 2–3 phương án, **mỗi phương án kèm estimate** (gợi ý từ task tương tự đã làm) | Điền estimate vào Jira · `api-integrator` kiểm tra BE sẵn sàng · `test-assistant` sinh checklist từ AC | 🟡 |
-| P4 | **Duyệt** trang design | Design draft sẵn sàng | Design viết sẵn theo phương án + **`design-reviewer` đã tự check trước** (sửa lỗi trước khi reviewer thấy) | Đăng Confluence · Design → In Review · báo reviewer · log time · `plan-writer` viết plan phần UI | 🔵 |
-| P5 | **Duyệt** `PLAN.md` phần UI | Plan UI sẵn sàng | Plan đã được phiên agent khác phản biện | `code-implementer` code UI → `quality-gate` → `code-reviewer` | 🟡 |
-| P7 | **Duyệt** `PLAN.md` phần logic | Review Design = Done | Plan logic viết sẵn, contract API đã đối chiếu | `code-implementer` code logic → `quality-gate` → `code-reviewer` | 🟡 |
+| P4 | **Duyệt** trang design | Design draft sẵn sàng | Design viết sẵn theo phương án + **`reviewer` (self, target=design) đã tự check trước** (sửa lỗi trước khi reviewer thấy) | Đăng Confluence · Design → In Review · báo reviewer · log time | 🔵 |
+| P7 | **Duyệt** `PLAN.md` | Review Design = Done | Plan viết sẵn, contract API đã đối chiếu | `code-implementer` code → `quality-gate` → `reviewer` (self, target=code) | 🟡 |
 | P8 | 🔁 **Duyệt** diff kèm finding | Code qua `quality-gate` | Finding đã xếp theo mức độ; chỗ cần xem kỹ đã đánh dấu | Lỗi → `code-implementer` sửa → lặp · Hết lỗi → tích hợp BE → Implement Done + log time | 🟡 |
 | P9 | **Chạy** luồng chính với BE thật | Đã chuyển sang API thật (E13) | Contract đã khớp | Lỗi → router (X8) | 🟡 |
 | P10 | **Self test** theo checklist | P9 pass | Checklist AC + case biên sinh sẵn từ P3 | Checklist pass → Self Test Done + log time → commit, push, **mở PR có mô tả + bằng chứng** · báo reviewer | 🟡 |
@@ -49,9 +48,9 @@ PR được Approve → `jira-flow-agent` đóng sub-task của Task Implement; 
 
 | # | Hành động của người | Trigger | Agent chuẩn bị trước | Tự động sau khi xong | Mức |
 |---|---|---|---|---|---|
-| R1 | **Duyệt** design với kết quả checklist | Design In Review | `design-reviewer`: tóm tắt AC, checklist Đạt/Không đạt, comment soạn sẵn | Đăng comment đã chọn | 🟡 |
+| R1 | **Duyệt** design với kết quả checklist | Design In Review | `reviewer` (peer, target=design): tóm tắt AC, checklist Đạt/Không đạt, comment soạn sẵn | Đăng comment đã chọn | 🟡 |
 | R2 | **Quyết định** Approve / Request changes cho design | R1 xong | — | Status + thông báo + log time | 🔴 |
-| R3 | **Duyệt** PR với finding | PR mở + CI pass | `code-reviewer`: tóm tắt PR, finding theo mức độ, comment soạn sẵn, **đánh dấu có cần chạy local không** | Đăng comment đã chọn | 🟡 |
+| R3 | **Duyệt** PR với finding | PR mở + CI pass | `reviewer` (peer, target=code): tóm tắt PR, finding theo mức độ, comment soạn sẵn, **đánh dấu có cần chạy local không** | Đăng comment đã chọn | 🟡 |
 | R4 | **Chạy** thử local *(chỉ khi R3 đánh dấu cần)* | R3 xong | Checklist test lấy từ `test-assistant` | — | 🟡 |
 | R5 | **Quyết định** Approve / Request changes cho PR | R3 (R4) xong | — | Status + thông báo + log time | 🔴 |
 
@@ -64,10 +63,10 @@ PR được Approve → `jira-flow-agent` đóng sub-task của Task Implement; 
 | 1 | Phân tích tài liệu + code **trước khi bạn mở ticket** | Ticket được giao | `requirement-analyzer` | Tự đọc A2–A5 |
 | 2 | **Gợi ý estimate từ task tương tự** đã log | Cùng lúc với #1 | `requirement-analyzer` + dữ liệu `time-log-agent` | Estimate bằng cảm giác |
 | 3 | Soạn **phương án design kèm estimate** song song với phân tích | Cùng lúc với #1 | `solution-designer` | Phân tích xong mới nghĩ giải pháp |
-| 4 | **Tự review design trước khi gửi** reviewer | Trước P4 | `design-reviewer` | Đợi reviewer bắt lỗi → thêm vòng sửa |
+| 4 | **Tự review design trước khi gửi** reviewer | Trước P4 | `reviewer` (self, target=design) | Đợi reviewer bắt lỗi → thêm vòng sửa |
 | 5 | **Kiểm tra BE sẵn sàng + đối chiếu contract** từ sớm | Sau P3, lặp lại khi Swagger đổi | `api-integrator` | Đến lúc tích hợp mới phát hiện |
 | 6 | **Sinh checklist test** ngay khi có AC | Sau P3 | `test-assistant` | Code xong mới nghĩ test gì |
-| 7 | **Dự đoán comment reviewer**: gom comment PR cũ thành "bài học", đưa vào `AGENTS.md` và skill `code-reviewer` | Hàng tuần | `pr-manager` | Reviewer comment lại cùng một lỗi |
+| 7 | **Dự đoán comment reviewer**: gom comment PR cũ thành "bài học", đưa vào `AGENTS.md` và skill `reviewer` | Hàng tuần | `pr-manager` | Reviewer comment lại cùng một lỗi |
 | 8 | **Soạn sẵn mô tả PR** trong lúc bạn self test | Trong P10 | `pr-manager` | Viết PR sau khi test |
 | 9 | **Cảnh báo trễ hạn** khi đã dùng 80% estimate | Liên tục | `time-log-agent` | Phát hiện trễ lúc đã trễ |
 | 10 | **Soạn sẵn báo cáo tiến độ** (xong gì, còn gì, rủi ro) để gửi sếp | Cuối ngày / khi được hỏi | `time-log-agent` + `jira-flow-agent` | Tự tổng hợp khi sếp hỏi |
@@ -96,7 +95,6 @@ flowchart TD
   subgraph S2[Giai đoạn 2 — trong lúc review design]
     direction LR
     b1[🔍 Reviewer review design]
-    b2[Plan + code phần UI]
     b3[Sinh checklist test]
     b4[Kiểm tra BE + contract]
   end
@@ -123,9 +121,9 @@ flowchart TD
 | Giai đoạn | Chạy song song | Điều kiện để song song an toàn |
 |---|---|---|
 | 1. Ngay khi nhận | Tạo task · đọc tài liệu · tìm file · soạn phương án | Các việc chỉ đọc, không phụ thuộc nhau |
-| 2. Trong lúc review design | Reviewer review · code UI · checklist test · kiểm tra BE | Chỉ code phần **design không quyết định** (layout, component, mock data) |
+| 2. Trong lúc review design | Reviewer review · checklist test · kiểm tra BE | Author tự quyết khi design đủ chắc để plan |
 | 3. Sau khi design duyệt | Code logic · theo dõi Swagger · soạn PR | Plan logic đã được duyệt (P7) |
-| 4. Trong lúc review PR | Reviewer review · **author làm task tiếp theo** | Mỗi task một branch; comment review xử lý trong buffer, ưu tiên hơn task mới |
+| 4. Trong lúc review PR | Reviewer review · **author làm task tiếp theo** | Mỗi task một branch |
 
 ---
 
@@ -144,7 +142,7 @@ flowchart TD
 | D8 | — | Bỏ bước định kỳ: Remaining = estimate − đã log (tự động). **Hỏi author chốt lại estimate** khi design bị request changes (X4) hoặc khi lệch (X15) |
 | E1, E3, E6, E7, E8, E10–E13 | — | Bỏ → agent / automation |
 | E2 | — | Thay bằng router (X1, X2) |
-| E4 + E5 | P5, P7 | Gộp: trả lời câu hỏi mở ngay trong lúc duyệt plan. Tách 2 lần duyệt vì song song (UI / logic) |
+| E4 + E5 | P7 | Gộp: trả lời câu hỏi mở ngay trong lúc duyệt plan |
 | E9 | P8 | Giữ |
 | E14 | P9 | Giữ |
 | E15 | — | Thay bằng router X8 (lỗi FE → `code-implementer`) |
@@ -223,7 +221,7 @@ flowchart LR
 
 ## 8. Đánh giá khả thi
 
-**Kết luận: làm được nếu triển khai dần từng phần, không làm được nếu triển khai một lần cho tất cả.** Phần lõi (template, prompt, verify, vòng code bằng agent) làm được ngay và mang lại nhiều giá trị nhất. Bản đầy đủ với 13 agent tự chạy theo sự kiện, router và Inbox thực chất là một hệ thống phần mềm, cần hạ tầng và sự ủng hộ của team.
+**Kết luận: làm được nếu triển khai dần từng phần, không làm được nếu triển khai một lần cho tất cả.** Phần lõi (template, prompt, verify, vòng code bằng agent) làm được ngay và mang lại nhiều giá trị nhất. Bản đầy đủ với 12 agent tự chạy theo sự kiện, router và Inbox thực chất là một hệ thống phần mềm, cần hạ tầng và sự ủng hộ của team.
 
 ### 8.1. Mức khả thi theo từng phần
 
@@ -243,9 +241,9 @@ flowchart LR
 
 | # | Điểm | Trạng thái |
 |---|---|---|
-| 1 | **"15 điểm chạm" dễ gây hiểu lầm.** Số bước giảm nhiều nhưng thời gian giảm ít hơn nhiều: phần tốn thời gian nhất vẫn là việc của người (duyệt diff P8, integrate P9, self test P10). Agent chủ yếu bỏ thao tác quản lý. Chưa có dữ liệu để ước lượng thời gian tiết kiệm | Ghi nhận, đo ở MVP |
-| 2 | **Rủi ro duyệt cho có:** khoảng 10 lần duyệt output AI mỗi task; mệt thì dễ bấm OK cho xong | Ghi nhận; giảm bằng cách để `quality-gate` và `code-reviewer` lọc trước |
-| 3 | **Làm song song có cái giá:** nhận task mới khi chờ review PR → chuyển qua lại giữa các task; code UI khi design chưa duyệt → có thể phải làm lại | Ghi nhận; comment review xử lý trong buffer, ưu tiên hơn task mới |
+| 1 | **"14 điểm chạm" dễ gây hiểu lầm.** Số bước giảm nhiều nhưng thời gian giảm ít hơn nhiều: phần tốn thời gian nhất vẫn là việc của người (duyệt diff P8, integrate P9, self test P10). Agent chủ yếu bỏ thao tác quản lý. Chưa có dữ liệu để ước lượng thời gian tiết kiệm | Ghi nhận, đo ở MVP |
+| 2 | **Rủi ro duyệt cho có:** khoảng 10 lần duyệt output AI mỗi task; mệt thì dễ bấm OK cho xong | Ghi nhận; giảm bằng cách để `quality-gate` và `reviewer` lọc trước |
+| 3 | **Làm song song có cái giá:** nhận task mới khi chờ review PR → chuyển qua lại giữa các task; plan / code khi design chưa đủ chắc → có thể phải làm lại | Ghi nhận; author tự quyết khi design đủ chắc |
 | 4 | **Bước Remaining bị đơn giản hoá quá:** design bị yêu cầu sửa thì estimate cũng phải xem lại | ✅ Đã sửa (D8, X4) |
 | 5 | **Tự log time thay người** | ✅ Đã sửa (P14) |
 | 6 | **`pr-comments.sh` chỉ dùng được với GitHub** | Cần xác nhận repo đặt ở đâu |
@@ -255,7 +253,7 @@ flowchart LR
 
 | Tuần | Việc | Agent / thành phần |
 |---|---|---|
-| 1 | Cài [templates/](../templates/README.md) vào repo FE, điền `AGENTS.md`, dùng vòng code mới thay speckit | `quality-gate`, `plan-writer`, `code-implementer`, `code-reviewer`, `pr-manager` (gọi tay) |
+| 1 | Cài [templates/](../templates/README.md) vào repo FE, điền `AGENTS.md`, dùng vòng code mới thay speckit | `quality-gate`, `plan-writer`, `code-implementer`, `reviewer`, `pr-manager` (gọi tay) |
 | 2 | Xin quyền và tạo 3–4 rule Jira Automation: tạo bộ sub-task, chuyển status theo sự kiện PR, thông báo | `jira-flow-agent` |
 | Song song | Hỏi chính sách bảo mật / AI của công ty về việc agent đọc tài liệu nội bộ | Quyết định đợt 4 |
 | Song song | Dùng bảng ngoại lệ (mục 6) làm checklist tay | `exception-router` (bản giấy) |

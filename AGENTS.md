@@ -5,7 +5,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 
 ## Structure
 - `docs/01-workflow-breakdown.md` — the workflow split into minimal steps (A1…H2, RD1…RI12) with AI-level labels.
-- `docs/02-ai-agents.md` — the 13 agents: grouping, automation level, human checkpoints, capabilities.
+- `docs/02-ai-agents.md` — the 12 agents: grouping, automation level, human checkpoints, capabilities.
 - `docs/03-workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
 - `docs/07-harness-adapters.md` — how each agent CLI (harness) plugs into the monitor: adapter contract, neutral hook events, status per harness.
 - `docs/08-jira-scripts.md` — the `JIRA_ADAPTER=script` contract: three client-written commands (sprint, worklog, transition) with a JSON stdin/stdout contract.
