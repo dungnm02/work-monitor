@@ -1,0 +1,128 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawn } = require('child_process');
+const { implementKey, branchCandidates } = require('../lib/pr-branch');
+
+const SERVER = path.join(__dirname, '..', 'server.js');
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+
+// A temp repo whose origin is a bare repo with the given branches, all pointing at one commit.
+function tempRemote(branches) {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-branch-')));
+  const origin = path.join(root, 'origin.git');
+  const work = path.join(root, 'work');
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  fs.mkdirSync(work);
+  git(work, 'init', '-q', '-b', 'main');
+  git(work, 'config', 'user.email', 't@t');
+  git(work, 'config', 'user.name', 't');
+  fs.writeFileSync(path.join(work, 'a.txt'), 'a\n');
+  git(work, 'add', '.');
+  git(work, 'commit', '-q', '-m', 'init');
+  const sha = git(work, 'rev-parse', 'HEAD');
+  for (const b of branches) git(work, 'push', '-q', origin, `${sha}:refs/heads/${b}`);
+  // The board's repo: one commit, origin configured, no branches of its own needed.
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 't@t');
+  git(repo, 'config', 'user.name', 't');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'init');
+  git(repo, 'remote', 'add', 'origin', origin);
+  return { root, repo };
+}
+
+test('implementKey: the reviewed task is the first key in the title that is not the card own key', () => {
+  assert.equal(implementKey('Review Implement — ABC-095 Dark mode', 'ABC-112'), 'ABC-095');
+  assert.equal(implementKey('Review ABC-090 Upload avatar', 'ABC-110'), 'ABC-090');
+  assert.equal(implementKey('Review ABC-112 Something', 'ABC-112'), null);
+  assert.equal(implementKey('Review ABC-112 Something ABC-095', 'ABC-112'), 'ABC-095');
+  assert.equal(implementKey('', 'ABC-1'), null);
+  assert.equal(implementKey(undefined, 'ABC-1'), null);
+});
+
+test('branchCandidates: origin branches containing the key, case-insensitive, sorted', async () => {
+  const { repo } = tempRemote(['feature/ABC-095-dark-mode', 'fix/abc-095-x', 'main', 'feature/ABC-096-other']);
+  assert.deepEqual(await branchCandidates(repo, 'ABC-095'), { branches: ['feature/ABC-095-dark-mode', 'fix/abc-095-x'], error: null });
+  assert.deepEqual(await branchCandidates(repo, 'abc-095'), { branches: ['feature/ABC-095-dark-mode', 'fix/abc-095-x'], error: null });
+  assert.deepEqual(await branchCandidates(repo, 'ABC-999'), { branches: [], error: null });
+  assert.deepEqual(await branchCandidates(repo, null), { branches: [], error: null });
+});
+
+test('branchCandidates: at most 10 branches', async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `feature/ABC-200-${String(i + 1).padStart(2, '0')}`);
+  const { repo } = tempRemote(['main', ...names]);
+  const { branches, error } = await branchCandidates(repo, 'ABC-200');
+  assert.equal(error, null);
+  assert.deepEqual(branches, [...names].sort().slice(0, 10));
+});
+
+test('branchCandidates: no origin is a readable error, not a throw', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-branch-'));
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q');
+  const out = await branchCandidates(repo, 'ABC-095');
+  assert.deepEqual(out.branches, []);
+  assert.match(out.error, /git ls-remote lỗi: .*origin/);
+});
+
+// Spawned board server: the route reads the review card from the mock sprint and asks its repo's origin.
+async function waitForCard(base, child, key) {
+  const deadline = Date.now() + 10000;
+  let last = '';
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) assert.fail(`server exited (${child.exitCode}) before card ${key} appeared`);
+    try {
+      const res = await fetch(`${base}/api/state`);
+      if (res.ok) {
+        const card = (await res.json()).cards.find((c) => c.key === key);
+        if (card) return card;
+      } else last = `HTTP ${res.status}`;
+    } catch (e) {
+      last = e.message;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.fail(`card ${key} did not appear within 10 s (${last})`);
+}
+
+test('GET /api/pr-branches: review card -> implement key + branches; 404 unknown, 400 non-review', async (t) => {
+  const { root, repo } = tempRemote(['feature/ABC-095-dark-mode', 'fix/abc-095-x', 'main']);
+  const events = path.join(root, 'events.jsonl');
+  fs.writeFileSync(events, '');
+  const port = 40000 + Math.floor(Math.random() * 20000);
+  const env = {
+    ...process.env,
+    WORK_MONITOR_PORT: String(port),
+    WORK_MONITOR_EVENTS: events,
+    WORK_MONITOR_CONTEXT_DIR: path.join(root, 'ctx'),
+    WORK_MONITOR_WEB_DIST: path.join(root, 'dist'),
+    JIRA_ADAPTER: 'mock',
+    JIRA_MOCK_FILE: '',
+    RUNNER_REPO: repo,
+    RUNNER_AGENTS_FILE: path.join(root, 'agents.json'),
+  };
+  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  t.after(() => child.kill());
+  const base = `http://127.0.0.1:${port}`;
+  await waitForCard(base, child, 'ABC-112');
+
+  const get = async (key) => {
+    const res = await fetch(`${base}/api/pr-branches?key=${encodeURIComponent(key)}`);
+    return [res.status, await res.json()];
+  };
+  assert.deepEqual(await get('ABC-112'), [200, { ok: true, key: 'ABC-095', branches: ['feature/ABC-095-dark-mode', 'fix/abc-095-x'], error: null }]);
+  const [unknownStatus, unknownBody] = await get('ABC-999');
+  assert.equal(unknownStatus, 404);
+  assert.equal(unknownBody.ok, false);
+  const [taskStatus, taskBody] = await get('ABC-101');
+  assert.equal(taskStatus, 400);
+  assert.equal(taskBody.ok, false);
+});
