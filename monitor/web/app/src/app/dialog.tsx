@@ -151,7 +151,7 @@ function drawerTabs(key: string, card: Card | undefined): DrawerTab[] {
   const tabs: DrawerTab[] = [{ kind: 'card', label: 'Tổng quan', request: { kind: 'card', key } }];
   if (file) tabs.push({ kind: 'doc', label: 'Tài liệu', request: { kind: 'doc', key, file } });
   if (card?.hasLog) tabs.push({ kind: 'log', label: 'Log', request: { kind: 'log', key } });
-  if (card?.worktree) tabs.push({ kind: 'diff', label: 'Diff', request: { kind: 'diff', key } });
+  if (card?.worktree || card?.hasPatch) tabs.push({ kind: 'diff', label: 'Diff', request: { kind: 'diff', key } });
   tabs.push({ kind: 'worklog', label: 'Giờ', request: { kind: 'worklog', key } });
   return tabs;
 }
