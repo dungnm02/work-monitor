@@ -1,12 +1,15 @@
-// Work Monitor plugin for OpenCode (V2 plugin API, seen on OpenCode 2.4.3).
+// Work Monitor plugin for OpenCode (V2 plugin API, observed on OpenCode 2.4.3).
 // Maps OpenCode events to the board's neutral events and records them through
 // monitor/lib/hook-event.js — the same helper monitor/hooks/harness-hook.js uses.
 //
-// Event names come from @opencode/plugin 2.4.3 and @opencode/client 2.4.3 types:
-//   prompt           ctx.session.hook('prompt')   (observed live on 2.4.3)
-//   permission.asked -> waiting                    (name in the 2.4.3 types; not seen live)
-//   session.idle     -> stop                       (name in the 2.4.3 types; not seen live)
-// permission.updated is kept as a legacy alias (unverified) for older builds.
+// Events seen live on 2.4.3 (`opencode run`):
+//   prompt                          ctx.session.hook('prompt')
+//   session.step.ended + stop       -> stop  (end of the turn; `finish: "stop"`;
+//                                      intermediate steps end with "tool-calls")
+//   permission.asked                -> waiting
+// `session.idle` is in the 2.4.3 types but was not emitted in `run`; kept as an alias.
+// `permission.updated` is kept as a legacy alias for older builds.
+// Events arrive as { type, location, data }; older builds used `properties`.
 //
 // Install: node monitor/install-hooks.js opencode. The installer copies this file to
 // <opencode config>/plugins/work-monitor/index.js and writes config.json next to it.
@@ -49,13 +52,20 @@ export function post(event, { cwd, session, message, permission } = {}) {
 
 // V2 server event -> neutral event. Unknown types are ignored.
 export function handleEvent(event, cwd) {
-  const props = (event && event.properties) || {};
-  if (event && event.type === 'session.idle') return post('stop', { cwd, session: props.sessionID });
-  if (event && (event.type === 'permission.asked' || event.type === 'permission.updated')) {
+  if (!event) return;
+  const data = event.data || event.properties || {};
+  // Use the event's own location: one plugin instance receives events from every
+  // open project, so its setup cwd may belong to another task.
+  const dir = (event.location && event.location.directory) || cwd;
+  if (event.type === 'session.step.ended' && data.finish === 'stop') {
+    return post('stop', { cwd: dir, session: data.sessionID });
+  }
+  if (event.type === 'session.idle') return post('stop', { cwd: dir, session: data.sessionID });
+  if (event.type === 'permission.asked' || event.type === 'permission.updated') {
     return post('waiting', {
-      cwd,
-      session: props.sessionID,
-      message: props.title || props.permission || 'permission',
+      cwd: dir,
+      session: data.sessionID,
+      message: data.title || data.action || data.permission || 'permission',
       permission: true,
     });
   }

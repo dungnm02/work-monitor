@@ -84,7 +84,7 @@ node monitor/install-hooks.js <harness> [<harness> ...]
 ```
 **Expected:** one `Installed Work Monitor hooks for <harness> ...` line per harness. The script backs up each settings file to `<file>.bak-work-monitor` first.
 **Codex:** tell the human to open `codex` and approve the hook with `/hooks`. You cannot do this for them.
-**OpenCode:** the command prints `Installed Work Monitor plugin for opencode in <dir>`. It copies `monitor/hooks/opencode-plugin.js` to `<opencode config>/plugins/work-monitor/index.js` with a `config.json` beside it, and edits no `opencode.jsonc` and no other plugin. Ask the human to restart opencode. Only the `prompt` event has been seen in a live run (OpenCode 2.4.3, temp config): `permission.asked` and `session.idle` come from the 2.4.3 package types and are not verified live.
+**OpenCode:** the command prints `Installed Work Monitor plugin for opencode in <dir>`. It copies `monitor/hooks/opencode-plugin.js` to `<opencode config>/plugins/work-monitor/index.js` with a `config.json` beside it, and edits no `opencode.jsonc` and no other plugin. OpenCode reloads the plugin when that file changes (observed on 2.4.3); if the running app keeps the old behaviour, restart OpenCode. Observed live on 2.4.3: `prompt`, `permission.asked` → waiting, and `session.step.ended` with `finish: "stop"` → stop. The plugin runs inside the OpenCode service, so it writes to the events file of the service's environment: `WORK_MONITOR_EVENTS` exported in the shell is ignored while a service is already running (events go to `~/.work-monitor/events.jsonl`). Restart the service with that variable set to write elsewhere.
 **On failure:** report the exact output. If a settings file is not valid JSON, the script stops without writing. Do not repair that file yourself.
 
 ### 5b. Declare permissions (only harnesses the board cannot restrict)
@@ -128,13 +128,12 @@ curl -s -w "\nHTTP %{http_code}\n" http://localhost:4317/
 
 ### 7. First real check (the human acts, you observe)
 
-- **Hooks:** ask the human to open the harness in a worktree of a task branch (for example `feature/<KEY>-...`), send one prompt, and say whether the card moved to 🤖. If it did not, read the newest lines of `~/.work-monitor/events.jsonl` (or `WORK_MONITOR_EVENTS`) and report them.
+- **Hooks:** ask the human to open the harness in a worktree of a task branch (for example `feature/<KEY>-...`), send one prompt, and say whether the card moved to 🤖. If it did not, read the newest lines of the events file and report them. For OpenCode that is the file of the service's environment: `~/.work-monitor/events.jsonl` unless the service was started with `WORK_MONITOR_EVENTS`; a value exported in the shell is ignored while the service keeps running.
 - **Company Jira (`agent` mode):** ask the human to click **↻ Tải lại sprint**. If the banner shows an error, read `sync.log` next to the sprint file (default `~/.work-monitor/`) and report the last 30 lines with secrets removed. If the agent was denied a tool, report the tool name. The human decides whether to add it to `JIRA_SYNC_TOOLS`.
 
 ## Never run on a real machine yet: observe and report only
 
 - Gemini and Codex hooks (event names, settings format, the `{}` stdout).
-- The OpenCode hook plugin (`monitor/hooks/opencode-plugin.js`): the `prompt` path was seen live on 2.4.3, but `permission.asked` -> waiting and `session.idle` -> stop were not. Those two names come from the 2.4.3 package types, not from a run.
 - The Codex adapter (`codex exec --sandbox workspace-write -`).
 - The OpenCode adapter (`opencode run --archived`): its headless run and usage-limit text were seen on OpenCode 2.4.2 only; the `--archived` effect is not verified.
 - The company Jira skill through the `agent` adapter, and which tools it needs.

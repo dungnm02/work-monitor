@@ -54,7 +54,7 @@ test('opencode installer copies the plugin into a temp config dir, stays idempot
   assert.equal(fs.existsSync(path.join(other, 'index.js')), true);
 });
 
-test('opencode plugin: prompt hook -> prompt, permission.asked -> waiting, session.idle -> stop', async () => {
+test('opencode plugin: prompt -> prompt, permission.asked -> waiting, session.step.ended (stop) and session.idle -> stop', async () => {
   const root = fakeRepo('feature/ABC-301-opencode');
   const events = path.join(tmpDir(), 'events.jsonl');
   const previous = process.env.WORK_MONITOR_EVENTS;
@@ -72,8 +72,11 @@ test('opencode plugin: prompt hook -> prompt, permission.asked -> waiting, sessi
       session: { hook: async (name, fn) => { if (name === 'prompt') onPrompt = fn; } },
       event: {
         subscribe: async function* () {
-          yield { type: 'permission.asked', properties: { sessionID: 'ses_1', title: 'Run npm test' } };
-          yield { type: 'session.idle', properties: { sessionID: 'ses_1' } };
+          // Shapes observed on 2.4.3: V2 events carry `location` and `data`.
+          yield { type: 'permission.asked', location: { directory: root }, data: { sessionID: 'ses_1', action: 'shell' } };
+          yield { type: 'session.step.ended', location: { directory: root }, data: { sessionID: 'ses_1', finish: 'tool-calls' } };
+          yield { type: 'session.step.ended', location: { directory: root }, data: { sessionID: 'ses_1', finish: 'stop' } };
+          yield { type: 'session.idle', location: { directory: root }, data: { sessionID: 'ses_1' } };
         },
       },
     };
@@ -81,7 +84,7 @@ test('opencode plugin: prompt hook -> prompt, permission.asked -> waiting, sessi
     assert.equal(typeof onPrompt, 'function');
     onPrompt({ sessionID: 'ses_1' });
 
-    await waitFor(() => readEvents(events).length === 3);
+    await waitFor(() => readEvents(events).length === 4);
     cleanup();
 
     const out = readEvents(events);
@@ -90,8 +93,9 @@ test('opencode plugin: prompt hook -> prompt, permission.asked -> waiting, sessi
     assert.equal(byEvent.prompt.task, 'ABC-301');
     assert.equal(byEvent.prompt.source, 'opencode-plugin');
     assert.equal(byEvent.waiting.permission, true);
-    assert.equal(byEvent.waiting.message, 'Run npm test');
+    assert.equal(byEvent.waiting.message, 'shell');
     assert.equal(byEvent.stop.task, 'ABC-301');
+    assert.equal(out.filter((e) => e.event === 'stop').length, 2, 'step.ended(stop) and the session.idle alias both record stop');
   } finally {
     if (previous === undefined) delete process.env.WORK_MONITOR_EVENTS;
     else process.env.WORK_MONITOR_EVENTS = previous;

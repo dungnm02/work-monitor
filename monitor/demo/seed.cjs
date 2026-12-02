@@ -377,11 +377,12 @@ write(path.join(REPO, '.agent-work', 'ABC-101', 'analysis.md'), analysis);
 write(path.join(REPO, '.agent-work', 'ABC-101', 'design.md'), design);
 write(path.join(REPO, '.agent-work', 'ABC-111', 'review-design.md'), reviewDesign);
 
-// ABC-101: the analyzer/reviewer finished, so the card sits in "Chờ bạn" with docs. ABC-111: in progress.
+// ABC-101: the analyzer/reviewer finished, so the card sits in "Chờ bạn" with docs. ABC-111: parked in
+// "Chờ người khác" so the seed has one free WIP slot: a run on ABC-102 can start right away.
 const ts = new Date().toISOString();
 const events = [
   { source: 'runner', event: 'run-end', task: 'ABC-101', ts, cwd: REPO, status: { status: 'done', step: 'P10', next: 'Self test SSO login' } },
-  { source: 'board', event: 'move', task: 'ABC-111', column: 'doing', ts, cwd: REPO },
+  { source: 'board', event: 'move', task: 'ABC-111', column: 'others', ts, cwd: REPO },
 ];
 fs.writeFileSync(path.join(ROOT, 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
 
