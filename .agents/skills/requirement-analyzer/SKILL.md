@@ -16,19 +16,37 @@ Read `AGENTS.md` first. You **only analyze**: do not propose solutions, do not e
 Write every output file to `.agent-work/<TASK-KEY>/`.
 
 ## Mode `analyze`
-1. **Extract** acceptance criteria from BA docs, numbered `AC-1`, `AC-2`...
+1. **Extract** user scenarios from BA docs: one user story per journey, priority `1` (most important), `2` or `3`. Derive requirements `FR-001`… and success criteria `SC-001`… from them. Requirements describe WHAT and WHY, never HOW (no frameworks, APIs or code).
 2. **List** affected screens / components from UI docs.
 3. **Summarize** the current flow / architecture relevant to the task from design docs.
 4. **Find** affected files by searching the repo. Only list paths you actually opened.
-5. **Draft** open questions for BA. Each question has a **working assumption** and the impact if the assumption is wrong.
+5. **Draft** open questions for BA. Each question has a **working assumption** and the impact if the assumption is wrong. Mark each unclear point inline as `[NEEDS CLARIFICATION: Q<n>]` on the requirement it affects. Never block on a question: write the working assumption and continue.
 6. **Rate** complexity S / M / L for Analyze, Design, Implement, Self Test, with reasons. **Do not give hours** — a human estimates.
 
-Output `analysis.md`:
+Rules for the output:
+- Priority is `1` / `2` / `3`, never `P1`: P-codes are workflow step ids.
+- Acceptance scenarios are numbered `AC-1`, `AC-2`… across all stories, not restarted per story. Downstream skills use these ids.
+- Every FR traces to at least one AC; every `[NEEDS CLARIFICATION: Q<n>]` has a matching row in the BA question table.
+- Before writing, tick the spec quality checklist and fix any item that fails.
+
+Output `analysis.md` (spec-kit `spec.md` format):
 
 ```markdown
 # Analysis <TASK-KEY>
-## Acceptance criteria
-- AC-1: ...
+## User scenarios
+### US1 — <title> (Priority: 1)
+<plain-language description of the user journey>
+**Why this priority**: ...
+**Independent test**: how this story can be tested on its own
+**Acceptance scenarios**:
+1. **Given** ..., **When** ..., **Then** ... (AC-1)
+### Edge cases
+## Requirements
+- **FR-001**: System MUST ... (AC-1)
+- **FR-002**: ... [NEEDS CLARIFICATION: Q1]
+### Key entities   (only when the task involves data)
+## Success criteria
+- **SC-001**: measurable, technology-agnostic outcome
 ## Screens / components
 ## Current flow
 ## Affected files
@@ -38,15 +56,21 @@ Output `analysis.md`:
 ## Complexity
 | Part | S/M/L | Reason |
 ## Could not read
+## Spec quality checklist
+- [ ] No implementation details (frameworks, APIs, code) in scenarios / requirements
+- [ ] Every FR is testable and traces to at least one AC
+- [ ] Every [NEEDS CLARIFICATION] has a matching question Q-n
+- [ ] Success criteria are measurable
 ```
 
 ## Mode `check-answers`
 Extra input: BA's answers. **Compare** each answer with the assumption in `analysis.md`.
 Output `answers-check.md`: `| # | Assumption | Answer | Match? | Affected design/plan/code |`.
+When an answer resolves a question, replace its `[NEEDS CLARIFICATION: Q<n>]` marker in `analysis.md` with the answered requirement.
 If the answers change any complexity rating, **update** the Complexity table in `analysis.md` so it matches the `size` you report.
 
 ## Mode `diff-docs`
-Extra input: old and new versions of a document. **List** the changes and the affected ACs / files.
+Extra input: old and new versions of a document. **List** the changes and the affected FR / AC ids and files.
 Output `docs-diff.md`. This is always a scope change → end with the line "Author must confirm scope".
 
 ## Stop and report to a human when

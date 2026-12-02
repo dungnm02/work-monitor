@@ -29,6 +29,8 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Ap
 - [ ] Performance: number of API calls, large data, caching
 - [ ] Has a test plan
 - [ ] Complexity is reasonable for the solution
+- [ ] No unresolved [NEEDS CLARIFICATION] in analysis.md / design.md
+- [ ] Every FR in analysis.md is covered by the design
 
 ### target `plan`
 - [ ] Missed ACs
@@ -36,6 +38,7 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Ap
 - [ ] Risky steps
 - [ ] Extra scope
 - [ ] Missing tests
+- [ ] Every FR / AC in scope maps to a plan step and a test
 
 ### target `code`
 - [ ] Matches PLAN.md and acceptance criteria; no extra scope
