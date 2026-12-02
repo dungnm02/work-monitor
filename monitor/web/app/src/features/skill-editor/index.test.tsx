@@ -16,7 +16,7 @@ const postMock = vi.mocked(postJson);
 
 const SKILL = {
   ok: true,
-  name: 'code-reviewer',
+  name: 'reviewer',
   version: 'v1-hash',
   title: '# Code reviewer',
   description: 'Review code',
@@ -42,7 +42,7 @@ function renderSkill() {
     <QueryClientProvider client={client}>
       <ToastProvider>
         <DialogProvider>
-          <Opener request={{ kind: 'skill', name: 'code-reviewer' }} />
+          <Opener request={{ kind: 'skill', name: 'reviewer' }} />
           <DialogHost />
         </DialogProvider>
       </ToastProvider>
@@ -68,8 +68,8 @@ describe('SkillDialog', () => {
     renderSkill();
     await openForm();
 
-    expect(getMock).toHaveBeenCalledWith('/api/skill?name=code-reviewer', undefined, expect.anything());
-    expect(screen.getByText('code-reviewer')).toBeInTheDocument();
+    expect(getMock).toHaveBeenCalledWith('/api/skill?name=reviewer', undefined, expect.anything());
+    expect(screen.getByText('reviewer')).toBeInTheDocument();
     expect(screen.getByLabelText('Description')).toHaveValue('Review code');
     expect(screen.getByLabelText('Lời dặn chung')).toHaveValue('Lời dặn chung của skill');
     expect(screen.getByLabelText('Quy trình')).toHaveValue('Bước 1\nBước 2');
@@ -95,7 +95,7 @@ describe('SkillDialog', () => {
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock).toHaveBeenCalledWith('/api/skill', {
-      name: 'code-reviewer',
+      name: 'reviewer',
       version: 'v1-hash',
       description: 'Review kỹ',
       preamble: 'Lời dặn chung của skill',
@@ -105,7 +105,7 @@ describe('SkillDialog', () => {
       ],
     });
     await waitFor(() => expect(screen.queryByLabelText('Description')).toBeNull());
-    expect(screen.getByRole('status')).toHaveTextContent('Đã lưu code-reviewer');
+    expect(screen.getByRole('status')).toHaveTextContent('Đã lưu reviewer');
   });
 
   it('keeps the text and shows the reason when the file changed (409)', async () => {
@@ -138,11 +138,11 @@ describe('SkillDialog', () => {
   });
 
   it('shows the server reason when the skill cannot be read', async () => {
-    getMock.mockRejectedValueOnce(new ApiError(404, 'Không có agent code-reviewer'));
+    getMock.mockRejectedValueOnce(new ApiError(404, 'Không có agent reviewer'));
     renderSkill();
     fireEvent.click(screen.getByText('mở skill'));
 
-    expect(await screen.findByText('Không có agent code-reviewer')).toBeInTheDocument();
+    expect(await screen.findByText('Không có agent reviewer')).toBeInTheDocument();
     expect(within(document.body).queryByLabelText('Description')).toBeNull();
   });
 });

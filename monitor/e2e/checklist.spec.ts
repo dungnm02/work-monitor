@@ -36,7 +36,7 @@ test('header: sprint, WIP, connection and 🔔 are there; ↻ reloads and answer
 test('⚙ Agents: harness, model and Bật per agent; a switch goes off and on again', async ({ page }) => {
   await page.getByRole('button', { name: 'Agents' }).click();
   const dialog = page.getByRole('dialog');
-  const row = dialog.locator('[data-agent="code-reviewer"]');
+  const row = dialog.locator('[data-agent="reviewer"]');
   await expect(row.locator('select')).toBeVisible();
   await expect(row.getByLabel('Model')).toBeVisible();
   const enabled = row.locator('input[type="checkbox"]');
