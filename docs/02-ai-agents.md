@@ -100,14 +100,14 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | | |
 |---|---|
 | **Mục đích** | Đọc mọi tài liệu và code liên quan, trả về bản phân tích để bạn estimate |
-| **Input → Output** | Link ticket + BA docs, UI docs, design hiện có, repo → **bản phân tích**: AC, màn hình/component, luồng hiện tại, file bị ảnh hưởng, câu hỏi mở + giả định, độ phức tạp |
+| **Input → Output** | Link ticket + BA docs, UI docs, design hiện có, repo → **bản phân tích theo format `spec.md` của speckit**: user story (Given/When/Then, mã AC-n), yêu cầu FR-xxx, success criteria SC-xxx, màn hình/component, luồng hiện tại, file bị ảnh hưởng, câu hỏi mở + giả định, độ phức tạp |
 | **Chạy tự động?** | 🔶 Bán tự động. Tự chạy khi ticket được giao cho bạn, **dừng chờ bạn đọc** bản phân tích |
 | **Quy luật** | 📐 Khung output cố định, nội dung khác nhau mỗi task |
 | **Người can thiệp khi** | Đối chiếu AC với bản gốc · Chọn câu hỏi nào gửi BA · Chốt estimate (A7) · Xác nhận câu trả lời của BA (E2) |
 | **Công cụ** | LLM có quyền đọc Confluence / Jira / Figma (MCP hoặc dán nội dung) + repo |
 
 **Capabilities**
-- **Trích** acceptance criteria **từ BA docs** thành danh sách đánh số (A2)
+- **Trích** user story và acceptance scenario (Given/When/Then, AC-n) **từ BA docs**, suy ra yêu cầu FR-xxx và success criteria SC-xxx; chỗ chưa rõ đánh dấu `[NEEDS CLARIFICATION]` nối với câu hỏi BA (A2)
 - **Liệt kê** màn hình và component bị ảnh hưởng **từ UI docs** (A3)
 - **Tóm tắt** phần kiến trúc / luồng liên quan **từ design docs hiện có** (A4)
 - **Tìm** module và file bị ảnh hưởng **bằng cách tìm kiếm trong repo** (A5)
@@ -130,7 +130,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 **Capabilities**
 - **Đề xuất** 2–3 phương án **kèm trade-off** (công sức, rủi ro, ảnh hưởng code dùng chung) (D2)
-- **Viết** trang design **theo template Confluence của team** từ phương án đã chọn (D3)
+- **Viết** trang design **theo template Confluence của team**; không có template thì dùng mẫu kiểu speckit (technical context, constitution check theo AGENTS.md, decisions, data model, contracts, quickstart) (D3)
 - **Tổng hợp** comment của reviewer **thành danh sách điểm cần sửa**
 - **Làm lại** trang design **từ findings của reviewer**, soạn câu trả lời cho comment không sửa
 

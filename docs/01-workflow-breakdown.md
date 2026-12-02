@@ -281,7 +281,7 @@ flowchart TD
 
 1. **Thời điểm cần ghi lại** để log time chính xác: A1 (nhận), A7 (xong phân tích), D1, D3, D5, E1, E17, I1, I4.
 2. **Status cha:** chuyển Task Implement sang In Progress ở C1; Task Review sang In Progress lần đầu ở RD2. Đóng ở H2 (Implement) và RI12 (Review).
-3. Thay speckit (≈ 12 bước, 4 lần duyệt) bằng bộ công cụ không phụ thuộc agent: 1 lần duyệt `PLAN.md` + cổng tự động `npm run verify` + review chéo bằng agent khác.
+3. Thay speckit (≈ 12 bước, 4 lần duyệt) bằng bộ công cụ không phụ thuộc agent: 1 lần duyệt `PLAN.md` + cổng tự động `npm run verify` + review chéo bằng agent khác. Vẫn giữ **format tài liệu** của speckit (spec / design / plan, mã FR · AC · SC, `[NEEDS CLARIFICATION]`), chỉ bỏ số bước và số lần duyệt.
 4. Thêm **E7 (verify)**, **Phase I (Self Test)** và **RI3 (check CI)** để tránh vòng review lãng phí. Bỏ sub-task Integrate: tích hợp BE nằm trong Phase E (E11–E16).
 5. Câu hỏi BA gửi ở **A6** (không chờ, estimate theo giả định), chặn lại ở **E2** trước khi cho agent viết plan.
 6. **TODO (bước sau):** giảm thao tác quản lý — tự động hoá các bước 🟢 FA trên Jira, phân loại task S/M/L.
