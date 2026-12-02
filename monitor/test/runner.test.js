@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
+const { HARNESSES, QUERY } = require('../lib/harnesses');
 const { writeContext } = require('../lib/task-context');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
@@ -89,6 +90,7 @@ function sessionSetup(behavior = 'ok', harness = 'claude') {
   return { ...ctx, calls, file, read, write, run };
 }
 const ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const SES_ID = 'ses_TEST1234abcd';
 
 test('slugify strips Vietnamese diacritics', () => {
   assert.equal(slugify('Màn hình đăng nhập bằng SSO'), 'man-hinh-dang-nhap-bang-sso');
@@ -451,6 +453,8 @@ test('config: Claude Code by default, review reuses the main harness unless set'
   assert.deepEqual([home.harness, home.reviewHarness], ['claude', 'claude']);
   assert.deepEqual(home.extraTools, []);
   assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x', RUNNER_EXTRA_TOOLS: ' Bash(npm test *) ,WebFetch,' }).extraTools, ['Bash(npm test *)', 'WebFetch']);
+  assert.equal(home.opencodeAuto, false, 'RUNNER_OPENCODE_AUTO is off unless set to 1');
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x', RUNNER_OPENCODE_AUTO: '1' }).opencodeAuto, true);
   const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' });
   assert.deepEqual([work.harness, work.reviewHarness], ['gemini', 'gemini']);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' }).reviewHarness, 'claude');
@@ -560,6 +564,66 @@ test('session: cancel during the fallback child ends the run once, canceled', as
   assert.equal(end.canceled, true);
   assert.equal(s.events.filter((e) => e.event === 'run-end').length, 1);
   assert.equal(s.calls.length, 2);
+});
+
+test('opencode: --auto, --agent and -s flags; session id parsed from the JSON events', () => {
+  const base = ['run', '--archived', '--format', 'json'];
+  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux').args, [...base, QUERY], 'no auto, agent or session by default');
+  assert.deepEqual(harnessCommand('opencode', { ...ACTIONS.analyze, opencodeAuto: true }, 'linux').args, [...base, '--auto', QUERY]);
+  assert.deepEqual(harnessCommand('opencode', { ...ACTIONS.analyze, agent: 'build' }, 'linux').args, [...base, '--agent', 'build', QUERY]);
+  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: true }).args, [...base, '-s', SES_ID, QUERY]);
+  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: false }).args, [...base, QUERY], 'a new harness session gets no -s');
+  assert.equal(HARNESSES.opencode.sessionId('{"type":"step_start","sessionID":"ses_abc123def"}'), 'ses_abc123def');
+  assert.equal(HARNESSES.opencode.sessionId('TypeError: boom'), null);
+});
+
+const OC_FAKE = `
+process.stdin.resume();
+process.stdin.on('end', () => {
+  const resumed = process.argv[1] === 'resume';
+  const e = (o) => console.log(JSON.stringify(o));
+  e({ type: 'step_start', sessionID: 'ses_TEST1234abcd' });
+  e({ type: 'text', sessionID: 'ses_TEST1234abcd', part: { type: 'text', text: resumed ? 'resumed from opencode' : 'hello from opencode' } });
+  e({ type: 'step_finish', sessionID: 'ses_TEST1234abcd' });
+});`;
+
+test('opencode: session id read from the JSON stream after the run, saved, resumed next time; log keeps the text', async () => {
+  const calls = [];
+  const commandFor = (h, action, platform, s) => {
+    calls.push(s);
+    return { cmd: process.execPath, args: ['-e', OC_FAKE, s && s.resume ? 'resume' : 'new'] };
+  };
+  const { runner, events } = setup({ harness: 'opencode', commandFor });
+  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await new Promise((r) => setTimeout(r, 20)); };
+  const logOf = async (info) => {
+    let log = '';
+    for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await new Promise((r) => setTimeout(r, 20)); }
+    return log;
+  };
+
+  const a = runner.start({ key: 'ABC-403', title: 'x', action: 'analyze' });
+  await waitEnds(1);
+  assert.equal(calls[0], null, 'first run: no session flag');
+  const file = path.join(a.dir, '.agent-work', 'ABC-403', 'sessions.json');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).analyze.id, SES_ID);
+  const logA = await logOf(a);
+  assert.match(logA, /^hello from opencode$/m);
+  assert.doesNotMatch(logA, /^\{"type":"step_/m);
+  assert.match(logA, new RegExp(`# session: ${SES_ID} \\(new\\)`));
+
+  const b = runner.start({ key: 'ABC-403', title: 'x', action: 'analyze' });
+  await waitEnds(2);
+  assert.deepEqual(calls[1], { id: SES_ID, resume: true });
+  const logB = await logOf(b);
+  assert.match(logB, /^resumed from opencode$/m);
+  assert.match(logB, new RegExp(`# session: ${SES_ID} \\(resumed\\)`));
+});
+
+test('opencode: an unsafe id in sessions.json is ignored instead of reaching argv', async () => {
+  const s = sessionSetup('ok', 'opencode');
+  s.write({ analyze: { harness: 'opencode', id: 'ses_ok; rm -rf' } });
+  await s.run('analyze');
+  assert.equal(s.calls[0], null);
 });
 
 test('launch guard: a sync throw from spawn (first run) or commandFor (fallback) clears the run and logs run-end', async () => {

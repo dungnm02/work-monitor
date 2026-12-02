@@ -39,7 +39,8 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | `bin` | ✅ | Tên lệnh CLI; doctor chạy `<bin> --version` |
 | `command(run, platform)` | ✅ | Trả `{ cmd, args, env?, verbatim? }` |
 | `permissions` | | `{ scoped, inspect? }`. `scoped: true` = quyền theo từng nút (`allow.verify`, `allow.docs`) được áp qua dòng lệnh. `scoped: false` = harness tự quyết, board chỉ cảnh báo và đọc khai báo (mục [Harness board không giới hạn được quyền](#harness-board-không-giới-hạn-được-quyền)). `inspect` = cách đọc config đó (chỉ đọc) |
-| `sessions` | | `true` = runner được truyền `session: { id, resume }` (id là UUID do runner tạo) |
+| `sessions` | | `true` = runner tạo UUID và truyền `session: { id, resume }`; `'harness'` = harness tự cấp id, runner đọc id đó từ output sau lượt chạy (qua `sessionId`) rồi lần sau truyền `{ id, resume: true }` |
+| `sessionId(output)` | | với `sessions: 'harness'`: id phiên đọc từ output (chuỗi `ses…`), hoặc `null` |
 | `sessionNotFound(text, id)` | | `true` khi resume thất bại vì phiên không còn → runner chạy lại một lần với phiên mới |
 | `usageLimit(text)` | | `{ resets }` khi output là thông báo hết quota, ngược lại `null` |
 | `hook` | | Harness có hệ thống hook dạng lệnh. Không có → doctor cảnh báo "board chỉ thấy lần chạy từ runner". Các trường ở mục 4 |
@@ -58,6 +59,8 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | (luôn) | Danh sách chặn: `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish` | `--disallowedTools` |
 | `tools` | Tên tool **gốc của harness**, do người dùng tự ghi (`JIRA_SYNC_TOOLS`) | `--allowedTools ...` |
 | `repo` | `false` khi thư mục chạy không phải git repo (lượt đồng bộ Jira) | — (Codex thêm `--skip-git-repo-check`) |
+
+Hai trường riêng của OpenCode: `run.agent` (tên agent / profile bên harness, đã kiểm tra ký tự) → `--agent <tên>`; `run.opencodeAuto` (`RUNNER_OPENCODE_AUTO=1`, mặc định tắt) → `--auto`. Adapter khác bỏ qua hai trường này.
 
 Quy tắc an toàn (giữ nguyên như trước):
 - Tham số dòng lệnh chỉ là hằng số hoặc giá trị đã kiểm tra (UUID, model). **Không bao giờ** đưa prompt hay ghi chú của người dùng vào args.
@@ -113,14 +116,27 @@ Không cần sửa `runner.js`, `agents.js`, `doctor.js`, `server.js` hay `legac
 | `claude` | ✅ đã chạy thật | ✅ `--model` | ✅ | ✅ | ✅ câu chữ đã thấy | ✅ `claude-hook.js` |
 | `gemini` | ✅ đã chạy thật (công ty) | ⚠️ `-m` chưa kiểm chứng | — | — chưa dịch tên tool MCP | ⚠️ 429 / quota, chưa kiểm chứng | ⚠️ theo docs, chưa chạy thật |
 | `codex` | ⚠️ đúng theo docs nhưng chưa chạy thật: `codex exec --sandbox workspace-write -` (`-` = toàn bộ prompt từ stdin) | ⚠️ `-m` | — (id phiên do Codex tự sinh, chưa nối) | — | ⚠️ "usage limit", chưa kiểm chứng | ⚠️ theo docs, chưa chạy thật |
-| `opencode` | ✅ đã chạy thật (2.4.2): `opencode run --archived`, prompt qua stdin | ✅ `-m` (có `#variant`) | — (`-s` chỉ nhận id bắt đầu bằng `ses`, UUID bị từ chối; chưa nối) | — (theo config OpenCode) | ✅ câu chữ đã thấy: `Free usage limit reached`, exit 1 | — (chỉ có plugin, chưa làm) |
+| `opencode` | ✅ đã chạy thật (2.4.2/2.4.3): `opencode run --archived --format json`, prompt qua stdin | ✅ `-m` (có `#variant`); `--agent` theo tên trong ⚙ Agents (mới kiểm chứng ở `--help`) | ✅ runner đọc `sessionID` từ output JSON (2.4.3), lưu `sessions.json`, lần sau resume bằng `-s` (đã chạy thật) | — (theo config OpenCode) | ✅ câu chữ đã thấy: `Free usage limit reached`, exit 1 | — (chỉ có plugin, chưa làm) |
 
 `—` = adapter chưa khai báo; runner bỏ qua tính năng đó thay vì lỗi. Harness không có `allow.docs` thì agent `analyze` / design / plan **không đọc được Jira headless** — dán nội dung cần thiết vào ô ghi chú khi bấm chạy.
 
-**Lưu ý khi tích hợp (rà lại 2026-11-29):**
+**Lưu ý khi tích hợp (rà lại 2026-11-29; OpenCode 2026-12-02):**
 - **Codex — đồng bộ Jira:** lượt đồng bộ chạy trong thư mục file sprint, không phải git repo → adapter thêm `--skip-git-repo-check` (theo docs Codex). Sandbox `workspace-write` có chặn mạng hay không thì docs không nói; nếu skill Jira cần trình duyệt / mạng mà bị chặn thì `sync.log` sẽ cho thấy — **chưa kiểm chứng**.
 - **Codex trên Windows:** sandbox của `codex exec` trên Windows **chưa kiểm chứng**.
 - **OpenCode — huỷ lượt chạy:** `opencode run` mặc định nói chuyện với service chạy nền của OpenCode. Nút huỷ chỉ kill tiến trình `opencode run`; phiên bên trong service có dừng theo hay không **chưa kiểm chứng**.
+- **OpenCode — `--auto` và danh sách `deny`:** `RUNNER_OPENCODE_AUTO=1` thêm `--auto`: OpenCode duyệt mọi thứ config **không** `deny`, nên phải giữ danh sách chặn trong `opencode.json` (V2 dùng `permissions`; V1 dùng `permission` — xem [docs quyền](https://opencode.ai/docs/permissions/)). Ví dụ tối thiểu:
+  ```jsonc
+  {
+    "$schema": "https://opencode.ai/config.json",
+    "permissions": [
+      { "action": "shell", "resource": "git push *", "effect": "deny" },
+      { "action": "shell", "resource": "git reset --hard *", "effect": "deny" },
+      { "action": "shell", "resource": "rm *", "effect": "deny" },
+      { "action": "read", "resource": "*.env", "effect": "deny" }
+    ]
+  }
+  ```
+- **OpenCode — log:** `--format json` in ra một sự kiện JSON mỗi dòng; runner chỉ ghi phần `part.text` (và dòng lỗi) vào log, nên log vẫn đọc được. `sessionID` lấy từ chính stream đó.
 - **Gemini:** `--allowed-tools` đã deprecated (Policy Engine thay thế) nhưng vẫn là cờ đang dùng; nếu một bản Gemini mới bỏ hẳn cờ này, `implement` / `fix` sẽ không chạy được verify.
 
 ### Harness board không giới hạn được quyền
@@ -146,15 +162,15 @@ Lưu ý: trong chế độ headless, `ask` bị từ chối tự động (đã q
 |---|---|---|---|---|
 | Prompt qua stdin | ✅ | ✅ `codex exec -` | ✅ `-p` được nối sau stdin | ✅ đã quan sát trên 2.4.2: stdin được đọc cùng một câu lệnh hằng số |
 | Model | `--model` | `-m` | `-m` (alias `auto`, `pro`, `flash`…) | `-m provider/model` |
-| Phiên | runner tự tạo id (`--session-id`) | Codex sinh id (`thread_id` trong `--json`), resume `codex exec resume <id>` | id trong event `init` (`-o stream-json`), resume `-r <id>` | id trong output `--format json`, resume `-s <id>`. Đã quan sát: `-s` chỉ nhận id bắt đầu bằng `ses` (UUID bị từ chối) → chưa nối |
+| Phiên | runner tự tạo id (`--session-id`) | Codex sinh id (`thread_id` trong `--json`), resume `codex exec resume <id>` | id trong event `init` (`-o stream-json`), resume `-r <id>` | id trong output `--format json` (đã quan sát 2.4.3), resume `-s <id>` (đã chạy thật); runner đã nối qua `sessions: 'harness'` |
 | Quyền | cờ `--allowedTools` | chỉ sandbox (`read-only` mặc định / `workspace-write`), không có allowlist từng tool | `--allowed-tools` **deprecated** → Policy Engine (file) | file config `permissions` (action / resource / effect; MCP = `<server>_<tool>`); headless chỉ có `--auto` ("CI only"). Đã quan sát: `ask` headless bị từ chối tự động (exit 0); `OPENCODE_CONFIG_CONTENT` không ghi đè quy tắc chung; `OPENCODE_CONFIG` làm treo → **không có quyền theo từng lượt**, board chỉ cảnh báo (mục 6) |
 | Hook gõ tay | `UserPromptSubmit` / `Notification` / `Stop` | `UserPromptSubmit` / `PermissionRequest` / `Stop` trong `~/.codex/hooks.json`; stdin có `session_id`, `cwd`, `hook_event_name` | `BeforeAgent` / `Notification` (`notification_type: ToolPermission`) / `AfterAgent` trong `~/.gemini/settings.json` → `hooks`; stdin có `session_id`, `cwd`, `hook_event_name` | không có hook dạng lệnh; plugin JS (`ctx.event.subscribe()`), tên event chưa có trong docs |
 | Ghi chú | | MCP của project chỉ nạp khi project được trust (`--trust`) | Tài khoản miễn phí / Google One chuyển sang Antigravity CLI từ 18/06/2026. Exit code: 0 / 1 / 42 (input) / 53 (hết lượt) | `ask` trong chế độ headless: client tự quyết, `deny` luôn được giữ. Đã quan sát: `--archived` có trong `--help` 2.4.2, tác dụng chưa kiểm chứng |
 
-**Mở rộng hợp đồng.** Điểm 4 đã làm (mục 4). Điểm 1–3 chưa code, làm khi thêm harness thật sự cần:
+**Mở rộng hợp đồng.** Điểm 4 đã làm (mục 4); điểm 2 đã làm cho OpenCode (2026-12-02). Điểm 1 và 3 chưa code, làm khi thêm harness thật sự cần:
 
 1. **`run.promptFile`**: runner ghi prompt ra file trong `.agent-work/<KEY>/runs/`, adapter chọn stdin hay đính kèm file. **Không cần cho OpenCode 2.4.2**: stdin đã chạy (đã quan sát). Không bao giờ đưa SKILL.md vào args: cmd.exe giới hạn khoảng 8 KB và có nguy cơ chèn lệnh.
-2. **`sessions: 'runner' | 'harness'`** + **`sessionId(output)`**: với harness tự cấp id (Codex, Gemini, OpenCode), runner lưu id **sau** lượt chạy thay vì tạo trước.
+2. **`sessions: 'runner' | 'harness'`** + **`sessionId(output)`**: với harness tự cấp id (Codex, Gemini, OpenCode), runner lưu id **sau** lượt chạy thay vì tạo trước. ✅ **Đã làm cho OpenCode**; Codex / Gemini chưa nối.
 3. **`run.workDir`**: thư mục của lượt chạy để adapter ghi file quyền riêng (Gemini Policy Engine, OpenCode `permissions`). `allow.verify` / `allow.docs` giữ nguyên ý nghĩa; cách CLI nạp file **chưa kiểm chứng**.
 4. ✅ **Hook dùng chung**: Codex và Gemini nhận stdin JSON cùng dạng với Claude → bảng đổi tên sự kiện nằm trong adapter (`hook.events`), một script `hooks/harness-hook.js <tên>` dùng cho cả ba, `install-hooks.js` đọc vị trí file cấu hình từ adapter. OpenCode cần plugin riêng (chưa làm).
 

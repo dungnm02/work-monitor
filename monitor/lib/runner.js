@@ -13,6 +13,8 @@ const { contextRoot, readIndex } = require('./task-context');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Harness-issued session ids (OpenCode ses…): opaque to the runner, but never shell characters.
+const HARNESS_SESSION_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{5,127}$/;
 
 const ACTIONS = {
   analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true },
@@ -80,7 +82,7 @@ function harnessCommand(harness, action, platform = process.platform, session = 
     // Sync runs (agent-jira): only the tools they are given, no session.
     ? { sync: true, query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], dirs: action.dirs || [], repo: false } // sync runs in the sprint-file folder, not a repo
     // Every run reads git; coding runs get dev tools; review runs may run verify to check the code they read.
-    : { query: QUERY, model: action.model || null, session: h.sessions ? session : null, allow: { verify: !!action.verify || !!action.review, docs: !!action.docs, git: true, dev: !!action.verify }, tools: action.extraTools || [], dirs: action.dirs || [] };
+    : { query: QUERY, model: action.model || null, agent: action.agent || null, opencodeAuto: !!action.opencodeAuto, session: h.sessions ? session : null, allow: { verify: !!action.verify || !!action.review, docs: !!action.docs, git: true, dev: !!action.verify }, tools: action.extraTools || [], dirs: action.dirs || [] };
   return h.command(run, platform);
 }
 
@@ -316,7 +318,10 @@ function readSessions(work) {
 }
 function savedSession(sessions, actionId, harness) {
   const e = sessions[actionId];
-  return e && e.harness === harness && UUID_RE.test(e.id) ? e.id : null;
+  if (!e || e.harness !== harness) return null;
+  // Harness-issued ids are opaque; runner-created ids are UUIDs.
+  const h = HARNESSES[harness];
+  return h && h.sessions === 'harness' ? (typeof e.id === 'string' && HARNESS_SESSION_RE.test(e.id) ? e.id : null) : (UUID_RE.test(e.id) ? e.id : null);
 }
 // shortcut: read-modify-write without a lock; runs.has(key) allows one run per task, so no concurrent writers.
 function saveSession(work, actionId, harness, id) {
@@ -371,14 +376,18 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt });
     const harness = agent.harness;
     // The skill folder sits outside the worktree: --add-dir lets the agent read the files bundled with the skill.
-    const runAction = { ...action, ...(agent.model ? { model: agent.model } : {}), dirs: [skillDir], extraTools: config.extraTools || [] };
+    const runAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, dirs: [skillDir], extraTools: config.extraTools || [] };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
     // Resume re-sends the full skill prompt on stdin, so each re-run grows the conversation by one SKILL.md.
     const adapter = HARNESSES[harness];
-    const sessionful = !!(adapter && adapter.sessions) && !action.review;
+    const sessionMode = adapter && adapter.sessions; // true: runner-made UUID | 'harness': id read from the output
+    const sessionful = !!sessionMode && !action.review;
     const saved = sessionful ? savedSession(readSessions(work), actionId, harness) : null;
-    const sess = !sessionful ? null : saved && session !== 'new' ? { id: saved, resume: true } : { id: crypto.randomUUID(), resume: false };
-    if (sess) saveSession(work, actionId, harness, sess.id); // before spawn: a canceled / limit-hit run stays resumable
+    let sess = null;
+    if (sessionful && saved && session !== 'new') sess = { id: saved, resume: true };
+    else if (sessionful && sessionMode !== 'harness') sess = { id: crypto.randomUUID(), resume: false };
+    // A harness-made id is saved after the run; before spawn only a runner-made id is known.
+    if (sess && sessionMode !== 'harness') saveSession(work, actionId, harness, sess.id);
 
     const startedAt = now();
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
@@ -391,11 +400,32 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const base = { source: 'runner', task: key, repo: path.basename(config.repo), cwd: dir, action: actionId, harness };
     appendEvent({ ...base, event: 'run-start' });
 
-    const run = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt };
+    const run = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt, sessionId: null };
     runs.set(key, run);
     // In-memory tail: the log stream is still flushing when 'close' fires, so reading the file would race.
     // shortcut: only the last 4000 chars are scanned; a limit line followed by >4KB of output is missed — raise if seen.
     let tail = '';
+    // Harness-issued session id: read from the first 64 KB of output (it is on the first JSON event; observed).
+    let sessScan = '';
+    // `--format json` prints one JSON event per line: the log keeps the agent text (adapter.logLine), other output passes through.
+    let lineBuf = '';
+    const writeLog = (chunk) => {
+      if (!adapter || !adapter.logLine) return out.write(chunk);
+      lineBuf += chunk;
+      const lines = lineBuf.split('\n');
+      lineBuf = lines.pop();
+      for (const line of lines) {
+        const text = adapter.logLine(line);
+        if (text != null && text !== '') out.write(text + '\n');
+      }
+    };
+    const flushLog = () => {
+      if (adapter && adapter.logLine && lineBuf) {
+        const text = adapter.logLine(lineBuf);
+        if (text != null && text !== '') out.write(text + '\n');
+      }
+      lineBuf = '';
+    };
     // One guard for both launches: a sync throw (commandFor / spawn) must clear `runs` and log run-end,
     // and on the fallback path it would otherwise escape a 'close' handler and crash the board.
     const launch = (s, note = '') => {
@@ -408,11 +438,16 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       run.child = child;
       run.lastOutputAt = now();
       tail = '';
-      child.stdout.pipe(out, { end: false });
-      child.stderr.pipe(out, { end: false });
-      const keep = (chunk) => { run.lastOutputAt = now(); tail = (tail + chunk).slice(-4000); };
-      child.stdout.on('data', keep);
-      child.stderr.on('data', keep);
+      const keep = (chunk) => {
+        run.lastOutputAt = now();
+        tail = (tail + chunk).slice(-4000);
+        if (sessionMode === 'harness' && !run.sessionId && adapter.sessionId) {
+          if (sessScan.length < 65536) sessScan += chunk;
+          run.sessionId = adapter.sessionId(sessScan);
+        }
+      };
+      child.stdout.on('data', (chunk) => { keep(chunk); writeLog(chunk); });
+      child.stderr.on('data', (chunk) => { keep(chunk); out.write(chunk); });
       child.stdin.on('error', () => {}); // harness may exit before reading stdin
       child.stdin.end(prompt);
       child.on('error', (e) => finish(-1, e.message));
@@ -433,6 +468,14 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       finished = true;
       clearTimeout(timer);
       runs.delete(key);
+      flushLog();
+      // A harness-made id is saved after the run (the first run has no session flag, so nothing was written before spawn).
+      if (sessionMode === 'harness' && run.sessionId) {
+        try {
+          saveSession(work, actionId, harness, run.sessionId);
+          if (!sess) out.write(sessLine({ id: run.sessionId, resume: false }));
+        } catch (e) { out.write(`# session: not saved: ${e.message}\n`); }
+      }
       out.end(error ? `\n[runner] ${error}\n` : `\n[runner] exit ${exitCode}\n`);
       const st = readStatus(dir, key, startedAt);
       // A real status line wins over a matched limit text.
@@ -567,6 +610,8 @@ function runnerConfigFromEnv(env = process.env) {
     editor: env.RUNNER_EDITOR || 'code',
     // Per-agent harness / model / enabled, set from the board's ⚙ Agents dialog.
     agentsFile: path.resolve(env.RUNNER_AGENTS_FILE || path.join(os.homedir(), '.work-monitor', 'agents.json')),
+    // OpenCode only: --auto approves everything its config does not explicitly deny.
+    opencodeAuto: env.RUNNER_OPENCODE_AUTO === '1',
     // Silent for this many minutes -> the board warns (never kills). Hard timeout -> the run is killed.
     silentMin: positiveOr(env.RUNNER_SILENT_MIN, 10),
     timeoutMin: positiveOr(env.RUNNER_TIMEOUT_MIN, 60),

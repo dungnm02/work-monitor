@@ -61,10 +61,10 @@ test('every adapter declares permissions with a boolean scoped flag', () => {
   assert.equal(HARNESSES.codex.permissions.scoped, false);
 });
 
-test('opencode linux args: run, --archived, optional model, the constant query last (prompt on stdin)', () => {
-  assert.deepEqual(HARNESSES.opencode.command(noRun, 'linux').args, ['run', '--archived', QUERY]);
+test('opencode linux args: run, --archived, --format json, optional model, the constant query last (prompt on stdin)', () => {
+  assert.deepEqual(HARNESSES.opencode.command(noRun, 'linux').args, ['run', '--archived', '--format', 'json', QUERY]);
   const withModel = { ...noRun, model: 'p/m#high' };
-  assert.deepEqual(HARNESSES.opencode.command(withModel, 'linux').args, ['run', '--archived', '-m', 'p/m#high', QUERY]);
+  assert.deepEqual(HARNESSES.opencode.command(withModel, 'linux').args, ['run', '--archived', '--format', 'json', '-m', 'p/m#high', QUERY]);
 });
 
 test('opencode on win32 goes through cmd.exe (npm .cmd shim)', () => {
@@ -81,7 +81,7 @@ test('opencode usageLimit matches the free-limit text, not an unrelated error', 
 
 test('harnessCommand passes the model through for opencode', () => {
   const c = harnessCommand('opencode', { model: 'p/m#high', docs: false }, 'linux');
-  assert.deepEqual(c.args, ['run', '--archived', '-m', 'p/m#high', QUERY]);
+  assert.deepEqual(c.args, ['run', '--archived', '--format', 'json', '-m', 'p/m#high', QUERY]);
 });
 
 test('childEnv: drops JIRA_*, keeps PATH and harness auth variables, then merges extra', () => {
