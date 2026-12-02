@@ -109,8 +109,9 @@ test('buildSyncPrompt names the outbox, done file, sprint file and skill', () =>
 });
 
 test('buildSyncPrompt with skillDir points at its SKILL.md; without it no SKILL.md line', () => {
-  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'managing-jira', skillDir: '/home/u/.agents/skills/managing-jira' });
-  assert.match(p, /\/home\/u\/\.agents\/skills\/managing-jira\/SKILL\.md/);
+  const skillDir = '/home/u/.agents/skills/managing-jira';
+  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'managing-jira', skillDir });
+  assert.ok(p.includes(path.join(skillDir, 'SKILL.md')), 'prompt names the skill SKILL.md');
   assert.match(p, /read that file first/);
   assert.doesNotMatch(buildSyncPrompt({ file: 'a', outbox: 'b', done: 'c', skill: 'x' }), /SKILL\.md/);
 });

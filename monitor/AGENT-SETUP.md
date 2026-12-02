@@ -111,11 +111,17 @@ For each such harness the human named:
 
 ### 6. Start the board
 
+A headless or one-shot agent (for example `opencode run` or `claude -p`) must **not** start the board in its own shell: the CLI waits for every background job of the run, so a board started that way would keep the run alive forever. An interactive agent (the human is watching the session) may start it. The port is `WORK_MONITOR_PORT` (`monitor/.env`), default `4317`.
+
+**Check the port:**
 ```
-npm run start:<profile>
+curl -s -w "\nHTTP %{http_code}\n" http://localhost:4317/
 ```
-Run it in the background, then check that `http://localhost:4317/` answers (or the port in `WORK_MONITOR_PORT`).
-**Expected:** the server prints its URL, and `http://localhost:4317/` answers HTTP 200 with the new board (the HTML has `name="wm-token"`). `http://localhost:4317/legacy` is the old board and also answers 200; it is kept for one week. If the server printed `Build lỗi` and exited, or `/` answers 503 with `Bản mới chưa được build`, that is a failure: report it. A warning `Bản build của board cũ hơn mã nguồn` is not a failure: report it and go on.
+- **It answers:** the human already started the board. Go to **Expected** below.
+- **It does not answer:** if this is a headless or one-shot agent, do not run the start command and do not put it in the background. Tell the human the exact command to run in their own terminal — `npm run start:<profile>` — and stop this step there; run the check again only after the human says the board is running.
+- **Interactive agent only:** start it in the background with `npm run start:<profile>`, then run the check above.
+
+**Expected:** the check answers `HTTP 200` and the HTML has `name="wm-token"` (the new board). `http://localhost:4317/legacy` is the old board and also answers 200; it is kept for one week. When the board was started in your shell, the server prints its URL. If it printed `Build lỗi` and exited, or `/` answers 503 with `Bản mới chưa được build`, that is a failure: report it. A warning `Bản build của board cũ hơn mã nguồn` is not a failure: report it and go on.
 **On failure:** report the server output. If the port is in use, report which process holds it. Do not kill it, and do not pick another port unless the human asks you to.
 
 ### 7. First real check (the human acts, you observe)
