@@ -231,6 +231,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 **Capabilities**
 - **Sinh** checklist test **từ từng AC**, mỗi AC có các bước và kết quả mong đợi (I2)
 - **Bổ sung** case biên **từ danh mục cố định** và từ các file trong diff (I3)
+- **Khoanh** checklist về các case bị ảnh hưởng khi có diff vòng fix (chạy lại cùng hành động, không có mode riêng)
 - *(Sau này)* **Viết** E2E test **bằng Playwright** theo checklist và **chụp** screenshot làm bằng chứng (I4). Khi đó I2–I4 lên mức 🔵
 
 ---

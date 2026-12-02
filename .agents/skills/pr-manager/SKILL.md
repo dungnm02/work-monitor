@@ -18,7 +18,7 @@ Read `AGENTS.md` first. You **never post replies or edit `AGENTS.md` on your own
   ```markdown
   | # | File:line | Comment summary | Type | How to handle |
   ```
-  Types: **Minor** (local fix, no logic change) · **Design** (changes logic / flow / API → needs `plan-writer` mode `update`) · **Won't fix** (with technical reason) · **Already handled** (old comment / fixed in a previous round). Stop and wait for human approval.
+  Types: **Minor** (local fix, no logic change) · **Design** (changes logic / flow / API → needs a `plan-writer` re-run with the comments) · **Won't fix** (with technical reason) · **Already handled** (old comment / fixed in a previous round). Stop and wait for human approval.
 - `reply`: After fixing, **draft** a reply per comment from the fix-round diff: `Fixed: <how>` or the reason for not changing. Output `pr-replies.md`.
 - `lessons`: Input: recently merged PRs. **Group** recurring comments into short rules. Output `.agent-work/lessons.md`: `| Proposed AGENTS.md rule | Times commented | Example PRs |`.
 

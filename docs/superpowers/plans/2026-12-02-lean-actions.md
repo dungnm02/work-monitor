@@ -38,10 +38,10 @@ Bỏ: `design-check`, `revise-design`, `plan-ui`, `plan-full`, `plan-critique`, 
 | **reviewer** (mới) | `self`, `peer` + `target=design\|plan\|code` | gộp design-reviewer + code-reviewer + plan critique; giữ nguyên 3 checklist |
 | pr-manager, api-integrator | không đổi | |
 
-**Quy tắc findings** (chèn vào solution-designer, plan-writer, code-implementer, test-assistant, câu tiếng Anh):
+**Quy tắc findings** (chèn vào solution-designer, plan-writer, code-implementer, câu tiếng Anh):
 > If `.agent-work/<TASK-KEY>/review-<target>.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output.
 
-`target` của từng skill: solution-designer = `design`, plan-writer = `plan`, code-implementer / test-assistant = `code`.
+`target` của từng skill: solution-designer = `design`, plan-writer = `plan`, code-implementer = `code`.
 
 **reviewer** ghi output vào `.agent-work/<TASK-KEY>/review-<target>.md` (thay `design-review.md`, `plan-critique.md`, `review-findings.md`). Mode `peer` = review việc của người khác (R1 với target=design, R3 với target=code; diff qua `gh pr diff <PR>`). Status line có thêm trường `"target"`:
 

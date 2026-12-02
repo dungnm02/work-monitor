@@ -25,7 +25,6 @@ Edge-case catalog:
 - Repeated actions: double click, back / refresh mid-flow
 - Responsive · supported browsers (per `AGENTS.md`)
 
-If `.agent-work/<TASK-KEY>/review-code.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output.
 
 Output `test-checklist.md`:
 ```markdown

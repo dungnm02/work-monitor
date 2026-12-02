@@ -13,7 +13,7 @@ Xây lại luồng trong [workflow-breakdown.md](01-workflow-breakdown.md) với
 
 | Chỉ số | Trước | Sau |
 |---|---|---|
-| Tổng số bước | 99 | 80 việc vẫn diễn ra, nhưng **65 việc do agent / automation làm** |
+| Tổng số bước | 99 | 80 việc vẫn diễn ra, nhưng **66 việc do agent / automation làm** |
 | Điểm người phải chạm | 99 (kể cả thao tác Jira làm tay) | **14** (author 9, reviewer 5) |
 | Bước 🟢 FA làm tay (chủ yếu thao tác Jira: tạo task, status, log time, thông báo) | 41 | **0** (worklog chỉ còn duyệt 1 lần/ngày — P14) |
 | Implement bắt đầu khi | Review design xong | **Author quyết định** khi design đủ chắc để plan |

@@ -23,7 +23,7 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/PLAN.md` first. No `PLAN.md` → st
 - `implement`: **Write** code and tests following `PLAN.md`. Also fix the FE-side integration errors that the human's note gives.
 - `switch-api`: **Switch** from mocks to the real API following `contract-diff.md`; remove / disable the mocks.
 
-If `.agent-work/<TASK-KEY>/review-code.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output. This applies to `implement`.
+If `.agent-work/<TASK-KEY>/review-code.md` (or `integration-issues.md` from api-integrator) exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output. This applies to `implement`.
 
 ## Output
 `.agent-work/<TASK-KEY>/implement-report.md`:
