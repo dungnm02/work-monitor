@@ -13,6 +13,8 @@ npm run doctor       # kiểm tra máy đã đủ Node, Jira, runner, harness, h
 
 Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
+**Dữ liệu demo:** `npm run demo` dựng lại dữ liệu trong `monitor/demo/.tmp/` rồi mở board riêng ở <http://localhost:4318> (mock Jira, không đọc `monitor/.env`, không đụng board 4317). Bấm thẻ **ABC-101** để xem `analysis.md` / `design.md` dài (wide mode, mục lục, zoom), **ABC-102** để xem Diff có thay đổi thật nhưng ẩn `.agent-work`, `dist/`, `coverage/`, **ABC-112** để thấy gợi ý nhánh PR `feature/ABC-095-dark-mode` và `fix/ABC-095-contrast` cùng Diff có sẵn từ `diff.patch`, **ABC-111** để đọc `review-design.md` với findings theo mức độ.
+
 **Công ty (`JIRA_ADAPTER=agent`):** board không gọi Jira. Bấm **↻ Tải lại sprint** để agent headless chạy skill Jira và ghi file sprint; log giờ xếp hàng và agent gửi ở lần đồng bộ tới. Chi tiết: [docs/06-setup.md](../docs/06-setup.md).
 
 **MCP (`JIRA_ADAPTER=mcp`):** hoạt động như `agent` (bấm Tải lại sprint, log giờ xếp hàng và agent gửi ở lần đồng bộ tới), nhưng lần chạy headless của `claude` đi qua Atlassian MCP thay vì skill. MCP phải được cấu hình ở phạm vi user trong Claude Code (ví dụ `claude mcp list` thấy `atlassian`). Cần `JIRA_BASE_URL` và `JIRA_BOARD_ID`, không cần token. Chưa kiểm chứng trên Jira công ty; chỉ harness `claude` (tên tool MCP của gemini/codex/opencode chưa kiểm chứng). Lưu ý: `executeWrite` cho phép agent đồng bộ ghi mọi thao tác Jira không phá huỷ, không chỉ log giờ và chuyển trạng thái.

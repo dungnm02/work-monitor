@@ -11,6 +11,9 @@ monitor/.env
 # Playwright MCP logs / snapshots
 .playwright-mcp/
 
+# Demo data for `npm run demo`
+monitor/demo/.tmp/
+
 # Local review exports
 reports/
 
