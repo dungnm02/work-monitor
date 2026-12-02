@@ -164,6 +164,7 @@ function buildState() {
       c.worktree = wts.has(c.key);
       c.running = runner.isRunning(c.key);
       c.hasLog = runner.hasLog(c.key, c.cwd);
+      c.hasPatch = c.type === 'review' && runner.hasPatch(c.key);
       c.resumable = runner.resumable(c.key, c.cwd);
       c.suggest = c.column === 'done' || c.running ? null : suggestAction(c);
       if (c.suggest && off.has(ACTIONS[c.suggest].skill)) c.suggest = null;
@@ -430,7 +431,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && url.pathname === '/api/diff') {
       const key = url.searchParams.get('key') || '';
-      const text = runner ? await runner.diffAsync(key) : null;
+      let text = runner ? await runner.diffAsync(key) : null;
+      // A peer review card has no worktree: the diff is the patch its run wrote into the repo.
+      if (text == null && runner) text = runner.patch(key);
       if (text == null) return send(res, 404, 'Task chưa có worktree', 'text/plain; charset=utf-8');
       // Notes go first: the board hands everything from the first "diff --git" to diff2html, which drops stray lines.
       const head = (runner.isRunning(key) ? '(agent đang chạy — diff chưa xong)\n\n' : '')
@@ -509,7 +512,7 @@ const server = http.createServer(async (req, res) => {
         }
         const note = typeof body.note === 'string' ? body.note.slice(0, 4000) : '';
         const review = body.action === 'review' ? reviewOf(card) : {};
-        const info = runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', ...review, branch: body.branch });
+        const info = await runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', ...review, branch: body.branch });
         return send(res, 200, { ok: true, ...info });
       }
       if (url.pathname === '/api/open-editor') {

@@ -137,13 +137,19 @@ function prBranch(branch) {
   return branch;
 }
 // Peer code review reads the PR as pushed to origin, not the local checkout: fetch it, then diff it against base.
+// Two fetches must not interleave: the second would overwrite FETCH_HEAD before the first reads it.
+let prChain = Promise.resolve();
 function prDiff(repo, base, branch, ignore) {
-  try {
-    execFileSync('git', ['fetch', 'origin', branch], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], timeout: FETCH_TIMEOUT_MS });
-  } catch (e) {
-    throw new Error(`Không fetch được nhánh ${branch} từ origin: ${String(e.stderr || e.message).trim()}`);
-  }
-  return git(repo, ['diff', `${base}...FETCH_HEAD`, '--', ...diffExcludes(ignore)]);
+  const job = prChain.then(async () => {
+    try {
+      await gitAsync(repo, ['fetch', 'origin', branch], { timeoutMs: FETCH_TIMEOUT_MS });
+    } catch (e) {
+      throw new Error(`Không fetch được nhánh ${branch} từ origin: ${e.message}`);
+    }
+    return gitAsync(repo, ['diff', `${base}...FETCH_HEAD`, '--', ...diffExcludes(ignore)]);
+  });
+  prChain = job.catch(() => {});
+  return job;
 }
 
 // Task key -> worktree dir, for every worktree on a task branch (the main repo included). Read only.
@@ -352,17 +358,19 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
   const timeoutMin = config.timeoutMin || 60;
 
-  function start({ key, title, action: actionId, note, session, target, mode = 'self', branch }) {
+  async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch }) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
     const known = ACTIONS[actionId];
     if (!known) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
     const action = actionId === 'review' ? { ...known, ...reviewRun(target, mode) } : known;
     const agent = agentSettings(config.agentsFile, action.skill, action.review ? config.reviewHarness : config.harness);
     if (!agent.enabled) throw new Error(`Agent ${action.skill} đang tắt — bật lại trong ⚙ Agents`);
-    if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
     // Validated before any git call: a bad branch must not leave a worktree or a run behind.
     const isPeer = mode === 'peer';
     const prBranchName = isPeer && action.diff ? prBranch(branch) : null;
+    // Fetched before the run guard below: since start() is async, a guard checked before an await could be passed twice.
+    const prPatch = prBranchName ? await prDiff(config.repo, config.base, prBranchName, config.diffIgnore) : null;
+    if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
 
     // A peer review reads the main repo: no task worktree, no local-file copy into it.
     const dir = isPeer ? config.repo : ensureWorktree({ repo: config.repo, base: config.base, root: config.worktreeRoot, key, title }).dir;
@@ -372,8 +380,8 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
-    if (prBranchName) {
-      fs.writeFileSync(path.join(work, 'diff.patch'), prDiff(config.repo, config.base, prBranchName, config.diffIgnore));
+    if (prPatch != null) {
+      fs.writeFileSync(path.join(work, 'diff.patch'), prPatch);
     } else if (action.diff) {
       const excl = diffExcludes(config.diffIgnore);
       const untracked = git(dir, ['ls-files', '--others', '--exclude-standard', '--', ...excl]);
@@ -568,6 +576,16 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
     return dir ? worktreeDiffAsync(dir, config.base, { ignore: config.diffIgnore }) : null;
   }
+  // The diff.patch the last run left in the main repo (peer review has no worktree). Read only; the caller cuts it.
+  const patchFile = (key) => (KEY_RE.test(key || '') ? path.join(config.repo, '.agent-work', key, 'diff.patch') : null);
+  function hasPatch(key) {
+    const file = patchFile(key);
+    return !!file && fs.existsSync(file);
+  }
+  function patch(key) {
+    const file = patchFile(key);
+    try { return file ? fs.readFileSync(file, 'utf8') : null; } catch { return null; }
+  }
   function openEditor(key) {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
     if (!dir) throw new Error(`${key} chưa có worktree`);
@@ -587,7 +605,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     lastOutputAt: new Date(r.lastOutputAt).toISOString(),
     silent: now() - r.lastOutputAt >= silentMs,
   }));
-  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), resumable, worktreeMap, diff, diffAsync, openEditor };
+  return { start, cancel, logTail, running, isRunning: (key) => runs.has(key), hasLog: (key, dir) => !!logFile(key, dir), hasPatch, patch, resumable, worktreeMap, diff, diffAsync, openEditor };
 }
 
 // Minutes from env: non-positive, NaN or empty -> the default.

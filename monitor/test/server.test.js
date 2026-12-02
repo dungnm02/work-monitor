@@ -480,6 +480,44 @@ test('review cards: only the review action, PR branch checks, transition on the 
   assert.deepEqual([parentCode, parentOut.ok], [200, true], 'the review and its parent are accepted');
 });
 
+test('review cards: hasPatch marks a peer-review patch, /api/diff serves it, a failed fetch is a 400 reason', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  const sprint = path.join(tmp, 'sprint.json');
+  const issue = (key, summary, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: { name: 'Sprint patch', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
+    issues: [
+      issue('ABC-200', 'Review Bộ lọc'),
+      issue('ABC-201', 'Review implementation Bộ lọc', { subtask: true, parentKey: 'ABC-200' }),
+      issue('ABC-202', 'Bộ lọc đơn hàng'),
+    ],
+  }));
+  const work = path.join(repo, '.agent-work', 'ABC-201');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'diff.patch'), 'diff --git a/src.js b/src.js\n--- a/src.js\n+++ b/src.js\n@@ -1 +1 @@\n-a\n+b\n');
+  const events = path.join(tmp, 'events.jsonl');
+  const { base, post, card } = await startMock(t, events, { JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') });
+
+  assert.equal((await card('ABC-201')).hasPatch, true);
+  assert.equal((await card('ABC-202')).hasPatch, false, 'a task card has no peer patch');
+  const res = await fetch(`${base}/api/diff?key=ABC-201`);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.match(text, /^diff --git a\/src\.js b\/src\.js$/m);
+  assert.match(text, /^\+b$/m);
+  assert.equal((await fetch(`${base}/api/diff?key=ABC-202`)).status, 404, 'no worktree, no patch');
+
+  // start() awaits the PR fetch: a missing branch rejects, the route answers 400 and no run starts.
+  const [code, out] = await post('/api/run', { key: 'ABC-201', action: 'review', branch: 'feature/none' });
+  assert.equal(code, 400);
+  assert.equal(out.ok, false);
+  assert.match(out.reason, /Không fetch được nhánh feature\/none từ origin/);
+  assert.equal((await card('ABC-201')).running, false);
+});
+
 test('transition: partial failure is 200 ok:false with per-item results; the agent adapter queues (WM-26)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');

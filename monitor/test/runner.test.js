@@ -81,7 +81,7 @@ function sessionSetup(behavior = 'ok', harness = 'claude') {
   const write = (obj) => { fs.mkdirSync(work, { recursive: true }); fs.writeFileSync(file, typeof obj === 'string' ? obj : JSON.stringify(obj)); };
   const run = async (action, session, target) => {
     const n = ctx.events.filter((e) => e.event === 'run-end').length;
-    const info = ctx.runner.start({ key: 'ABC-301', title: 'x', action, session, target });
+    const info = await ctx.runner.start({ key: 'ABC-301', title: 'x', action, session, target });
     while (ctx.events.filter((e) => e.event === 'run-end').length === n) await new Promise((r) => setTimeout(r, 30));
     let log = '';
     for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await new Promise((r) => setTimeout(r, 20)); } // log stream flushes after run-end
@@ -159,18 +159,18 @@ test('review: the input names its target; diff.patch is written for code only', 
   const { events, runner, root } = setup();
   const runEnds = () => events.filter((e) => e.event === 'run-end').length;
   const work = path.join(root, 'wt', 'ABC-108', '.agent-work', 'ABC-108');
-  runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'design' });
+  await runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'design' });
   while (runEnds() < 1) await new Promise((r) => setTimeout(r, 20));
   assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-108 mode=self target=design/);
   assert.equal(fs.existsSync(path.join(work, 'diff.patch')), false, 'design is a document: no diff');
 
   fs.writeFileSync(path.join(root, 'wt', 'ABC-108', 'app.js'), 'console.log(2)\n');
-  runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'code' });
+  await runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'code' });
   while (runEnds() < 2) await new Promise((r) => setTimeout(r, 20));
   assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-108 mode=self target=code/);
   assert.match(fs.readFileSync(path.join(work, 'diff.patch'), 'utf8'), /console\.log\(2\)/);
 
-  assert.throws(() => runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'analyze' }), /không hợp lệ/);
+  await assert.rejects(runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'analyze' }), /không hợp lệ/);
 });
 
 test('suggested action: a review card offers review, except the reviewer verdict at R1 and R3', () => {
@@ -199,7 +199,7 @@ function withPrBranch(repo, root, branch) {
 
 test('peer review: runs in the main repo with no worktree; the input names mode and target', async () => {
   const { repo, root, runner, ended } = setup();
-  const info = runner.start({ key: 'ABC-110', title: 'x', action: 'review', target: 'design', mode: 'peer' });
+  const info = await runner.start({ key: 'ABC-110', title: 'x', action: 'review', target: 'design', mode: 'peer' });
   await ended;
   assert.equal(info.dir, repo);
   assert.equal(worktrees(repo).has('ABC-110'), false);
@@ -213,28 +213,28 @@ test('peer code review: diffs the fetched PR branch against base, not the local 
   const { repo, root, runner, ended } = setup();
   withPrBranch(repo, root, 'feature/ABC-111-pr');
   fs.writeFileSync(path.join(repo, 'app.js'), 'local change\n');
-  runner.start({ key: 'ABC-111', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/ABC-111-pr' });
+  await runner.start({ key: 'ABC-111', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/ABC-111-pr' });
   await ended;
   const patch = fs.readFileSync(path.join(repo, '.agent-work', 'ABC-111', 'diff.patch'), 'utf8');
   assert.match(patch, /pr\.js/);
   assert.doesNotMatch(patch, /app\.js/, 'the local edit is not part of the PR diff');
 });
 
-test('peer code review: a bad branch is refused before any run or worktree', () => {
+test('peer code review: a bad branch is refused before any run or worktree', async () => {
   const { repo, root, events, runner } = setup();
   withPrBranch(repo, root, 'feature/ABC-112-pr');
   for (const branch of [undefined, '', '-x', 'a..b', 'feature/a b', 'x'.repeat(201)]) {
-    assert.throws(() => runner.start({ key: 'ABC-112', title: 'x', action: 'review', target: 'code', mode: 'peer', branch }), /Nhánh PR không hợp lệ/, String(branch));
+    await assert.rejects(runner.start({ key: 'ABC-112', title: 'x', action: 'review', target: 'code', mode: 'peer', branch }), /Nhánh PR không hợp lệ/, String(branch));
   }
   assert.equal(events.length, 0, 'no run-start');
   assert.equal(fs.existsSync(path.join(repo, '.agent-work')), false, 'nothing written');
   assert.equal(fs.existsSync(path.join(root, 'wt')), false, 'no worktree');
 });
 
-test('peer code review: a branch that is not on origin fails with a readable reason, no run starts', () => {
+test('peer code review: a branch that is not on origin fails with a readable reason, no run starts', async () => {
   const { repo, root, events, runner } = setup();
   withPrBranch(repo, root, 'feature/ABC-113-pr');
-  assert.throws(() => runner.start({ key: 'ABC-113', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/none' }), /Không fetch được nhánh feature\/none từ origin/);
+  await assert.rejects(runner.start({ key: 'ABC-113', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/none' }), /Không fetch được nhánh feature\/none từ origin/);
   assert.equal(events.length, 0);
   assert.equal(runner.isRunning('ABC-113'), false);
 });
@@ -293,8 +293,8 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
     appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
   });
-  assert.throws(() => runner.start({ key: 'ABC-120', title: 'x', action: 'implement' }), /đang tắt/);
-  const info = runner.start({ key: 'ABC-121', title: 'x', action: 'analyze' });
+  await assert.rejects(runner.start({ key: 'ABC-120', title: 'x', action: 'implement' }), /đang tắt/);
+  const info = await runner.start({ key: 'ABC-121', title: 'x', action: 'analyze' });
   await ended;
   assert.equal(info.harness, 'gemini');
   assert.deepEqual(seen, [{ h: 'gemini', model: 'sonnet' }]);
@@ -313,7 +313,7 @@ test('prompt carries the Jira site + issue URL only for doc-reading actions with
 
 test('run creates a task worktree + branch, passes the skill via stdin, emits start/end with status', async () => {
   const { root, repo, events, ended, runner } = setup();
-  const info = runner.start({ key: 'ABC-101', title: 'Màn hình đăng nhập', action: 'analyze', note: 'BA doc: https://wiki/x' });
+  const info = await runner.start({ key: 'ABC-101', title: 'Màn hình đăng nhập', action: 'analyze', note: 'BA doc: https://wiki/x' });
   assert.equal(info.dir, path.join(root, 'wt', 'ABC-101'));
   assert.equal(runner.isRunning('ABC-101'), true);
   const end = await ended;
@@ -351,11 +351,11 @@ test('log fallback: newest *.log on disk after a restart, read only, no traversa
 
 test('second run reuses the worktree; review of code writes diff.patch and uses the review harness', async () => {
   const { events, runner, root } = setup();
-  runner.start({ key: 'ABC-102', title: 'Filter', action: 'analyze' });
+  await runner.start({ key: 'ABC-102', title: 'Filter', action: 'analyze' });
   await new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
   const dir = path.join(root, 'wt', 'ABC-102');
   fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(2)\n');
-  const info = runner.start({ key: 'ABC-102', title: 'Filter', action: 'review', target: 'code' });
+  const info = await runner.start({ key: 'ABC-102', title: 'Filter', action: 'review', target: 'code' });
   assert.equal(info.dir, dir);
   assert.equal(info.harness, 'claude');
   assert.match(fs.readFileSync(path.join(dir, '.agent-work', 'ABC-102', 'diff.patch'), 'utf8'), /console\.log\(2\)/);
@@ -365,7 +365,7 @@ test('second run reuses the worktree; review of code writes diff.patch and uses 
 
 test('review diff.patch is against the merge-base: a commit added to base later is not a revert', async () => {
   const { repo, runner, root, ended } = setup();
-  runner.start({ key: 'ABC-105', title: 'Base', action: 'analyze' });
+  await runner.start({ key: 'ABC-105', title: 'Base', action: 'analyze' });
   await ended;
   const dir = path.join(root, 'wt', 'ABC-105');
   fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(2)\n');
@@ -374,7 +374,7 @@ test('review diff.patch is against the merge-base: a commit added to base later 
   git(repo, 'add', 'base-only.js');
   git(repo, 'commit', '-q', '-m', 'base moves on');
   const next = new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-105')) { clearInterval(t); r(); } }, 50); });
-  runner.start({ key: 'ABC-105', title: 'Base', action: 'review', target: 'code' });
+  await runner.start({ key: 'ABC-105', title: 'Base', action: 'review', target: 'code' });
   await next;
   const patch = fs.readFileSync(path.join(dir, '.agent-work', 'ABC-105', 'diff.patch'), 'utf8');
   assert.match(patch, /console\.log\(2\)/);
@@ -384,18 +384,18 @@ test('review diff.patch is against the merge-base: a commit added to base later 
 test('main repo already on the task branch is used directly', async () => {
   const { repo, runner, ended } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-103-x');
-  assert.equal(runner.start({ key: 'ABC-103', title: 'x', action: 'plan' }).dir, repo);
+  assert.equal((await runner.start({ key: 'ABC-103', title: 'x', action: 'plan' })).dir, repo);
   await ended;
 });
 
 test('rejects bad keys, unknown actions and concurrent runs; failed agent ends without status', async () => {
   const { runner, ended } = setup();
-  assert.throws(() => runner.start({ key: 'abc; rm -rf /', title: 'x', action: 'analyze' }), /không hợp lệ/);
-  assert.throws(() => runner.start({ key: 'ABC-104', title: 'x', action: 'push-to-prod' }), /danh sách cho phép/);
+  await assert.rejects(runner.start({ key: 'abc; rm -rf /', title: 'x', action: 'analyze' }), /không hợp lệ/);
+  await assert.rejects(runner.start({ key: 'ABC-104', title: 'x', action: 'push-to-prod' }), /danh sách cho phép/);
   process.env.FAKE_FAIL = '1';
   try {
-    runner.start({ key: 'ABC-104', title: 'x', action: 'analyze' });
-    assert.throws(() => runner.start({ key: 'ABC-104', title: 'x', action: 'analyze' }), /đang có agent chạy/);
+    await runner.start({ key: 'ABC-104', title: 'x', action: 'analyze' });
+    await assert.rejects(runner.start({ key: 'ABC-104', title: 'x', action: 'analyze' }), /đang có agent chạy/);
     const end = await ended;
     assert.equal(end.exitCode, 3);
     assert.equal(end.status, undefined);
@@ -421,7 +421,7 @@ test('a real status line wins over limit text', async () => {
   process.env.FAKE_LIMIT = '1';
   process.env.FAKE_LIMIT_STATUS = '1';
   try {
-    runner.start({ key: 'ABC-107', title: 'x', action: 'analyze' });
+    await runner.start({ key: 'ABC-107', title: 'x', action: 'analyze' });
     const end = await ended;
     assert.equal(end.exitCode, 1);
     assert.equal(end.limit, undefined);
@@ -436,7 +436,7 @@ test('agent that exits on a usage limit -> run-end carries the reset text', asyn
   const { runner, ended } = setup({ harness: 'claude' }); // claude's own limit text: only the claude adapter matches it
   process.env.FAKE_LIMIT = '1';
   try {
-    runner.start({ key: 'ABC-106', title: 'x', action: 'analyze' });
+    await runner.start({ key: 'ABC-106', title: 'x', action: 'analyze' });
     const end = await ended;
     assert.equal(end.exitCode, 1);
     assert.deepEqual(end.limit, { resets: '2:30am (Asia/Ho_Chi_Minh)' });
@@ -601,7 +601,7 @@ test('opencode: session id read from the JSON stream after the run, saved, resum
     return log;
   };
 
-  const a = runner.start({ key: 'ABC-403', title: 'x', action: 'analyze' });
+  const a = await runner.start({ key: 'ABC-403', title: 'x', action: 'analyze' });
   await waitEnds(1);
   assert.equal(calls[0], null, 'first run: no session flag');
   const file = path.join(a.dir, '.agent-work', 'ABC-403', 'sessions.json');
@@ -611,7 +611,7 @@ test('opencode: session id read from the JSON stream after the run, saved, resum
   assert.doesNotMatch(logA, /^\{"type":"step_/m);
   assert.match(logA, new RegExp(`# session: ${SES_ID} \\(new\\)`));
 
-  const b = runner.start({ key: 'ABC-403', title: 'x', action: 'analyze' });
+  const b = await runner.start({ key: 'ABC-403', title: 'x', action: 'analyze' });
   await waitEnds(2);
   assert.deepEqual(calls[1], { id: SES_ID, resume: true });
   const logB = await logOf(b);
@@ -629,7 +629,7 @@ test('opencode: an unsafe id in sessions.json is ignored instead of reaching arg
 test('launch guard: a sync throw from spawn (first run) or commandFor (fallback) clears the run and logs run-end', async () => {
   // spawn: a NUL byte in argv makes child_process throw synchronously.
   const a = setup({ harness: 'claude', commandFor: () => ({ cmd: process.execPath, args: ['-e', 'x\0y'] }) });
-  a.runner.start({ key: 'ABC-302', title: 'x', action: 'analyze' });
+  await a.runner.start({ key: 'ABC-302', title: 'x', action: 'analyze' });
   const endA = await a.ended;
   assert.equal(endA.exitCode, -1);
   assert.ok(endA.error);
@@ -644,7 +644,7 @@ test('launch guard: a sync throw from spawn (first run) or commandFor (fallback)
   git(b.repo, 'switch', '-q', '-c', 'feature/ABC-301-x');
   fs.mkdirSync(path.join(b.repo, '.agent-work', 'ABC-301'), { recursive: true });
   fs.writeFileSync(path.join(b.repo, '.agent-work', 'ABC-301', 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id: ID } }));
-  b.runner.start({ key: 'ABC-301', title: 'x', action: 'analyze' });
+  await b.runner.start({ key: 'ABC-301', title: 'x', action: 'analyze' });
   const endB = await b.ended;
   assert.equal(endB.exitCode, -1);
   assert.match(endB.error, /boom on fallback/);
@@ -783,7 +783,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 test('silence: no output for silentMin -> running() says silent, but the run is not killed', async (t) => {
   const { runner, ended } = setup({ commandFor: sleepyCommand, config: { silentMin: 0.01 } }); // 0.6 s
   t.after(() => { if (runner.isRunning('ABC-501')) runner.cancel('ABC-501'); });
-  runner.start({ key: 'ABC-501', title: 'x', action: 'analyze' });
+  await runner.start({ key: 'ABC-501', title: 'x', action: 'analyze' });
   assert.equal(runner.running()[0].silent, false, 'not silent right after start');
   let r = null;
   for (let i = 0; i < 100 && !(r && r.silent); i++) { await sleep(50); r = runner.running().find((x) => x.key === 'ABC-501'); }
@@ -798,7 +798,7 @@ test('silence: no output for silentMin -> running() says silent, but the run is 
 
 test('hard timeout: the process tree is killed, the log says so, run-end carries timedOut', async () => {
   const { runner, ended } = setup({ commandFor: sleepyCommand, config: { timeoutMin: 0.02 } }); // 1.2 s
-  runner.start({ key: 'ABC-502', title: 'x', action: 'analyze' });
+  await runner.start({ key: 'ABC-502', title: 'x', action: 'analyze' });
   const end = await ended;
   assert.equal(end.timedOut, true);
   assert.equal(end.canceled, false);
@@ -879,7 +879,7 @@ test('review diff.patch: .agent-work and DIFF_IGNORE files are excluded, real ch
   fs.mkdirSync(path.join(wt, 'dist'), { recursive: true });
   fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
   fs.writeFileSync(path.join(wt, 'src.js'), 'const d = 4;\n');
-  runner.start({ key: 'ABC-114', title: 'x', action: 'review', target: 'code' });
+  await runner.start({ key: 'ABC-114', title: 'x', action: 'review', target: 'code' });
   await ended;
   const patch = fs.readFileSync(path.join(wt, '.agent-work', 'ABC-114', 'diff.patch'), 'utf8');
   assert.doesNotMatch(patch, /agent-work|dist/);
@@ -900,7 +900,7 @@ test('peer code review: the PR diff hides DIFF_IGNORE files', async () => {
   git(repo, 'commit', '-q', '-m', 'pr');
   git(repo, 'push', '-q', 'origin', 'feature/ABC-115-pr');
   git(repo, 'switch', '-q', 'main');
-  runner.start({ key: 'ABC-115', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/ABC-115-pr' });
+  await runner.start({ key: 'ABC-115', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/ABC-115-pr' });
   await ended;
   const patch = fs.readFileSync(path.join(repo, '.agent-work', 'ABC-115', 'diff.patch'), 'utf8');
   assert.match(patch, /pr\.js/);
@@ -964,7 +964,7 @@ test('context: the cached task context is copied into the worktree and the promp
   const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
   writeContext(ctxRoot, 'ABC-101', { key: 'ABC-101', description: 'Mô tả cached', comments: [], pages: [] }, new Date('2026-12-01T01:00:00Z'));
   const { events, ended, runner } = setup({ config: { contextRoot: ctxRoot } });
-  const info = runner.start({ key: 'ABC-101', title: 'Màn hình', action: 'analyze' });
+  const info = await runner.start({ key: 'ABC-101', title: 'Màn hình', action: 'analyze' });
   const end = await ended;
   assert.equal(end.exitCode, 0);
   const work = path.join(info.dir, '.agent-work', 'ABC-101');
@@ -978,7 +978,7 @@ test('context: the cached task context is copied into the worktree and the promp
 test('context: no cached folder means no prompt line and no warning', async () => {
   const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
   const { ended, runner } = setup({ config: { contextRoot: ctxRoot } });
-  const info = runner.start({ key: 'ABC-102', title: 'Trống', action: 'analyze' });
+  const info = await runner.start({ key: 'ABC-102', title: 'Trống', action: 'analyze' });
   assert.equal((await ended).exitCode, 0);
   const work = path.join(info.dir, '.agent-work', 'ABC-102');
   assert.equal(fs.existsSync(path.join(work, 'context')), false);
