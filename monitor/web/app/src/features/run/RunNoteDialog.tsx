@@ -1,7 +1,16 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getJson } from '../../api/client';
 import { Play } from '../../app/icons';
 import { BTN_GHOST, BTN_PRIMARY } from '../../app/ui';
+
+const BRANCH_LIST_ID = 'pr-branch-options';
+
+// Branches on origin that name the reviewed task: one is filled in, several become datalist suggestions.
+interface BranchReply {
+  branches: string[];
+  error: string | null;
+}
 
 export interface RunRequest {
   key: string;
@@ -57,6 +66,29 @@ function NoteForm({
 }) {
   const [note, setNote] = useState('');
   const [branch, setBranch] = useState('');
+  const [branchOptions, setBranchOptions] = useState<string[]>([]);
+  const [branchError, setBranchError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!branchRequired) return;
+    let alive = true;
+    getJson<BranchReply>(`/api/pr-branches?key=${encodeURIComponent(request.key)}`)
+      .then(({ branches, error }) => {
+        if (!alive) return;
+        if (error) {
+          setBranchError(error);
+          return;
+        }
+        setBranchOptions(branches.length > 1 ? branches : []);
+        const only = branches[0];
+        if (branches.length === 1 && only) setBranch((current) => current || only);
+      })
+      .catch((e: unknown) => {
+        if (alive) setBranchError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [branchRequired, request.key]);
   const isBranchMissing = branchRequired && branch.trim() === '';
   return (
     <form
@@ -79,10 +111,19 @@ function NoteForm({
             onChange={(e) => setBranch(e.target.value)}
             maxLength={200}
             required
+            list={branchOptions.length > 1 ? BRANCH_LIST_ID : undefined}
             className="text-sm text-text"
           />
+          {branchOptions.length > 1 && (
+            <datalist id={BRANCH_LIST_ID}>
+              {branchOptions.map((b) => (
+                <option key={b} value={b} />
+              ))}
+            </datalist>
+          )}
         </label>
       )}
+      {branchError && <span className="-mt-2 text-[11px] text-muted">{branchError}</span>}
       <label className="flex flex-col gap-1.5 text-xs text-muted">
         Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể bỏ trống:
         <textarea

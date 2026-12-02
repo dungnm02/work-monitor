@@ -303,7 +303,9 @@ function OpenCard() {
 }
 
 const TABS_OF_CARD = { docs: [{ label: 'analysis.md', file: 'analysis.md' }], hasLog: true, worktree: true };
-const PLAIN_CARD = { docs: [], hasLog: false, worktree: false };
+const PLAIN_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: false };
+// A peer-review card: its patch lives in the runner repo, so it has no worktree.
+const PATCH_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: true };
 
 describe('card drawer', () => {
   afterEach(() => {
@@ -327,6 +329,14 @@ describe('card drawer', () => {
 
     const tabs = await screen.findAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Giờ']);
+  });
+
+  it('a review card with a patch shows Diff without a worktree', async () => {
+    renderDrawer([PATCH_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Diff', 'Giờ']);
   });
 
   it('the header shows the card key and title', async () => {

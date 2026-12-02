@@ -14,6 +14,7 @@ const { DATE_RE, localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacit
 const { mdToHtml } = require('./lib/markdown');
 const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext } = require('./lib/task-context');
 const { ACTIONS, KEY_RE, suggestAction, reviewTarget, createRunner, runnerConfigFromEnv } = require('./lib/runner');
+const { implementKey, branchCandidates } = require('./lib/pr-branch');
 const { harnessNames, HARNESSES } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
 const { webBuildStatus, webBuildInputs } = require('./lib/web-build');
@@ -427,6 +428,16 @@ const server = http.createServer(async (req, res) => {
       const card = runner && cardFor(key);
       const text = card ? runner.logTail(key, card.cwd) : null;
       return send(res, text == null ? 404 : 200, text == null ? 'Chưa có log' : text, 'text/plain; charset=utf-8');
+    }
+    // PR branch suggestions for a review card: the implement key comes from its title, then origin's branch names.
+    if (req.method === 'GET' && url.pathname === '/api/pr-branches') {
+      if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
+      const key = url.searchParams.get('key') || '';
+      const card = cardFor(key);
+      if (!card) return send(res, 404, { ok: false, reason: `Không có thẻ ${key}` });
+      if (card.type !== 'review') return send(res, 400, { ok: false, reason: `Thẻ ${key} không phải thẻ review` });
+      const implKey = implementKey(card.title, card.key);
+      return send(res, 200, { ok: true, key: implKey, ...(await branchCandidates(runnerConfig.repo, implKey)) });
     }
 
     if (req.method === 'GET' && url.pathname === '/api/diff') {

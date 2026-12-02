@@ -8,9 +8,10 @@ import { loadFixture, WithDialogs } from '../../board/test-utils';
 import { clearFinished, getActivityState, setActivityOpen } from '../activity/store';
 
 const postJson = vi.fn();
+const getJson = vi.fn();
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
-  return { ...actual, postJson: (...args: unknown[]) => postJson(...args) };
+  return { ...actual, postJson: (...args: unknown[]) => postJson(...args), getJson: (...args: unknown[]) => getJson(...args) };
 });
 
 const { CardActions } = await import('./index');
@@ -68,6 +69,8 @@ describe('CardActions', () => {
   beforeEach(() => {
     postJson.mockReset();
     postJson.mockResolvedValue({ ok: true });
+    getJson.mockReset();
+    getJson.mockResolvedValue({ branches: [], error: null });
     clearFinished();
     setActivityOpen(false);
   });
@@ -104,11 +107,50 @@ describe('CardActions', () => {
     expect(postJson).toHaveBeenCalledWith('/api/run', expect.objectContaining({ action: 'review', branch: 'feature/ABC-101' }));
   });
 
+  it('prefills the PR branch when origin has exactly one matching branch', async () => {
+    getJson.mockResolvedValue({ branches: ['feature/ABC-095-dark-mode'], error: null });
+    renderActions(reviewCard({ reviewKind: 'code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('textbox', { name: 'Nhánh PR' });
+    await vi.waitFor(() => expect(input).toHaveValue('feature/ABC-095-dark-mode'));
+    expect(getJson).toHaveBeenCalledWith('/api/pr-branches?key=ABC-101');
+    expect(within(dialog).getByRole('button', { name: 'Chạy' })).toBeEnabled();
+  });
+
+  it('lists several matching branches as datalist suggestions', async () => {
+    const branches = ['feature/ABC-095-dark-mode', 'fix/abc-095-x'];
+    getJson.mockResolvedValue({ branches, error: null });
+    renderActions(reviewCard({ reviewKind: 'code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('combobox', { name: 'Nhánh PR' });
+    await vi.waitFor(() => expect(input).toHaveAttribute('list'));
+    const list = dialog.querySelector('datalist');
+    expect([...(list?.querySelectorAll('option') ?? [])].map((o) => o.getAttribute('value'))).toEqual(branches);
+    expect(input).toHaveValue('');
+    fireEvent.change(input, { target: { value: 'fix/abc-095-x' } });
+    expect(within(dialog).getByRole('button', { name: 'Chạy' })).toBeEnabled();
+  });
+
+  it('shows a muted note when the branch lookup fails and still accepts a typed branch', async () => {
+    getJson.mockRejectedValueOnce(new ApiError(500, 'git ls-remote lỗi: boom'));
+    renderActions(reviewCard({ reviewKind: 'code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('git ls-remote lỗi: boom')).toBeInTheDocument();
+    const input = within(dialog).getByRole('textbox', { name: 'Nhánh PR' });
+    expect(input).toBeEnabled();
+    fireEvent.change(input, { target: { value: 'feature/manual' } });
+    expect(within(dialog).getByRole('button', { name: 'Chạy' })).toBeEnabled();
+  });
+
   it('asks for no branch before a design review', async () => {
     renderActions(reviewCard({ reviewKind: 'design' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('textbox', { name: 'Nhánh PR' })).toBeNull();
+    expect(getJson).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
     await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
     expect(postJson.mock.calls[0]?.[1]).toMatchObject({ action: 'review' });
