@@ -1,4 +1,6 @@
 import { useEffect, useId, useState } from 'react';
+import { BTN_GHOST } from '../../app/ui';
+import { ZoomButton, ZoomDialog } from './Zoom';
 
 // mermaid.render shares one DOM scratch area, so renders run one after another (a doc may hold many diagrams).
 let queue: Promise<unknown> = Promise.resolve();
@@ -11,9 +13,15 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
 type State = { status: 'loading' } | { status: 'done'; svg: string } | { status: 'error'; message: string };
 
 // Draws one ```mermaid block. mermaid is loaded only when this component mounts (the doc has such a block).
+const MIN_SCALE = 0.5;
+const MAX_SCALE = 4;
+const SCALE_STEP = 0.25;
+
 export function Mermaid({ code }: { code: string }) {
   const id = `wm-mmd-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const [state, setState] = useState<State>({ status: 'loading' });
+  const [zoomed, setZoomed] = useState(false);
+  const [scale, setScale] = useState(1);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,7 +54,36 @@ export function Mermaid({ code }: { code: string }) {
   if (state.status === 'loading') {
     return <p className="my-3 text-sm text-muted">Đang vẽ sơ đồ…</p>;
   }
-  // mermaid runs with securityLevel 'strict', so its SVG output is the only markup inserted here.
-  // biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid output under securityLevel 'strict'
-  return <div className="my-3 overflow-auto" dangerouslySetInnerHTML={{ __html: state.svg }} />;
+  const zoomBy = (delta: number) =>
+    setScale((current) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round((current + delta) * 100) / 100)));
+
+  return (
+    <div className="relative my-3">
+      <ZoomButton onClick={() => setZoomed(true)} />
+      {/* mermaid runs with securityLevel 'strict', so its SVG output is the only markup inserted here. */}
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid output under securityLevel 'strict' */}
+      <div className="overflow-auto" dangerouslySetInnerHTML={{ __html: state.svg }} />
+      <ZoomDialog open={zoomed} onOpenChange={setZoomed} title="Sơ đồ">
+        <div className="flex flex-none items-center gap-1 px-3 pb-2">
+          <button type="button" onClick={() => zoomBy(-SCALE_STEP)} className={BTN_GHOST}>
+            −
+          </button>
+          <button type="button" onClick={() => zoomBy(SCALE_STEP)} className={BTN_GHOST}>
+            +
+          </button>
+          <button type="button" onClick={() => setScale(1)} className={BTN_GHOST}>
+            100%
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto p-3">
+          <div
+            data-testid="zoom-content"
+            style={{ transform: `scale(${scale})`, transformOrigin: 'top left' }}
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: the same mermaid output under securityLevel 'strict'
+            dangerouslySetInnerHTML={{ __html: state.svg }}
+          />
+        </div>
+      </ZoomDialog>
+    </div>
+  );
 }

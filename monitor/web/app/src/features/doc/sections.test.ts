@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitSections } from './sections';
+import { headings, splitSections } from './sections';
 
 describe('splitSections', () => {
   it('splits before every level 1 and 2 heading and joins back to the source', () => {
@@ -36,5 +36,50 @@ describe('splitSections', () => {
   it('does not treat #tag (no space after #) as a heading', () => {
     const source = 'abc\n#tag\nxyz\n';
     expect(splitSections(source)).toEqual([source]);
+  });
+});
+
+describe('headings', () => {
+  it('lists headings of levels 1 to 3 only, in order, and ignores fenced code', () => {
+    const source = [
+      '# Một',
+      '',
+      '## Hai',
+      '',
+      '```md',
+      '# trong code',
+      '### cũng trong code',
+      '```',
+      '',
+      '### Ba',
+      '',
+      '#### Bốn',
+      '',
+      '~~~',
+      '## vẫn trong code',
+      '~~~',
+    ].join('\n');
+
+    expect(headings(source).map(({ level, text }) => [level, text])).toEqual([
+      [1, 'Một'],
+      [2, 'Hai'],
+      [3, 'Ba'],
+    ]);
+  });
+
+  it('keeps Vietnamese letters and turns spaces into hyphens', () => {
+    expect(headings('## Kết quả kiểm thử!').map((heading) => heading.id)).toEqual(['kết-quả-kiểm-thử']);
+  });
+
+  it('de-duplicates a repeated slug with -2 and -3', () => {
+    expect(headings('# A\n## A\n### A').map((heading) => heading.id)).toEqual(['a', 'a-2', 'a-3']);
+  });
+
+  it('never gives out an id twice, even when a later heading spells its suffix out', () => {
+    expect(headings('# A\n## A\n### A-2').map((heading) => heading.id)).toEqual(['a', 'a-2', 'a-2-2']);
+  });
+
+  it('strips a closing hash sequence from the text', () => {
+    expect(headings('## Kết quả ##')).toEqual([{ level: 2, text: 'Kết quả', id: 'kết-quả' }]);
   });
 });

@@ -306,7 +306,10 @@ const TABS_OF_CARD = { docs: [{ label: 'analysis.md', file: 'analysis.md' }], ha
 const PLAIN_CARD = { docs: [], hasLog: false, worktree: false };
 
 describe('card drawer', () => {
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
 
   it('shows the tabs the card has: Tổng quan and Giờ, plus Tài liệu, Log and Diff when it has them', async () => {
     renderDrawer([TABS_OF_CARD]);
@@ -362,5 +365,26 @@ describe('card drawer', () => {
 
     expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  });
+
+  it('the wide toggle fills the window and persists to localStorage', async () => {
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.className).toContain('inset-y-3');
+    expect(screen.getByRole('button', { name: 'Mở rộng' })).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mở rộng' }));
+
+    expect(dialog.className).toContain('inset-3');
+    expect(dialog.className).not.toContain('inset-y-3');
+    expect(localStorage.getItem('wm.drawer.wide')).toBe('1');
+    expect(screen.getByRole('button', { name: 'Thu nhỏ' })).toHaveAttribute('aria-pressed', 'true');
+
+    cleanup();
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+    expect(await screen.findByRole('button', { name: 'Thu nhỏ' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('dialog').className).toContain('inset-3');
   });
 });

@@ -81,6 +81,13 @@ type DialogActions = Pick<DialogApi, 'open' | 'close'>;
 const DialogStateContext = createContext<DialogRequest | null | undefined>(undefined);
 const DialogActionsContext = createContext<DialogActions | null>(null);
 
+// The drawer's wide toggle, read by the dialog inside it (the doc shows its table of contents only when wide).
+const DrawerWideContext = createContext(false);
+
+export function useDrawerWide(): boolean {
+  return useContext(DrawerWideContext);
+}
+
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<DialogRequest | null>(null);
   const actions = useMemo<DialogActions>(
@@ -153,8 +160,16 @@ const TAB = 'min-h-9 flex-none whitespace-nowrap rounded-xl px-3 text-sm font-se
 const TAB_SELECTED = 'bg-chip text-text';
 const TAB_IDLE = 'text-muted hover:bg-chip';
 
-// The drawer's top: the card key and title, the close button, and one tab per view of the card.
-function DrawerHeader({ request }: { request: CardScopedRequest }) {
+// The drawer's top: the card key and title, the wide toggle, the close button, and one tab per view of the card.
+function DrawerHeader({
+  request,
+  wide,
+  onToggleWide,
+}: {
+  request: CardScopedRequest;
+  wide: boolean;
+  onToggleWide: () => void;
+}) {
   const { key } = request;
   const card = useBoardCard(key);
   const { open } = useDialogActions();
@@ -165,9 +180,20 @@ function DrawerHeader({ request }: { request: CardScopedRequest }) {
           <div className="text-xs font-semibold text-muted">{key}</div>
           {card && <div className="truncate text-base font-bold">{card.title}</div>}
         </div>
-        <Dialog.Close aria-label="Đóng" className={BTN_GHOST}>
-          <Close />
-        </Dialog.Close>
+        <div className="flex flex-none items-start gap-1">
+          <button
+            type="button"
+            aria-pressed={wide}
+            aria-label={wide ? 'Thu nhỏ' : 'Mở rộng'}
+            onClick={onToggleWide}
+            className={BTN_GHOST}
+          >
+            {wide ? '⤡' : '⤢'}
+          </button>
+          <Dialog.Close aria-label="Đóng" className={BTN_GHOST}>
+            <Close />
+          </Dialog.Close>
+        </div>
       </div>
       <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto">
         {drawerTabs(key, card).map((tab) => {
@@ -193,8 +219,27 @@ function DrawerHeader({ request }: { request: CardScopedRequest }) {
 // Layers: header z-10, activity panel z-20, dialogs z-40 (above the sticky header), nested dialogs / menus /
 // popovers z-50 (they open from inside a dialog), toast z-60.
 // Card dialogs open as a right-side drawer; the global ones (report, agents, skill) stay centered.
-function contentClass(request: DialogRequest): string {
+const WIDE_KEY = 'wm.drawer.wide';
+
+function readWide(): boolean {
+  try {
+    return localStorage.getItem(WIDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeWide(wide: boolean): void {
+  try {
+    localStorage.setItem(WIDE_KEY, wide ? '1' : '0');
+  } catch {
+    // Storage can be blocked: the choice then lasts for this dialog only.
+  }
+}
+
+function contentClass(request: DialogRequest, wide: boolean): string {
   if ('key' in request) {
+    if (wide) return 'fixed inset-3 z-40 flex flex-col rounded-[20px] border border-line bg-panel text-text shadow-card';
     const width = request.kind === 'diff' ? 'w-[min(1200px,96vw)]' : 'w-[min(720px,96vw)]';
     return `fixed inset-y-3 right-3 z-40 flex flex-col ${width} rounded-[20px] border border-line bg-panel text-text shadow-card`;
   }
@@ -205,8 +250,16 @@ function contentClass(request: DialogRequest): string {
 // dialog and its queries abort. Closing unmounts it the same way.
 export function DialogHost() {
   const { current, close } = useDialog();
+  const [wide, setWide] = useState(readWide);
   const key = current ? JSON.stringify(current) : 'closed';
   const Current = current ? (DIALOGS[current.kind] as ComponentType<{ request: DialogRequest }>) : null;
+
+  const toggleWide = () => {
+    const next = !wide;
+    setWide(next);
+    writeWide(next);
+  };
+
   return (
     <Dialog.Root
       key={key}
@@ -218,16 +271,18 @@ export function DialogHost() {
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-[#2b2620]/30" />
         {current && Current && (
-          <Dialog.Content className={contentClass(current)} aria-describedby={undefined}>
+          <Dialog.Content className={contentClass(current, wide)} aria-describedby={undefined}>
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
-            {'key' in current && <DrawerHeader request={current} />}
-            <div className={'key' in current ? 'min-h-0 flex-1 overflow-auto' : undefined}>
-              <DialogLoadBoundary>
-                <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
-                  <Current request={current} />
-                </Suspense>
-              </DialogLoadBoundary>
-            </div>
+            <DrawerWideContext.Provider value={wide}>
+              {'key' in current && <DrawerHeader request={current} wide={wide} onToggleWide={toggleWide} />}
+              <div className={'key' in current ? 'min-h-0 flex-1 overflow-auto' : undefined}>
+                <DialogLoadBoundary>
+                  <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
+                    <Current request={current} />
+                  </Suspense>
+                </DialogLoadBoundary>
+              </div>
+            </DrawerWideContext.Provider>
           </Dialog.Content>
         )}
       </Dialog.Portal>

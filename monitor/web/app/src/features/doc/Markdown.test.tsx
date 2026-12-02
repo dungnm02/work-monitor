@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mermaid = vi.hoisted(() => ({
@@ -37,6 +37,27 @@ describe('Markdown', () => {
     expect(boxes).toHaveLength(2);
     expect(boxes[0]).toBeChecked();
     expect(boxes[1]).not.toBeChecked();
+  });
+
+  it('opens a table in a full-width zoom dialog with a sticky header', async () => {
+    render(<Markdown source={'| Mục | Trạng thái |\n| --- | --- |\n| Login | ok |'} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Phóng to' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('table')).toHaveClass('w-full');
+    expect(within(dialog).getByRole('columnheader', { name: 'Mục' })).toHaveClass('sticky');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('gives headings the same de-duplicated ids across sections', () => {
+    render(<Markdown source={'# A\n\ntext\n## A\n\n### A\n'} />);
+
+    expect(screen.getByRole('heading', { name: 'A', level: 1 })).toHaveAttribute('id', 'a');
+    expect(screen.getByRole('heading', { name: 'A', level: 2 })).toHaveAttribute('id', 'a-2');
+    expect(screen.getByRole('heading', { name: 'A', level: 3 })).toHaveAttribute('id', 'a-3');
   });
 
   it('shows raw HTML as text and never creates a script element', () => {

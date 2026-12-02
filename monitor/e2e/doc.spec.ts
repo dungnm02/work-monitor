@@ -35,3 +35,15 @@ test('a doc with a mermaid block draws an SVG diagram', async ({ page }) => {
   await openDoc(page, 'analysis.md');
   await expect(page.getByRole('dialog').locator('svg').first()).toBeVisible({ timeout: 15000 });
 });
+
+test('a doc opens wide with a table of contents, and stays wide after reload', async ({ page }) => {
+  await openDoc(page, 'review-findings.md');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Mở rộng' }).click();
+  await expect(dialog.getByRole('navigation', { name: 'Mục lục' })).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator('article[data-key="ABC-101"]')).toBeVisible();
+  await openDoc(page, 'review-findings.md');
+  await expect(page.getByRole('dialog').getByRole('navigation', { name: 'Mục lục' })).toBeVisible();
+});

@@ -3,7 +3,8 @@ import type { ExtraProps } from 'react-markdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Mermaid } from './Mermaid';
-import { splitSections } from './sections';
+import { headings, splitSections } from './sections';
+import { ZoomButton, ZoomDialog } from './Zoom';
 
 type CodeProps = ComponentPropsWithoutRef<'code'> & ExtraProps;
 
@@ -36,9 +37,6 @@ function Image({ src, alt }: ComponentPropsWithoutRef<'img'> & ExtraProps) {
 const components = {
   a: Link,
   img: Image,
-  h1: ({ children }: ComponentPropsWithoutRef<'h1'>) => <h1 className="mt-5 mb-2 text-[17px] font-bold">{children}</h1>,
-  h2: ({ children }: ComponentPropsWithoutRef<'h2'>) => <h2 className="mt-5 mb-2 text-[15px] font-bold">{children}</h2>,
-  h3: ({ children }: ComponentPropsWithoutRef<'h3'>) => <h3 className="mt-4 mb-1.5 text-sm font-bold">{children}</h3>,
   h4: ({ children }: ComponentPropsWithoutRef<'h4'>) => <h4 className="mt-3 mb-1 text-sm font-semibold">{children}</h4>,
   p: ({ children }: ComponentPropsWithoutRef<'p'>) => <p className="my-2">{children}</p>,
   ul: ({ children }: ComponentPropsWithoutRef<'ul'>) => <ul className="my-2 list-disc pl-5">{children}</ul>,
@@ -61,16 +59,55 @@ const components = {
       </pre>
     );
   },
-  table: ({ children }: ComponentPropsWithoutRef<'table'>) => (
-    <div className="my-3 overflow-auto">
-      <table className="border-collapse text-sm">{children}</table>
-    </div>
-  ),
+  table: TableBlock,
   th: ({ children }: ComponentPropsWithoutRef<'th'>) => (
-    <th className="border border-line px-2 py-1 text-left font-semibold">{children}</th>
+    <th className="sticky top-0 border border-line bg-panel px-2 py-1 text-left font-semibold">{children}</th>
   ),
   td: ({ children }: ComponentPropsWithoutRef<'td'>) => <td className="border border-line px-2 py-1">{children}</td>,
 };
+
+// A table with a ⤢ button; the nested dialog repeats it at full width, with the sticky header.
+function TableBlock({ children }: ComponentPropsWithoutRef<'table'>) {
+  const [zoomed, setZoomed] = useState(false);
+  return (
+    <div className="relative my-3">
+      <ZoomButton onClick={() => setZoomed(true)} />
+      <div className="overflow-auto">
+        <table className="border-collapse text-sm">{children}</table>
+      </div>
+      <ZoomDialog open={zoomed} onOpenChange={setZoomed} title="Bảng">
+        <div className="min-h-0 flex-1 overflow-auto p-3">
+          <table className="w-full border-collapse text-sm">{children}</table>
+        </div>
+      </ZoomDialog>
+    </div>
+  );
+}
+
+// h1–h3 take their ids from the full document's heading list, in order, so TOC links resolve. `headings()` sees only
+// ATX headings: a setext heading or one inside a quote/list (react-markdown still draws those) shifts the ids after it.
+function sectionComponents(ids: string[]) {
+  let next = 0;
+  const takeId = () => ids[next++];
+  return {
+    ...components,
+    h1: ({ children }: ComponentPropsWithoutRef<'h1'>) => (
+      <h1 id={takeId()} className="mt-5 mb-2 text-[17px] font-bold">
+        {children}
+      </h1>
+    ),
+    h2: ({ children }: ComponentPropsWithoutRef<'h2'>) => (
+      <h2 id={takeId()} className="mt-5 mb-2 text-[15px] font-bold">
+        {children}
+      </h2>
+    ),
+    h3: ({ children }: ComponentPropsWithoutRef<'h3'>) => (
+      <h3 id={takeId()} className="mt-4 mb-1.5 text-sm font-bold">
+        {children}
+      </h3>
+    ),
+  };
+}
 
 function isMermaidNode(className: unknown): boolean {
   const list = Array.isArray(className) ? className.map(String) : [String(className ?? '')];
@@ -103,9 +140,9 @@ function whenIdle(fn: () => void): () => void {
   return () => clearTimeout(id);
 }
 
-const Section = memo(function Section({ text }: { text: string }) {
+const Section = memo(function Section({ text, ids }: { text: string; ids: string[] }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+    <ReactMarkdown remarkPlugins={[remarkGfm]} components={sectionComponents(ids)}>
       {text}
     </ReactMarkdown>
   );
@@ -113,7 +150,19 @@ const Section = memo(function Section({ text }: { text: string }) {
 
 // Markdown of an agent doc. GFM (tables, task lists, strikethrough) on; raw HTML and unsafe links are never active.
 export function Markdown({ source }: { source: string }) {
-  const sections = useMemo(() => splitSections(source), [source]);
+  const { sections, sectionIds } = useMemo(() => {
+    const sections = splitSections(source);
+    // One heading list for the whole doc keeps duplicate ids stable across sections.
+    const all = headings(source);
+    let from = 0;
+    const sectionIds = sections.map((text) => {
+      const count = headings(text).length;
+      const ids = all.slice(from, from + count).map((heading) => heading.id);
+      from += count;
+      return ids;
+    });
+    return { sections, sectionIds };
+  }, [source]);
   const firstEnd = sectionsUpTo(sections, 0, FIRST_BYTES);
   // `progress` belongs to one source: after the source changes, the first batch is shown until new batches arrive.
   const [progress, setProgress] = useState({ source, end: firstEnd });
@@ -140,7 +189,7 @@ export function Markdown({ source }: { source: string }) {
       {sections.slice(0, end).map((text, i) => (
         // Sections only ever append, so the index is a stable key.
         // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
-        <Section key={i} text={text} />
+        <Section key={i} text={text} ids={sectionIds[i] ?? []} />
       ))}
     </div>
   );

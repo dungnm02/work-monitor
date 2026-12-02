@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mermaid = vi.hoisted(() => ({
@@ -33,6 +33,26 @@ describe('Mermaid', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Sơ đồ lỗi: Parse error on line 1');
     expect(container.querySelector('pre')).toHaveTextContent('flowchart TD; A-->');
+  });
+
+  it('opens a zoom overlay whose buttons change the scale', async () => {
+    mermaid.render.mockResolvedValue({ svg: '<svg data-testid="diagram"></svg>' });
+    render(<Mermaid code="flowchart TD; A-->B" />);
+    await screen.findByTestId('diagram');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Phóng to' }));
+    const dialog = screen.getByRole('dialog');
+    const content = within(dialog).getByTestId('zoom-content');
+    expect(content.style.transform).toBe('scale(1)');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '+' }));
+    expect(content.style.transform).toBe('scale(1.25)');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '100%' }));
+    expect(content.style.transform).toBe('scale(1)');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '−' }));
+    expect(content.style.transform).toBe('scale(0.75)');
   });
 
   it('does not insert a stale SVG after unmount', async () => {
