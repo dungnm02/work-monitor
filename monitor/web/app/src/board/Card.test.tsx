@@ -30,6 +30,11 @@ describe('Card', () => {
     expect(screen.getByText('Analyze')).toBeInTheDocument();
   });
 
+  it.each(['design', 'code'] as const)('names a review card by what it reviews: %s', (reviewKind) => {
+    renderCard({ ...abc101(), type: 'review', reviewKind });
+    expect(screen.getByText(`Review ${reviewKind}`)).toBeInTheDocument();
+  });
+
   it('opens Jira and Confluence links only with http(s) and safe rel', () => {
     renderCard(abc101());
     const link = screen.getByRole('link', { name: /BA 1/ });

@@ -51,6 +51,11 @@ export const CardSchema = z
     reason: z.string().nullish(),
     step: z.string().nullish(),
     stepLabel: z.string().nullish(),
+    // Action ids this card may run (server.js). A card without the list shows every action.
+    actions: z.array(z.string()).optional(),
+    // Review cards only: what is reviewed (design page or PR code), and the parent Task Review.
+    reviewKind: z.enum(['design', 'code']).nullish(),
+    parentKey: z.string().nullish(),
     phases: z.array(PhaseSchema),
     // The task's own status on Jira (the parent in the transition dialog).
     statusCategory: z.enum(['new', 'indeterminate', 'done']).optional(),

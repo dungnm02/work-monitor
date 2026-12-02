@@ -54,14 +54,18 @@ export function CardActions({ card }: { card: Card }) {
   if (!menu || card.column === 'done') return null;
 
   const { key } = card;
+  // The server sends card.actions for every card; a card without it shows every action.
+  const allowed = (id: string) => !card.actions || card.actions.includes(id);
+  // A code review fetches a PR branch, so the note dialog asks for it.
+  const needsBranch = (action: string) => action === 'review' && card.type === 'review' && card.reviewKind === 'code';
   const label = (id: string) => menu.actions.find((a) => a.id === id)?.label ?? id;
   const skillOf = (id: string) => menu.actions.find((a) => a.id === id)?.skill ?? '';
-  const run = (note: string) => {
+  const run = (note: string, branch?: string) => {
     if (!request) return;
     tracked(
       `Chạy ${request.action} · ${key}`,
       '/api/run',
-      { key, action: request.action, note, session: request.session },
+      { key, action: request.action, note, session: request.session, branch },
       'Không chạy được agent',
       { kind: 'run', key },
     );
@@ -89,7 +93,14 @@ export function CardActions({ card }: { card: Card }) {
       </Btn>
     </>
   ) : null;
-  const note = <RunNoteDialog request={request} onClose={() => setRequest(null)} onSubmit={run} />;
+  const note = (
+    <RunNoteDialog
+      request={request}
+      branchRequired={request !== null && needsBranch(request.action)}
+      onClose={() => setRequest(null)}
+      onSubmit={run}
+    />
+  );
 
   if (card.running) {
     return (
@@ -105,8 +116,8 @@ export function CardActions({ card }: { card: Card }) {
     );
   }
 
-  const resumable = card.resumable ?? [];
-  const suggest = card.suggest ?? null;
+  const resumable = (card.resumable ?? []).filter(allowed);
+  const suggest = card.suggest && allowed(card.suggest) ? card.suggest : null;
   const cont = suggest !== null && resumable.includes(suggest);
   const primary = suggest ? (
     <Btn primary title={`${skillOf(suggest)}${cont ? ' · Tiếp tục phiên trước' : ''}`} onClick={() => setRequest({ key, action: suggest })}>
@@ -118,7 +129,7 @@ export function CardActions({ card }: { card: Card }) {
   // One group per agent, in the order the actions come; actions of switched-off agents are left out.
   const groups = new Map<string, Action[]>();
   for (const a of menu.actions) {
-    if (menu.offAgents.includes(a.skill)) continue;
+    if (menu.offAgents.includes(a.skill) || !allowed(a.id)) continue;
     groups.set(a.skill, [...(groups.get(a.skill) ?? []), a]);
   }
   const item = (id: string, text: string, session?: 'new') => (
