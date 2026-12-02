@@ -17,44 +17,51 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const ACTIONS = {
   analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true },
   options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án', docs: true },
-  design: { skill: 'solution-designer', input: 'mode=write', label: 'Viết design', docs: true },
-  'design-check': { skill: 'design-reviewer', input: 'mode=pre-check', label: 'Soát design', review: true, docs: true },
-  'revise-design': { skill: 'solution-designer', input: 'mode=revise source=design-review.md', label: 'Sửa design', docs: true },
-  'plan-ui': { skill: 'plan-writer', input: 'mode=write scope=ui', label: 'Plan UI', docs: true },
-  'plan-full': { skill: 'plan-writer', input: 'mode=write scope=full', label: 'Plan full', docs: true },
-  'plan-critique': { skill: 'plan-writer', input: 'mode=critique', label: 'Phản biện plan', review: true, docs: true },
+  design: { skill: 'solution-designer', input: 'mode=write', label: 'Design', docs: true },
+  plan: { skill: 'plan-writer', input: 'mode=write', label: 'Plan', docs: true },
   implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true },
-  'self-review': { skill: 'code-reviewer', input: 'mode=self', label: 'Review chéo', review: true, diff: true },
-  fix: { skill: 'code-implementer', input: 'mode=fix source=review-findings.md', label: 'Sửa theo review', verify: true },
   'test-checklist': { skill: 'test-assistant', input: 'mode=checklist', label: 'Checklist test' },
+  // Input and diff depend on what is reviewed: see reviewRun().
+  review: { skill: 'reviewer', label: 'Review', review: true, docs: true },
 };
 
-const SUGGEST = { P2: 'options', P3: 'design', P9: 'test-checklist', P10: 'test-checklist' };
-// Steps reported by 2 skills: decide by skill + first word of mode (agents may write "write (scope ui)").
-// Unknown / missing mode -> default = the earliest missing check. Real keys always contain a space.
-const PLAN = { 'plan-writer critique': 'implement', default: 'plan-critique' };
-const BY_SKILL = {
-  P4: { 'design-reviewer pre-check': 'revise-design', default: 'design-check' },
-  P5: PLAN,
-  P7: PLAN,
-  P8: { 'code-reviewer self': 'fix', default: 'self-review' },
-};
-// Nits do not count; missing / malformed counts -> not clean (falls back to `fix`).
+const REVIEW_TARGETS = ['design', 'plan', 'code'];
+// The review input names its target; the diff is read only for code (design and plan are documents).
+function reviewRun(target) {
+  if (!REVIEW_TARGETS.includes(target)) throw new Error(`Đối tượng review không hợp lệ: ${target}`);
+  return { input: `mode=self target=${target}`, diff: target === 'code' };
+}
+
+// Nits do not count; missing / malformed counts -> not clean.
 const cleanReview = (f) => !!f && ['blocker', 'major', 'minor'].every((k) => f[k] === 0);
-// Pre-check: only Blocker/Major block; Minor/Nit go on to the plan.
+// Design and plan: only Blocker/Major block; Minor/Nit go on.
 const noBlockers = (f) => !!f && f.blocker === 0 && f.major === 0;
+// Reviewer verdict per target: the next step when clean, else the action that fixes the findings.
+const AFTER_REVIEW = {
+  design: { clean: noBlockers, next: 'plan', fix: 'design' },
+  plan: { clean: noBlockers, next: 'implement', fix: 'plan' },
+  code: { clean: cleanReview, next: 'test-checklist', fix: 'implement' },
+};
 function suggestAction(card) {
   if (card.column === 'todo') return 'analyze';
-  // Fast lane: an all-S analysis skips the design steps (they stay in the ⋯ menu).
-  if (card.step === 'P2' && card.size === 'S') return 'plan-full';
-  const mode = String(card.mode || '').trim().split(/\s+/)[0];
-  // The design revision is not a step of its own; after it the plan can be written.
-  if (card.skill === 'solution-designer' && mode === 'revise') return 'plan-full';
-  const bySkill = BY_SKILL[card.step];
-  if (!bySkill) return SUGGEST[card.step] || null;
-  if (card.step === 'P8' && card.skill === 'code-reviewer' && mode === 'self' && cleanReview(card.findings)) return 'test-checklist';
-  if (card.step === 'P4' && card.skill === 'design-reviewer' && mode === 'pre-check' && noBlockers(card.findings)) return 'plan-full';
-  return bySkill[`${card.skill} ${mode}`] || bySkill.default;
+  // Fast lane: an all-S analysis goes straight to the plan.
+  if (card.step === 'P2') return card.size === 'S' ? 'plan' : 'options';
+  if (card.step === 'P3') return 'design';
+  if (card.step === 'P9' || card.step === 'P10') return 'test-checklist';
+  if (!['P4', 'P7', 'P8'].includes(card.step)) return null;
+  // A writer skill just finished its output: review it.
+  if (card.skill !== 'reviewer') return 'review';
+  const rule = AFTER_REVIEW[card.target];
+  if (!rule) return null;
+  return rule.clean(card.findings) ? rule.next : rule.fix;
+}
+
+const WRITER_TARGET = { 'solution-designer': 'design', 'plan-writer': 'plan', 'code-implementer': 'code' };
+// What a Review run reviews: the reviewer's own target, else the skill that wrote the output, else the phase.
+function reviewTarget(card) {
+  if (card.skill === 'reviewer' && REVIEW_TARGETS.includes(card.target)) return card.target;
+  if (WRITER_TARGET[card.skill]) return WRITER_TARGET[card.skill];
+  return card.phase === 'design' ? 'design' : 'code';
 }
 
 function slugify(title) {
@@ -310,10 +317,11 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
   const timeoutMin = config.timeoutMin || 60;
 
-  function start({ key, title, action: actionId, note, session }) {
+  function start({ key, title, action: actionId, note, session, target }) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
-    const action = ACTIONS[actionId];
-    if (!action) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
+    const known = ACTIONS[actionId];
+    if (!known) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
+    const action = actionId === 'review' ? { ...known, ...reviewRun(target) } : known;
     const agent = agentSettings(config.agentsFile, action.skill, action.review ? config.reviewHarness : config.harness);
     if (!agent.enabled) throw new Error(`Agent ${action.skill} đang tắt — bật lại trong ⚙ Agents`);
     if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
@@ -534,4 +542,4 @@ function runnerConfigFromEnv(env = process.env) {
   };
 }
 
-module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, copyLocalFiles, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };
+module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, reviewTarget, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, copyLocalFiles, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };

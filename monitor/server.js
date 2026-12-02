@@ -13,7 +13,7 @@ const { parseSkill, applyEdits } = require('./lib/skill-form');
 const { DATE_RE, localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, dayDrafts, jiraStarted, stepEnded, shouldPrompt } = require('./lib/time');
 const { mdToHtml } = require('./lib/markdown');
 const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext } = require('./lib/task-context');
-const { ACTIONS, KEY_RE, suggestAction, createRunner, runnerConfigFromEnv } = require('./lib/runner');
+const { ACTIONS, KEY_RE, suggestAction, reviewTarget, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 const { harnessNames, HARNESSES } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
 const { webBuildStatus, webBuildInputs } = require('./lib/web-build');
@@ -495,7 +495,8 @@ const server = http.createServer(async (req, res) => {
           if (!check.ok) return send(res, 409, check);
         }
         const note = typeof body.note === 'string' ? body.note.slice(0, 4000) : '';
-        const info = runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue' });
+        const target = body.action === 'review' ? reviewTarget(card) : undefined;
+        const info = runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', target });
         return send(res, 200, { ok: true, ...info });
       }
       if (url.pathname === '/api/open-editor') {
