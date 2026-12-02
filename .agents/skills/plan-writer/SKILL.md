@@ -1,6 +1,6 @@
 ---
 name: plan-writer
-description: Write, critique or update PLAN.md — the detailed coding plan (files to change, approach, API, test plan) derived from the approved design (or an all-S analysis), before any agent writes code. Use before implementation, to critique a plan, or when review comments require a design change.
+description: Write PLAN.md — the detailed coding plan (files to change, approach, API, test plan) derived from the approved design (or an all-S analysis), before any agent writes code. Use before implementation.
 ---
 
 # plan-writer
@@ -8,15 +8,14 @@ description: Write, critique or update PLAN.md — the detailed coding plan (fil
 Read `AGENTS.md` first. **Do not write code.**
 
 ## Input
-- Task key + approved design (`.agent-work/<TASK-KEY>/design.md` or a link) + `analysis.md`. Fast lane: when `analysis.md` rates every Complexity row S and there is no design, plan from `analysis.md` alone (scope `full`).
-- Mode: `write` · `critique` · `update`.
-- Scope (for `write`): `ui` (layout, components, styling, mock data only — design not yet approved) · `full`.
+- Task key + approved design (`.agent-work/<TASK-KEY>/design.md` or a link) + `analysis.md`. Fast lane: when `analysis.md` rates every Complexity row S and there is no design, plan from `analysis.md` alone.
+- Mode: `write`.
 
 ## Mode `write`
 Read the relevant code, then write `.agent-work/<TASK-KEY>/PLAN.md`:
 
 ```markdown
-# PLAN <TASK-KEY> — scope: ui | full
+# PLAN <TASK-KEY>
 ## 1. Context — 3–5 lines, list the applicable AC-x
 ## 2. Files to change / create
 | File | Change / Create | Reason |
@@ -26,15 +25,10 @@ Read the relevant code, then write `.agent-work/<TASK-KEY>/PLAN.md`:
 ## 6. Test plan — unit tests to write + cases for manual self-test
 ## 7. Out of scope — what will NOT be done
 ```
-Scope `ui`: section 4 says "uses mocks"; do not touch state management / API / shared code.
+
+If `.agent-work/<TASK-KEY>/review-plan.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output.
+
 When done, stop and wait for human approval.
-
-## Mode `critique`
-Read `PLAN.md` as a tough reviewer. **Do not edit the plan.** List: missed ACs · missing / extra files · risky steps · extra scope · missing tests.
-Output `plan-critique.md`.
-
-## Mode `update`
-Extra input: review comments of type **Design** (from `pr-triage.md`). **Update** `PLAN.md`, marking changed parts with `> [Updated in review round N]`. Stop and wait for human approval.
 
 ## Stop and report to a human when
 - The design and the ACs contradict each other.
@@ -52,7 +46,4 @@ Use `step` from the table below (omit it when the table shows —). `status`: `n
 
 | Mode | status | step | next |
 |---|---|---|---|
-| `write (scope ui)` | `needs-human` | P5 | Review PLAN.md |
-| `write (scope full)` | `needs-human` | P7 | Review PLAN.md |
-| `critique` | `needs-human` | P5 (scope ui) or P7 (scope full) | Read plan-critique.md |
-| `update` | `needs-human` | — | Approve updated PLAN.md |
+| `write` | `needs-human` | P7 | Review PLAN.md |
