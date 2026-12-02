@@ -13,6 +13,7 @@
     "start": "node --env-file-if-exists=monitor/.env monitor/server.js",
     "start:home": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/home.env monitor/server.js",
     "start:company": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/company.env monitor/server.js",
+    "demo": "node monitor/demo/start.cjs",
     "doctor": "node --env-file-if-exists=monitor/.env monitor/doctor.js",
     "doctor:home": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/home.env monitor/doctor.js",
     "doctor:company": "node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/company.env monitor/doctor.js",
