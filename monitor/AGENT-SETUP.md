@@ -91,6 +91,8 @@ node monitor/install-hooks.js <harness> [<harness> ...]
 
 The board can limit `claude` and `gemini` per action. Harnesses whose adapter says `permissions.scoped: false` decide their own permissions, so the board only shows a warning for them. Currently: `codex`, `opencode` (see `monitor/lib/harnesses/<name>.js`).
 
+When the runner sets `RUNNER_OPENCODE_AUTO=1`, `opencode` gets `--auto`: declare `shell` and `verify` as the effective headless behaviour (approved unless a deny rule matches), because the deny rules in the OpenCode config still win.
+
 For each such harness the human named:
 1. Follow that adapter's `permissions.inspect` text. It is read-only: **never change the harness's config.**
 2. Fill `~/.work-monitor/harnesses.json` (or the path in `WORK_MONITOR_HARNESSES`) with exactly this shape, merging with entries already there:

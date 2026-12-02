@@ -1,0 +1,182 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+// Self-test of the new UI on the demo board (port 4318). No ▶ / Run is clicked: these specs never start an agent.
+const SHOTS = path.join(__dirname, '.tmp', 'shots');
+
+async function shot(page: Page, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+}
+
+// The card's title button opens the drawer (the key above it is a link, not a button).
+async function openCard(page: Page, key: string): Promise<Locator> {
+  const card = page.locator(`article[data-key="${key}"]`);
+  await expect(card).toBeVisible();
+  await card.locator('button').first().click();
+  return page.getByRole('dialog');
+}
+
+test('doc wide + TOC', async ({ page }) => {
+  await page.goto('/');
+  await openCard(page, 'ABC-101');
+  await page.getByRole('tab', { name: 'Tài liệu' }).click();
+
+  const drawer = page.getByRole('dialog', { name: 'Tài liệu' });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: 'Mở rộng' }).click();
+  await expect(drawer.getByRole('button', { name: 'Thu nhỏ' })).toHaveAttribute('aria-pressed', 'true');
+
+  const toc = drawer.getByRole('navigation', { name: 'Mục lục' });
+  await expect(toc).toBeVisible();
+  const entries = toc.locator('li button');
+  expect(await entries.count()).toBeGreaterThanOrEqual(6);
+  const last = entries.last();
+  const lastText = (await last.textContent())?.trim() ?? '';
+  await last.click();
+  await expect(drawer.getByRole('heading', { name: lastText, exact: true }).last()).toBeInViewport();
+
+  await page.reload();
+  const card = page.locator('article[data-key="ABC-101"]');
+  await expect(card).toBeVisible();
+  await card.locator('button').first().click();
+  await page.getByRole('tab', { name: 'Tài liệu' }).click();
+  const reopened = page.getByRole('dialog', { name: 'Tài liệu' });
+  await expect(reopened.getByRole('button', { name: 'Thu nhỏ' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(reopened.getByRole('navigation', { name: 'Mục lục' })).toBeVisible();
+
+  await shot(page, 'doc-wide-toc');
+});
+
+test('zoom', async ({ page }) => {
+  await page.goto('/');
+  const drawer = await openCard(page, 'ABC-101');
+  // The Tài liệu tab shows only the first doc; design.md opens from the doc chip in the overview.
+  await drawer.locator('[title="design.md"]').click();
+
+  const doc = page.getByRole('dialog', { name: 'Tài liệu' });
+  await expect(doc.getByRole('heading', { name: /design\.md · ABC-101/ })).toBeVisible();
+  const mermaidBlock = doc.locator('div.relative.my-3').filter({ has: page.locator('svg') }).first();
+  await expect(mermaidBlock.locator('svg')).toBeVisible({ timeout: 30_000 });
+
+  await mermaidBlock.getByRole('button', { name: 'Phóng to' }).click();
+  const zoom = page.getByRole('dialog', { name: 'Sơ đồ' });
+  await expect(zoom).toBeVisible();
+  const content = zoom.locator('[data-testid="zoom-content"]');
+  await zoom.getByRole('button', { name: '+', exact: true }).click();
+  await zoom.getByRole('button', { name: '+', exact: true }).click();
+  await expect(content).toHaveCSS('transform', 'matrix(1.5, 0, 0, 1.5, 0, 0)');
+
+  // Escape closes only the topmost (zoom) dialog; the drawer stays open.
+  await page.keyboard.press('Escape');
+  await expect(zoom).toBeHidden();
+  await expect(doc).toBeVisible();
+
+  // The same block for a table: its header stays sticky inside the zoom dialog.
+  const tableBlock = doc.locator('div.relative.my-3').filter({ has: page.locator('table') }).first();
+  await tableBlock.getByRole('button', { name: 'Phóng to' }).click();
+  const tableZoom = page.getByRole('dialog', { name: 'Bảng' });
+  await expect(tableZoom).toBeVisible();
+  await expect(tableZoom.locator('th').first()).toHaveCSS('position', 'sticky');
+
+  await shot(page, 'zoom');
+});
+
+test('diff ignore', async ({ page }) => {
+  await page.goto('/');
+  const drawer = await openCard(page, 'ABC-102');
+  await drawer.getByRole('tab', { name: 'Diff' }).click();
+
+  const diff = page.getByRole('dialog', { name: 'Diff' });
+  await expect(diff.getByRole('heading', { name: /Diff · ABC-102/ })).toBeVisible();
+  await expect(diff.getByRole('button', { name: /src\/app\.ts/ })).toBeVisible();
+  await expect(diff.getByRole('button', { name: /src\/order-filter\.ts/ })).toBeVisible();
+  await expect(diff.getByRole('button', { name: /src\/filter\.ts/ })).toBeVisible();
+  await expect(diff.getByRole('button', { name: /\.agent-work|dist\/|coverage\// })).toHaveCount(0);
+
+  await shot(page, 'diff-ignore');
+});
+
+test('review patch', async ({ page }) => {
+  await page.goto('/');
+  const drawer = await openCard(page, 'ABC-112');
+  await drawer.getByRole('tab', { name: 'Diff' }).click();
+
+  const diff = page.getByRole('dialog', { name: 'Diff' });
+  await expect(diff.getByRole('heading', { name: /Diff · ABC-112/ })).toBeVisible();
+  await expect(diff.getByRole('button', { name: /src\/theme\.ts/ })).toBeVisible();
+  await expect(diff.getByRole('button', { name: /src\/dark-mode\.ts/ })).toBeVisible();
+
+  await shot(page, 'review-patch');
+});
+
+test('PR branch suggestions', async ({ page }) => {
+  await page.goto('/');
+  const card = page.locator('article[data-key="ABC-112"]');
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: /Chạy agent/ }).click();
+  await expect(page.getByRole('menuitem')).toHaveCount(1);
+  await page.getByRole('menuitem').first().click();
+
+  const dialog = page.getByRole('dialog');
+  // The input is a textbox until the branch list arrives, then a combobox: label it, not the role.
+  const branch = dialog.getByLabel('Nhánh PR');
+  await expect(branch).toBeVisible();
+  await expect(dialog.locator('datalist option')).toHaveCount(2);
+  const suggestions = await dialog.locator('datalist option').evaluateAll((options) =>
+    options.map((option) => (option as HTMLOptionElement).value).sort(),
+  );
+  expect(suggestions).toEqual(['feature/ABC-095-dark-mode', 'fix/ABC-095-contrast']);
+
+  const runButton = dialog.getByRole('button', { name: 'Chạy' });
+  await expect(runButton).toBeDisabled();
+  await branch.fill('feature/ABC-095-dark-mode');
+  await expect(runButton).toBeEnabled();
+
+  // Close without starting anything.
+  await dialog.getByRole('button', { name: 'Huỷ' }).click();
+  await expect(dialog).toBeHidden();
+  await shot(page, 'pr-branch-suggestions');
+});
+
+test('agents UI', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Agents' }).click();
+  let dialog = page.getByRole('dialog');
+  const row = dialog.locator('[data-agent="code-implementer"]');
+  await expect(row).toBeVisible();
+
+  const input = row.getByLabel('Agent của harness (tuỳ chọn)');
+  await input.fill('coder');
+  const saved = page.waitForResponse((res) => res.url().endsWith('/api/agents') && res.request().method() === 'POST');
+  await input.blur();
+  expect((await saved).ok()).toBe(true);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Agents' }).click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-agent="code-implementer"]').getByLabel('Agent của harness (tuỳ chọn)')).toHaveValue('coder');
+
+  // Clear it back (demo agents file only).
+  const reopened = dialog.locator('[data-agent="code-implementer"]').getByLabel('Agent của harness (tuỳ chọn)');
+  await reopened.fill('');
+  const cleared = page.waitForResponse((res) => res.url().endsWith('/api/agents') && res.request().method() === 'POST');
+  await reopened.blur();
+  expect((await cleared).ok()).toBe(true);
+  await expect
+    .poll(async () => {
+      const state = await (await page.request.get('/api/state')).json();
+      return state.runner.agents.find((agent: { name: string }) => agent.name === 'code-implementer').agent || '';
+    })
+    .toBe('');
+
+  await shot(page, 'agents-ui');
+});
+
+test('review design card', async ({ page }) => {
+  await page.goto('/');
+  const drawer = await openCard(page, 'ABC-111');
+  await expect(drawer.locator('[title="review-design.md"]')).toBeVisible();
+  await shot(page, 'review-design-card');
+});
