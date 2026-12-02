@@ -17,6 +17,6 @@
 
     { "key": "ABC-110", "summary": "Review ABC-090 Upload avatar", "subtask": false, "statusCategory": "indeterminate" },
     { "key": "ABC-111", "summary": "Review Implement — ABC-090 Upload avatar", "subtask": true, "statusCategory": "indeterminate", "parentKey": "ABC-110", "oe": 7200, "remaining": 7200 },
-    { "key": "ABC-112", "summary": "Review Design — ABC-095 Dark mode", "subtask": true, "statusCategory": "new", "parentKey": "ABC-113" }
+    { "key": "ABC-112", "summary": "Review Design — ABC-095 Dark mode", "subtask": true, "statusCategory": "new", "parentKey": "ABC-110" }
   ]
 }

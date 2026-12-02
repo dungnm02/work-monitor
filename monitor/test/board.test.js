@@ -16,7 +16,7 @@ test('classify: only parent tasks and in-progress review sub-tasks become cards'
   assert.equal(byKey['ABC-106'], null, 'Analyze sub-task hidden');
   assert.equal(byKey['ABC-110'], null, 'Task Review parent is a container');
   assert.equal(byKey['ABC-111'], 'review', 'review sub-task in progress');
-  assert.equal(byKey['ABC-112'], null, 'review sub-task still To Do stays hidden');
+  assert.equal(byKey['ABC-112'], 'review', 'review sub-task still To Do is a card too');
 });
 
 test('classify: parent review container vs review mid-title (WM-10)', () => {
@@ -618,11 +618,72 @@ test('flow: a parent already In Progress gets no parent item; a fully Done card 
   assert.deepEqual(buildBoard({ sprint: {}, issues: finished, events: [] }).cards.find((c) => c.key === 'G-1').proposals, []);
 });
 
-test('flow: a review card never gets a parent item, even when moved to done', () => {
-  const issues = [task('R-1'), sub('R-8', 'Review Implement — R-1 x', 'indeterminate', 'R-1')];
+test('flow: a review card proposes its own Task Review parent (not a Task (cha)) when moved to done', () => {
+  const issues = [{ key: 'R-1', summary: 'Review ABC-090 avatar', subtask: false, statusCategory: 'indeterminate' }, sub('R-8', 'Review Implement — R-1 x', 'indeterminate', 'R-1')];
   const card = buildBoard({ sprint: {}, issues, events: [ev('R-8', '2026-11-30T10:00:00Z', 'move', { column: 'done' })] }).cards.find((c) => c.key === 'R-8');
   assert.equal(card.type, 'review');
-  assert.deepEqual(card.proposals, []);
+  assert.deepEqual(card.proposals, [
+    { issue: 'R-8', label: 'Review Implement — R-1 x', to: 'done' },
+    { issue: 'R-1', label: 'Task Review (cha)', to: 'done' },
+  ]);
+});
+
+// Review flow (docs/superpowers/plans/2026-12-02-review-flow.md): review sub-tasks are cards from To Do on,
+// with their own proposals; the Task Review parent is a container that only takes part in the status changes.
+const reviewParent = (statusCategory = 'new') => ({ key: 'RV-1', summary: 'Review ABC-090 avatar', subtask: false, statusCategory });
+const reviewSub = (key, summary, statusCategory, parentKey = 'RV-1') => sub(key, summary, statusCategory, parentKey);
+const reviewCard = (issues, events, key) => buildBoard({ sprint: {}, issues, events }).cards.find((c) => c.key === key);
+
+test('review: a To Do review sub-task is a card in the todo column, with reviewKind and parentKey; WIP does not count it', () => {
+  const issues = [reviewParent(), reviewSub('RV-2', 'Review Design — ABC-095', 'new'), reviewSub('RV-3', 'Review Implement — ABC-090', 'new'), task('RV-9')];
+  const b = buildBoard({ sprint: {}, issues, events: [] });
+  const design = b.cards.find((c) => c.key === 'RV-2');
+  assert.deepEqual([design.type, design.column, design.reviewKind, design.parentKey], ['review', 'todo', 'design', 'RV-1']);
+  assert.equal(b.cards.find((c) => c.key === 'RV-3').reviewKind, 'code', 'no "design" in the summary -> code');
+  assert.equal(b.cards.find((c) => c.key === 'RV-9').reviewKind, null, 'task cards have no review kind');
+  assert.equal(b.cards.find((c) => c.key === 'RV-9').parentKey, null);
+  assert.equal(b.cards.some((c) => c.key === 'RV-1'), false, 'Task Review parent is a container');
+  assert.equal(b.wip.reviews, 0, 'To Do reviews do not take a WIP slot');
+});
+
+test('review: moved out of To Do -> sub-task and Task Review parent In Progress', () => {
+  const issues = [reviewParent(), reviewSub('RV-2', 'Review Design — ABC-095', 'new')];
+  const card = reviewCard(issues, [ev('RV-2', '2026-12-02T10:00:00Z', 'move', { column: 'ai' })], 'RV-2');
+  assert.deepEqual(card.proposals, [
+    { issue: 'RV-2', label: 'Review Design — ABC-095', to: 'indeterminate' },
+    { issue: 'RV-1', label: 'Task Review (cha)', to: 'indeterminate' },
+  ]);
+});
+
+test('review: parent already In Progress -> only the sub-task moves', () => {
+  const issues = [reviewParent('indeterminate'), reviewSub('RV-2', 'Review Design — ABC-095', 'new')];
+  const card = reviewCard(issues, [ev('RV-2', '2026-12-02T10:00:00Z', 'move', { column: 'ai' })], 'RV-2');
+  assert.deepEqual(card.proposals, [{ issue: 'RV-2', label: 'Review Design — ABC-095', to: 'indeterminate' }]);
+});
+
+test('review: To Do column proposes nothing', () => {
+  const issues = [reviewParent(), reviewSub('RV-2', 'Review Design — ABC-095', 'new')];
+  assert.deepEqual(reviewCard(issues, [], 'RV-2').proposals, []);
+});
+
+test('review: done column -> sub-task Done; parent Done only when every other review sub-task is Done', () => {
+  const open = [reviewParent('indeterminate'), reviewSub('RV-2', 'Review Design — ABC-095', 'indeterminate'), reviewSub('RV-3', 'Review Implement — ABC-090', 'new')];
+  const done = [ev('RV-2', '2026-12-02T10:00:00Z', 'move', { column: 'done' })];
+  assert.deepEqual(reviewCard(open, done, 'RV-2').proposals, [{ issue: 'RV-2', label: 'Review Design — ABC-095', to: 'done' }],
+    'RV-3 still open: the parent stays');
+  const siblingDone = open.map((i) => (i.key === 'RV-3' ? { ...i, statusCategory: 'done' } : i));
+  assert.deepEqual(reviewCard(siblingDone, done, 'RV-2').proposals, [
+    { issue: 'RV-2', label: 'Review Design — ABC-095', to: 'done' },
+    { issue: 'RV-1', label: 'Task Review (cha)', to: 'done' },
+  ]);
+});
+
+test('review: done column with the sub-task and parent already Done -> nothing; parent missing -> no parent item', () => {
+  const finished = [reviewParent('done'), reviewSub('RV-2', 'Review Design — ABC-095', 'done')];
+  assert.deepEqual(reviewCard(finished, [], 'RV-2').proposals, []);
+  const orphan = [reviewSub('RV-4', 'Review Design — ABC-096', 'indeterminate', 'NOPE-1')];
+  const done = [ev('RV-4', '2026-12-02T10:00:00Z', 'move', { column: 'done' })];
+  assert.deepEqual(reviewCard(orphan, done, 'RV-4').proposals, [{ issue: 'RV-4', label: 'Review Design — ABC-096', to: 'done' }]);
 });
 
 test('confluenceUrls: Confluence URLs from a wiki string or ADF, deduped', () => {

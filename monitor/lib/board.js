@@ -67,10 +67,10 @@ function phaseFor(issue, opts = DEFAULT_CLASSIFY) {
 function classify(issue, opts = DEFAULT_CLASSIFY) {
   const excluded = opts.excludeRegex.test(issue.summary);
   if (issue.subtask) {
-    // Only review sub-tasks become cards, and only once you moved them out of To Do yourself.
+    // Review sub-tasks are always cards, also while To Do (they have their own flow, not the author's phases).
     // Phase sub-tasks (Analyze, Design...) are not cards: buildBoard attaches them to their parent.
     const isReview = opts.reviewRegex.test(issue.summary) && !excluded;
-    return isReview && issue.statusCategory !== 'new' ? 'review' : null;
+    return isReview ? 'review' : null;
   }
   // Parent "Task Review" is just a container; parent "Task Implement" is the main card.
   // Container = title starts with "Review" (WM-10 — "review" mid-title is a normal task).
@@ -203,6 +203,13 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   }
 
   const hours = (s) => (s == null ? null : s / 3600);
+  const issuesByKey = new Map(issues.map((i) => [i.key, i]));
+  const reviewSubs = new Map(); // parentKey -> review sub-task issues, for the parent's status in a review's proposals
+  for (const issue of issues) {
+    if (!issue.parentKey || classify(issue, opts) !== 'review') continue;
+    if (!reviewSubs.has(issue.parentKey)) reviewSubs.set(issue.parentKey, []);
+    reviewSubs.get(issue.parentKey).push(issue);
+  }
   const cards = [];
   for (const issue of issues) {
     const type = classify(issue, opts);
@@ -219,6 +226,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const actionNewer = !!run && (!step || run.ts > (extra.stepAt || ''));
     const phase = pickPhase(step, phases, { action: run && run.action, actionNewer });
     const isTask = type === 'task';
+    const reviewParent = isTask ? null : issue.parentKey || null;
     cards.push({
       key: issue.key,
       title: issue.summary,
@@ -231,11 +239,18 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       phases,
       phase,
       phaseHint: phaseHint(phases, phase),
-      proposals: proposalsFor(phases, phase, {
-        column: isTask ? column : null,
-        parent: isTask ? { key: issue.key, statusCategory: issue.statusCategory } : null,
-        designReady: phase === 'selftest' || step === 'P7' || ranPlan.has(issue.key),
-      }),
+      reviewKind: isTask ? null : reviewKindOf(issue.summary),
+      parentKey: reviewParent,
+      proposals: isTask
+        ? proposalsFor(phases, phase, {
+          column,
+          parent: { key: issue.key, statusCategory: issue.statusCategory },
+          designReady: phase === 'selftest' || step === 'P7' || ranPlan.has(issue.key),
+        })
+        : reviewProposalsFor(issue, column, {
+          parent: reviewParent && issuesByKey.get(reviewParent),
+          siblings: (reviewSubs.get(reviewParent) || []).filter((s) => s.key !== issue.key),
+        }),
       next: extra.next || null,
       skill: extra.skill || null,
       mode: extra.mode || null,
@@ -301,6 +316,28 @@ function phaseHint(phases, phase) {
   if (cur.statusCategory === 'new') return `${cur.label} chưa In Progress trên Jira`;
   const earlier = phases.slice(0, idx).find((p) => p.statusCategory !== 'done');
   return earlier ? `${earlier.label} chưa Done trên Jira` : null;
+}
+
+// Review sub-task summary -> which review it is. Task cards have no review kind (null).
+const reviewKindOf = (summary) => (/design/i.test(summary || '') ? 'design' : 'code');
+
+// Status changes of a review card (applied only after the user confirms). `parent` is the raw Task Review issue (or undefined),
+// `siblings` the other review sub-tasks of that parent (raw issues).
+// - column todo: nothing. Column done: the sub-task -> done; the parent -> done once every sibling is done.
+// - any other column: the sub-task still To Do -> indeterminate; the parent still To Do -> indeterminate.
+function reviewProposalsFor(review, column, { parent, siblings }) {
+  const parentLabel = 'Task Review (cha)';
+  if (column === 'todo') return [];
+  if (column === 'done') {
+    const out = [];
+    if (review.statusCategory !== 'done') out.push({ issue: review.key, label: review.summary, to: 'done' });
+    if (parent && parent.statusCategory !== 'done' && siblings.every((s) => s.statusCategory === 'done')) out.push({ issue: parent.key, label: parentLabel, to: 'done' });
+    return out;
+  }
+  const out = [];
+  if (review.statusCategory === 'new') out.push({ issue: review.key, label: review.summary, to: 'indeterminate' });
+  if (parent && parent.statusCategory === 'new') out.push({ issue: parent.key, label: parentLabel, to: 'indeterminate' });
+  return out;
 }
 
 // Status changes the board proposes (applied only after the user confirms). Task cards only: `parent` is { key, statusCategory }.
