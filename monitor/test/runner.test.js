@@ -237,10 +237,29 @@ test('peer code review: a branch that is not on origin fails with a readable rea
   assert.equal(runner.isRunning('ABC-113'), false);
 });
 
+// Values of a variadic flag: everything after it up to the next --flag.
+const flagValues = (args, name) => {
+  const i = args.indexOf(name);
+  if (i < 0) return [];
+  const rest = args.slice(i + 1);
+  const end = rest.findIndex((a) => a.startsWith('--'));
+  return end < 0 ? rest : rest.slice(0, end);
+};
+
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
-  const c = harnessCommand('claude', ACTIONS.implement, 'linux');
-  assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(4), ['--allowedTools', 'mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments']);
+  const impl = flagValues(harnessCommand('claude', ACTIONS.implement, 'linux').args, '--allowedTools');
+  for (const t of ['Bash(npm run verify)', 'Bash(git diff *)', 'Bash(npx vitest *)', 'Bash(npm run *)']) assert.ok(impl.includes(t), t);
+  const analyze = flagValues(harnessCommand('claude', ACTIONS.analyze, 'linux').args, '--allowedTools');
+  assert.ok(analyze.includes('mcp__atlassian__getJiraIssue') && analyze.includes('mcp__atlassian__searchJiraIssuesUsingJql'));
+  assert.ok(analyze.includes('Bash(git log *)'), 'every run reads git');
+  assert.ok(!analyze.includes('Bash(npm run *)') && !analyze.includes('Bash(npm run verify)'), 'doc runs get no dev tools');
+  assert.ok(flagValues(harnessCommand('claude', ACTIONS.review, 'linux').args, '--allowedTools').includes('Bash(npm run verify)'), 'review may verify');
+  const deny = flagValues(harnessCommand('claude', ACTIONS.implement, 'linux').args, '--disallowedTools');
+  for (const t of ['Bash(git push *)', 'Bash(rm *)', 'Bash(curl *)', 'Bash(npm install *)', 'Bash(npm publish *)']) assert.ok(deny.includes(t), t);
+  assert.ok(!harnessCommand('claude', { sync: true, tools: [] }, 'linux').args.includes('--disallowedTools'), 'sync runs keep their own tool list');
+  const extra = harnessCommand('claude', { ...ACTIONS.analyze, extraTools: ['WebFetch'], dirs: ['/skills/x'] }, 'linux').args;
+  assert.ok(flagValues(extra, '--allowedTools').includes('WebFetch'), 'RUNNER_EXTRA_TOOLS');
+  assert.deepEqual(flagValues(extra, '--add-dir'), ['/skills/x']);
   const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k].docs);
   assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'plan', 'review'],'design / plan agents read Jira comments too (WM-23)');
   assert.ok(!harnessCommand('claude', ACTIONS.implement, 'linux').args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
@@ -254,7 +273,8 @@ test('harness commands: constants only, gemini quoted for cmd.exe on Windows', (
 
 test('per-agent model flag: claude before the variadic --allowedTools, gemini after the approval mode', () => {
   const c = harnessCommand('claude', { ...ACTIONS.implement, model: 'sonnet' }, 'linux');
-  assert.deepEqual(c.args.slice(4), ['--model', 'sonnet', '--allowedTools', 'Bash(npm run verify)']);
+  assert.deepEqual(c.args.slice(4, 6), ['--model', 'sonnet']);
+  assert.ok(c.args.indexOf('--model') < c.args.indexOf('--allowedTools'));
   assert.deepEqual(harnessCommand('gemini', { ...ACTIONS.analyze, model: 'sonnet' }, 'linux').args, ['--approval-mode', 'auto_edit', '-m', 'sonnet', '-p', 'Follow the instructions given on stdin exactly.']);
 });
 
@@ -429,6 +449,8 @@ test('config: Claude Code by default, review reuses the main harness unless set'
   assert.equal(runnerConfigFromEnv({}), null, 'runner off without RUNNER_REPO');
   const home = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' });
   assert.deepEqual([home.harness, home.reviewHarness], ['claude', 'claude']);
+  assert.deepEqual(home.extraTools, []);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x', RUNNER_EXTRA_TOOLS: ' Bash(npm test *) ,WebFetch,' }).extraTools, ['Bash(npm test *)', 'WebFetch']);
   const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' });
   assert.deepEqual([work.harness, work.reviewHarness], ['gemini', 'gemini']);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' }).reviewHarness, 'claude');
@@ -441,7 +463,7 @@ test('claude session flags go right after acceptEdits, before the variadic --all
   const tools = harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(4);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
-  assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args, base);
+  assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args.slice(0, 4), base);
   for (const p of ['win32', 'linux']) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
 });
 

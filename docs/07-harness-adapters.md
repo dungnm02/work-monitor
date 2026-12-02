@@ -52,7 +52,10 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | `model` | Model của agent (đã kiểm tra ký tự) hoặc `null` | `--model` |
 | `session` | `{ id, resume }` hoặc `null` (chỉ khi `sessions: true`) | `--session-id` / `--resume` |
 | `allow.verify` | Được chạy `npm run verify` | `Bash(npm run verify)` |
-| `allow.docs` | Được dùng tool **đọc** Jira / Confluence (MCP Atlassian) | 5 tool `mcp__atlassian__*` |
+| `allow.docs` | Được dùng tool **đọc** Jira / Confluence (MCP Atlassian) | 7 tool `mcp__atlassian__*` |
+| `allow.git` | Được đọc git (`status`, `diff`, `log`, `show`) và `ls` — mọi lượt chạy | `Bash(git diff *)`… |
+| `allow.dev` | Được chạy script npm, type check, test, lint, format — lượt code | `Bash(npm run *)`, `Bash(npx vitest *)`… |
+| (luôn) | Danh sách chặn: `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish` | `--disallowedTools` |
 | `tools` | Tên tool **gốc của harness**, do người dùng tự ghi (`JIRA_SYNC_TOOLS`) | `--allowedTools ...` |
 | `repo` | `false` khi thư mục chạy không phải git repo (lượt đồng bộ Jira) | — (Codex thêm `--skip-git-repo-check`) |
 

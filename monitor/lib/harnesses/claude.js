@@ -4,7 +4,13 @@ const path = require('path');
 const { shim } = require('./shared');
 
 // Read-only Atlassian MCP tools so analyze / design / plan agents can open the Jira issue, its comments (BA answers) and Confluence pages headless.
-const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments'];
+const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments', 'mcp__atlassian__searchJiraIssuesUsingJql', 'mcp__atlassian__search'];
+// Read-only git and listing, for every run: an agent that cannot see its own diff wastes turns working around it.
+const GIT_READ = ['Bash(git status)', 'Bash(git status *)', 'Bash(git diff)', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)', 'Bash(ls)', 'Bash(ls *)'];
+// Coding runs: single tests, type check, lint and format instead of only the full `npm run verify`.
+const DEV_TOOLS = ['Bash(npm run *)', 'Bash(npx tsc *)', 'Bash(npx vitest *)', 'Bash(npx eslint *)', 'Bash(npx prettier *)'];
+// Always denied, even when an allowed pattern is wider (deny wins; checked on claude 2.1.334).
+const DENY_TOOLS = ['Bash(git push)', 'Bash(git push *)', 'Bash(git reset --hard *)', 'Bash(rm *)', 'Bash(curl *)', 'Bash(wget *)', 'Bash(npm install)', 'Bash(npm install *)', 'Bash(npm i *)', 'Bash(npm publish *)'];
 
 // claude 2.1.332 prints "No conversation found with session ID: <id>" and exits 1. id is UUID-checked -> regex-safe.
 const notFound = (id) => new RegExp('^No conversation found with session ID: ' + id, 'm');
@@ -20,8 +26,11 @@ module.exports = {
     if (run.model) args.push('--model', run.model);
     if (run.session) args.push(run.session.resume ? '--resume' : '--session-id', run.session.id);
     if (run.dirs && run.dirs.length) args.push('--add-dir', ...run.dirs); // before the variadic --allowedTools
+    if (!run.sync) args.push('--disallowedTools', ...DENY_TOOLS); // variadic too: ended by --allowedTools
     const allowed = [];
     if (run.allow && run.allow.verify) allowed.push('Bash(npm run verify)');
+    if (run.allow && run.allow.git) allowed.push(...GIT_READ);
+    if (run.allow && run.allow.dev) allowed.push(...DEV_TOOLS);
     if (run.allow && run.allow.docs) allowed.push(...DOC_TOOLS);
     if (run.tools && run.tools.length) allowed.push(...run.tools);
     if (allowed.length) args.push('--allowedTools', ...allowed);

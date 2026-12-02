@@ -9,7 +9,7 @@ Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho �
 | Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
 | Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini`. Chỉnh riêng từng agent trong **⚙ Agents** (mục 2b) |
 | Review chéo | `review`. Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
-| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement`) + 5 tool **đọc** MCP Atlassian `getJiraIssue` / `listJiraIssueComments` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (với `analyze` và các bước design / plan: `options`, `design`, `plan` — để đọc câu trả lời của BA trong comment Jira; Claude — đã thử headless đọc được Jira). Prompt của các hành động này ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
+| Quyền headless | Theo nhóm (Claude, xem mục 3 "Quyền của agent"): mọi hành động đọc được git (`status`, `diff`, `log`, `show`) và `ls`; `implement` thêm `npm run *`, `npx tsc / vitest / eslint / prettier`; `review` được `npm run verify`; `analyze` / `options` / `design` / `plan` / `review` đọc Jira / Confluence qua MCP Atlassian (chỉ đọc). Luôn chặn `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish`. Prompt của các hành động đọc tài liệu ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue |
 
 ## 1. Vì sao worktree, không `git switch`
 
@@ -82,11 +82,26 @@ Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối co
 - **Nội dung SKILL.md được đưa thẳng vào prompt** → không cần cài skill vào repo FE hay global; harness nào cũng chạy được.
 - Prompt đi qua **stdin**; tham số dòng lệnh chỉ là hằng số → không có chèn lệnh.
   - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` — cờ này đã **deprecated**, chưa thử).
-  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--session-id <uuid>` / `--resume <uuid>` — id đã kiểm tra dạng UUID, xem "Phiên" bên dưới; + `--allowedTools "Bash(npm run verify)"` cho `implement`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
+  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--session-id <uuid>` / `--resume <uuid>` — id đã kiểm tra dạng UUID, xem "Phiên" bên dưới) `--add-dir <thư mục skill>` `--disallowedTools <danh sách chặn>` `--allowedTools <theo nhóm>`.
 - `review` với target `code`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` (thẻ Review: diff của nhánh PR, xem trên) → agent không cần quyền shell.
 - Mỗi task **chỉ một lượt chạy cùng lúc**; luật WIP kiểm tra trước khi chạy.
 - Log: `.agent-work/<KEY>/runs/<thời-điểm>-<hành-động>.log` trong worktree, xem được trên board. Có nút **Huỷ**.
 - **Rule / skill local** (`AGENTS.md`, `.gemini/`, `.agents/skills/`… chưa commit hoặc bị gitignore) **không có** trong worktree, vì worktree chỉ có file đã commit. Đặt `RUNNER_LOCAL_FILES` (đường dẫn tương đối với repo, cách nhau bằng dấu cách) để board chép chúng vào worktree **trước mỗi lần chạy** (luôn là bản mới nhất). File đã track không bị ghi đè (báo cảnh báo trong log). Bản chép được thêm vào `info/exclude` nên agent không commit nhầm. Gemini chỉ đọc `AGENTS.md` khi `.gemini/settings.json` có `"context": {"fileName": "AGENTS.md"}` (chưa kiểm chứng).
+
+### Quyền của agent (Claude)
+
+Agent chạy headless nên tool ngoài danh sách bị từ chối thẳng, agent phải tự tìm đường vòng. Vì vậy board cấp quyền theo nhóm (`monitor/lib/harnesses/claude.js`):
+
+| Nhóm | Hành động | Quyền |
+|---|---|---|
+| Git chỉ đọc | mọi hành động | `git status`, `git diff`, `git log`, `git show`, `ls` |
+| Dev | `implement` | `npm run *`, `npx tsc *`, `npx vitest *`, `npx eslint *`, `npx prettier *` |
+| Verify | `implement`, `review` | `npm run verify` |
+| Tài liệu | `analyze`, `options`, `design`, `plan`, `review` | 7 tool **đọc** MCP Atlassian (issue, comment, JQL, Confluence, search) |
+| Thư mục skill | mọi hành động | `--add-dir`: đọc file đi kèm skill (nằm ngoài worktree) |
+| **Luôn chặn** | mọi hành động | `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install` / `npm i`, `npm publish` — chặn thắng mọi quyền cho phép (đã thử trên claude 2.1.334) |
+
+Máy nào cần thêm quyền: `RUNNER_EXTRA_TOOLS` (cách nhau bằng dấu phẩy, vì pattern có dấu cách), ví dụ `RUNNER_EXTRA_TOOLS=Bash(npm test *),WebFetch`. Gemini / Codex / OpenCode không nhận quyền từng lượt: config riêng của harness quyết định (xem [07](07-harness-adapters.md)).
 
 ### Phiên (session) — chỉ Claude
 - Mỗi cặp (task, hành động) **không phải review** giữ một phiên headless; id lưu ở `.agent-work/<KEY>/sessions.json` (lưu **trước** khi chạy → lượt bị huỷ / hết quota vẫn tiếp tục được).
@@ -124,6 +139,7 @@ RUNNER_BASE_BRANCH=main
 RUNNER_HARNESS=claude            # công ty: gemini
 # RUNNER_REVIEW_HARNESS=claude    # mặc định = RUNNER_HARNESS
 # RUNNER_LOCAL_FILES=AGENTS.md .gemini .agents/skills   # file local chép vào worktree trước mỗi lần chạy (xem mục 3)
+# RUNNER_EXTRA_TOOLS=Bash(npm test *),WebFetch   # quyền thêm cho agent Claude, cách nhau bằng dấu phẩy (xem mục 3)
 # RUNNER_AGENTS_FILE=...           # cài đặt ⚙ Agents; mặc định ~/.work-monitor/agents.json
 # RUNNER_EDITOR=code --profile review   # nút 📝 Editor; mặc định: code (smerge, zed… chưa kiểm chứng trên Windows)
 # RUNNER_SILENT_MIN=10            # im lặng (không có output) bằng số phút này thì cảnh báo; không tự dừng

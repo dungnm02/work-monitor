@@ -78,8 +78,9 @@ function harnessCommand(harness, action, platform = process.platform, session = 
   const h = getHarness(harness);
   const run = action.sync
     // Sync runs (agent-jira): only the tools they are given, no session.
-    ? { query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], dirs: action.dirs || [], repo: false } // sync runs in the sprint-file folder, not a repo
-    : { query: QUERY, model: action.model || null, session: h.sessions ? session : null, allow: { verify: !!action.verify, docs: !!action.docs }, tools: [], dirs: [] };
+    ? { sync: true, query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], dirs: action.dirs || [], repo: false } // sync runs in the sprint-file folder, not a repo
+    // Every run reads git; coding runs get dev tools; review runs may run verify to check the code they read.
+    : { query: QUERY, model: action.model || null, session: h.sessions ? session : null, allow: { verify: !!action.verify || !!action.review, docs: !!action.docs, git: true, dev: !!action.verify }, tools: action.extraTools || [], dirs: action.dirs || [] };
   return h.command(run, platform);
 }
 
@@ -369,7 +370,8 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const skillDir = path.join(config.skillsDir, action.skill);
     const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt });
     const harness = agent.harness;
-    const runAction = agent.model ? { ...action, model: agent.model } : action;
+    // The skill folder sits outside the worktree: --add-dir lets the agent read the files bundled with the skill.
+    const runAction = { ...action, ...(agent.model ? { model: agent.model } : {}), dirs: [skillDir], extraTools: config.extraTools || [] };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
     // Resume re-sends the full skill prompt on stdin, so each re-run grows the conversation by one SKILL.md.
     const adapter = HARNESSES[harness];
@@ -556,6 +558,8 @@ function runnerConfigFromEnv(env = process.env) {
     skillsDir: path.resolve(env.RUNNER_SKILLS_DIR || path.join(__dirname, '..', '..', '.agents', 'skills')),
     // Untracked / gitignored rule and skill files of RUNNER_REPO, copied into each task worktree before every run.
     localFiles: (env.RUNNER_LOCAL_FILES || '').split(/\s+/).filter(Boolean),
+    // Comma-separated: tool patterns contain spaces, e.g. "Bash(npm test *),WebFetch".
+    extraTools: (env.RUNNER_EXTRA_TOOLS || '').split(',').map((t) => t.trim()).filter(Boolean),
     // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
     jiraBase: env.JIRA_BASE_URL || null,
     // Task context cache: copied into each task worktree before a run (WORK_MONITOR_CONTEXT_DIR overrides, for tests).
