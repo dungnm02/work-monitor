@@ -148,7 +148,8 @@ function prDiff(repo, base, branch, ignore) {
     }
     return gitAsync(repo, ['diff', `${base}...FETCH_HEAD`, '--', ...diffExcludes(ignore)]);
   });
-  prChain = job.catch(() => {});
+  // Keep the chain alive past a failure but drop the diff text: a fulfilled job would hold it until the next fetch.
+  prChain = job.then(() => {}, () => {});
   return job;
 }
 
