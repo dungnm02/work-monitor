@@ -440,6 +440,46 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
   assert.equal(c.column, 'you', 'a transition does not move the card');
 });
 
+test('review cards: only the review action, PR branch checks, transition on the review and its parent', async (t) => {
+  const { ACTIONS } = require('../lib/runner');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  const sprint = path.join(tmp, 'sprint.json');
+  const issue = (key, summary, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: { name: 'Sprint review', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
+    issues: [
+      issue('ABC-200', 'Review Bộ lọc'),
+      issue('ABC-201', 'Review implementation Bộ lọc', { subtask: true, parentKey: 'ABC-200' }),
+      issue('ABC-202', 'Bộ lọc đơn hàng'),
+    ],
+  }));
+  const events = path.join(tmp, 'events.jsonl');
+  const { post, card } = await startMock(t, events, { JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') });
+
+  assert.deepEqual((await card('ABC-202')).actions, Object.keys(ACTIONS));
+  const review = await card('ABC-201');
+  assert.equal(review.type, 'review');
+  assert.deepEqual(review.actions, ['review']);
+
+  const [wrongAction, wrongOut] = await post('/api/run', { key: 'ABC-201', action: 'implement' });
+  assert.equal(wrongAction, 400);
+  assert.match(wrongOut.reason, /không chạy được hành động implement/);
+  for (const branch of [undefined, '', '-x', 'a..b']) {
+    const [code, out] = await post('/api/run', { key: 'ABC-201', action: 'review', branch });
+    assert.equal(code, 400, String(branch));
+    assert.match(out.reason, /Nhánh PR không hợp lệ/, String(branch));
+  }
+
+  const [code, out] = await post('/api/transition', { key: 'ABC-201', items: [{ issue: 'ABC-202', to: 'done' }] });
+  assert.deepEqual([code, out.ok], [400, false], 'another card is refused');
+  assert.match(out.reason, /Sub-task không thuộc thẻ/);
+  const [parentCode, parentOut] = await post('/api/transition', { key: 'ABC-201', items: [{ issue: 'ABC-200', to: 'indeterminate' }, { issue: 'ABC-201', to: 'done' }] });
+  assert.deepEqual([parentCode, parentOut.ok], [200, true], 'the review and its parent are accepted');
+});
+
 test('transition: partial failure is 200 ok:false with per-item results; the agent adapter queues (WM-26)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');

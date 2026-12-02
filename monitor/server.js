@@ -112,6 +112,12 @@ function pendingTransitionsOf() {
 
 // Last computed state: doc / log requests look up their card here instead of rebuilding the whole board.
 let lastState = null;
+// A review card runs only the peer review; a task card runs every lean action.
+const cardActions = (c) => (c.type === 'review' ? ['review'] : Object.keys(ACTIONS));
+// What a Review run reviews: a review card its own kind (peer); a task card its writer's output (self).
+function reviewOf(card) {
+  return card.type === 'review' ? { target: card.reviewKind, mode: 'peer' } : { target: reviewTarget(card), mode: 'self' };
+}
 function state() {
   lastState = buildState();
   return lastState;
@@ -145,6 +151,7 @@ function buildState() {
     c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
     c.time = timeBadge(c, { today, daysOff, calib });
     c.stall = stallInfo(c, nowMs, STALL_MIN);
+    c.actions = cardActions(c);
   }
   board.capacity = capacity(board.cards, { today, daysOff });
   let agents = [];
@@ -250,6 +257,11 @@ async function transitionIssues(body) {
   // The card's phase sub-tasks, and its own key when it is a task (the parent: the Implement flow proposes it too).
   const subs = new Set((card.phases || []).map((p) => p.key));
   if (card.type === 'task') subs.add(card.key);
+  // A review card proposes its own status and the status of its Task Review parent.
+  if (card.type === 'review') {
+    subs.add(card.key);
+    if (card.parentKey) subs.add(card.parentKey);
+  }
   for (const it of b.items) {
     if (!it || typeof it.issue !== 'string' || !subs.has(it.issue)) return [400, { ok: false, reason: 'Sub-task không thuộc thẻ này' }];
     if (!TRANSITION_TO.has(it.to)) return [400, { ok: false, reason: 'Trạng thái đích không hợp lệ' }];
@@ -490,13 +502,14 @@ const server = http.createServer(async (req, res) => {
         const board = state();
         const card = board.cards.find((c) => c.key === body.key);
         if (!card) return send(res, 404, { ok: false, reason: `Không có thẻ ${body.key}` });
+        if (!card.actions.includes(body.action)) return send(res, 400, { ok: false, reason: `Thẻ ${card.key} không chạy được hành động ${body.action}` });
         if (!WIP_COLUMNS.has(card.column)) {
           const check = canMove(board, card.key, 'ai');
           if (!check.ok) return send(res, 409, check);
         }
         const note = typeof body.note === 'string' ? body.note.slice(0, 4000) : '';
-        const target = body.action === 'review' ? reviewTarget(card) : undefined;
-        const info = runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', target });
+        const review = body.action === 'review' ? reviewOf(card) : {};
+        const info = runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', ...review, branch: body.branch });
         return send(res, 200, { ok: true, ...info });
       }
       if (url.pathname === '/api/open-editor') {

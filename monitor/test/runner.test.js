@@ -171,6 +171,72 @@ test('review: the input names its target; diff.patch is written for code only', 
   assert.throws(() => runner.start({ key: 'ABC-108', title: 'x', action: 'review', target: 'analyze' }), /không hợp lệ/);
 });
 
+test('suggested action: a review card offers review, except the reviewer verdict at R1 and R3', () => {
+  const rows = [
+    [{ type: 'review', column: 'todo', reviewKind: 'design' }, 'review'],
+    [{ type: 'review', column: 'doing', reviewKind: 'code', skill: 'code-implementer', step: 'P8' }, 'review'],
+    [{ type: 'review', column: 'doing', reviewKind: 'code', skill: 'reviewer', step: 'R2' }, 'review'],
+    [{ type: 'review', column: 'doing', reviewKind: 'code', skill: 'reviewer', step: 'R1' }, null],
+    [{ type: 'review', column: 'doing', reviewKind: 'code', skill: 'reviewer', step: 'R3' }, null],
+  ];
+  for (const [card, want] of rows) assert.equal(suggestAction(card), want, JSON.stringify(card));
+});
+
+// A bare origin with one PR branch; the main repo is back on main afterwards, the branch is not checked out there.
+function withPrBranch(repo, root, branch) {
+  const origin = path.join(root, 'origin.git');
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  git(repo, 'remote', 'add', 'origin', origin);
+  git(repo, 'switch', '-q', '-c', branch);
+  fs.writeFileSync(path.join(repo, 'pr.js'), 'export {}\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'pr');
+  git(repo, 'push', '-q', 'origin', branch);
+  git(repo, 'switch', '-q', 'main');
+}
+
+test('peer review: runs in the main repo with no worktree; the input names mode and target', async () => {
+  const { repo, root, runner, ended } = setup();
+  const info = runner.start({ key: 'ABC-110', title: 'x', action: 'review', target: 'design', mode: 'peer' });
+  await ended;
+  assert.equal(info.dir, repo);
+  assert.equal(worktrees(repo).has('ABC-110'), false);
+  assert.equal(fs.existsSync(path.join(root, 'wt', 'ABC-110')), false);
+  const work = path.join(repo, '.agent-work', 'ABC-110');
+  assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-110 mode=peer target=design/);
+  assert.equal(fs.existsSync(path.join(work, 'diff.patch')), false, 'design is a document: no diff, no branch needed');
+});
+
+test('peer code review: diffs the fetched PR branch against base, not the local checkout', async () => {
+  const { repo, root, runner, ended } = setup();
+  withPrBranch(repo, root, 'feature/ABC-111-pr');
+  fs.writeFileSync(path.join(repo, 'app.js'), 'local change\n');
+  runner.start({ key: 'ABC-111', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/ABC-111-pr' });
+  await ended;
+  const patch = fs.readFileSync(path.join(repo, '.agent-work', 'ABC-111', 'diff.patch'), 'utf8');
+  assert.match(patch, /pr\.js/);
+  assert.doesNotMatch(patch, /app\.js/, 'the local edit is not part of the PR diff');
+});
+
+test('peer code review: a bad branch is refused before any run or worktree', () => {
+  const { repo, root, events, runner } = setup();
+  withPrBranch(repo, root, 'feature/ABC-112-pr');
+  for (const branch of [undefined, '', '-x', 'a..b', 'feature/a b', 'x'.repeat(201)]) {
+    assert.throws(() => runner.start({ key: 'ABC-112', title: 'x', action: 'review', target: 'code', mode: 'peer', branch }), /Nhánh PR không hợp lệ/, String(branch));
+  }
+  assert.equal(events.length, 0, 'no run-start');
+  assert.equal(fs.existsSync(path.join(repo, '.agent-work')), false, 'nothing written');
+  assert.equal(fs.existsSync(path.join(root, 'wt')), false, 'no worktree');
+});
+
+test('peer code review: a branch that is not on origin fails with a readable reason, no run starts', () => {
+  const { repo, root, events, runner } = setup();
+  withPrBranch(repo, root, 'feature/ABC-113-pr');
+  assert.throws(() => runner.start({ key: 'ABC-113', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/none' }), /Không fetch được nhánh feature\/none từ origin/);
+  assert.equal(events.length, 0);
+  assert.equal(runner.isRunning('ABC-113'), false);
+});
+
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
   const c = harnessCommand('claude', ACTIONS.implement, 'linux');
   assert.deepEqual(c.args.slice(-2), ['--allowedTools', 'Bash(npm run verify)']);
