@@ -21,7 +21,7 @@ test('agents: a model change is saved and still there after reload', async ({ pa
   await expect(page.locator('article[data-key]').first()).toBeVisible();
 
   let dialog = await openAgents(page);
-  const model = rowOf(dialog, 'code-reviewer').getByLabel('Model');
+  const model = rowOf(dialog, 'reviewer').getByLabel('Model');
   await model.fill(MODEL);
   const saved = page.waitForResponse((res) => res.url().endsWith('/api/agents') && res.request().method() === 'POST');
   await model.blur();
@@ -30,15 +30,15 @@ test('agents: a model change is saved and still there after reload', async ({ pa
   await page.reload();
   await expect(page.locator('article[data-key]').first()).toBeVisible();
   dialog = await openAgents(page);
-  await expect(rowOf(dialog, 'code-reviewer').getByLabel('Model')).toHaveValue(MODEL);
+  await expect(rowOf(dialog, 'reviewer').getByLabel('Model')).toHaveValue(MODEL);
 
   // Back to the default so the temp file ends as it started.
-  await rowOf(dialog, 'code-reviewer').getByLabel('Model').fill('');
-  await rowOf(dialog, 'code-reviewer').getByLabel('Model').blur();
+  await rowOf(dialog, 'reviewer').getByLabel('Model').fill('');
+  await rowOf(dialog, 'reviewer').getByLabel('Model').blur();
   await expect
     .poll(
       async () =>
-        (await (await page.request.get('/api/state')).json()).runner.agents.find((a: { name: string }) => a.name === 'code-reviewer')
+        (await (await page.request.get('/api/state')).json()).runner.agents.find((a: { name: string }) => a.name === 'reviewer')
           .model || '',
     )
     .toBe('');
@@ -49,7 +49,7 @@ test('skill editor: locked Report status is read-only and cancel leaves the skil
   await expect(page.locator('article[data-key]').first()).toBeVisible();
 
   const dialog = await openAgents(page);
-  await rowOf(dialog, 'code-reviewer').getByRole('button', { name: 'Sửa skill' }).click();
+  await rowOf(dialog, 'reviewer').getByRole('button', { name: 'Sửa skill' }).click();
 
   const description = page.getByLabel('Description');
   await expect(description).toBeVisible();
@@ -61,5 +61,5 @@ test('skill editor: locked Report status is read-only and cancel leaves the skil
   // Closing the skill returns to ⚙ Agents, the dialog it was opened from.
   // The dialog's sr-only title and its visible heading share the name: check the visible one (rendered last).
   await expect(dialog.getByRole('heading', { name: 'Agents', exact: true }).last()).toBeVisible();
-  await expect(rowOf(dialog, 'code-reviewer')).toBeVisible();
+  await expect(rowOf(dialog, 'reviewer')).toBeVisible();
 });

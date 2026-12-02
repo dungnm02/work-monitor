@@ -80,7 +80,7 @@ vi.mock('../features/agents', async () => {
     return (
       <div>
         <p>⚙ Agents mở</p>
-        <button type="button" onClick={() => open({ kind: 'skill', name: 'code-reviewer', back: { kind: 'agents' } })}>
+        <button type="button" onClick={() => open({ kind: 'skill', name: 'reviewer', back: { kind: 'agents' } })}>
           sửa skill
         </button>
       </div>
@@ -116,7 +116,7 @@ function OpenAgents() {
 function OpenSkill() {
   const { open } = useDialog();
   return (
-    <button type="button" onClick={() => open({ kind: 'skill', name: 'code-reviewer' })}>
+    <button type="button" onClick={() => open({ kind: 'skill', name: 'reviewer' })}>
       mở skill
     </button>
   );
@@ -140,22 +140,22 @@ describe('closing a skill opened from ⚙ Agents', () => {
     renderWithAgents();
     fireEvent.click(screen.getByText('mở agents'));
     fireEvent.click(await screen.findByText('sửa skill'));
-    expect(await screen.findByText('✎ Sửa code-reviewer')).toBeInTheDocument();
+    expect(await screen.findByText('✎ Sửa reviewer')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Huỷ'));
     expect(await screen.findByText('⚙ Agents mở')).toBeInTheDocument();
-    expect(screen.queryByText('✎ Sửa code-reviewer')).not.toBeInTheDocument();
+    expect(screen.queryByText('✎ Sửa reviewer')).not.toBeInTheDocument();
   });
 
   it('Esc returns to ⚙ Agents too', async () => {
     renderWithAgents();
     fireEvent.click(screen.getByText('mở agents'));
     fireEvent.click(await screen.findByText('sửa skill'));
-    await screen.findByText('✎ Sửa code-reviewer');
+    await screen.findByText('✎ Sửa reviewer');
 
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(await screen.findByText('⚙ Agents mở')).toBeInTheDocument();
-    expect(screen.queryByText('✎ Sửa code-reviewer')).not.toBeInTheDocument();
+    expect(screen.queryByText('✎ Sửa reviewer')).not.toBeInTheDocument();
   });
 
   it('a skill opened without a back request closes to nothing', async () => {
@@ -169,7 +169,7 @@ describe('closing a skill opened from ⚙ Agents', () => {
     );
     fireEvent.click(screen.getByText('mở skill'));
     fireEvent.click(await screen.findByText('Huỷ'));
-    await waitFor(() => expect(screen.queryByText('✎ Sửa code-reviewer')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('✎ Sửa reviewer')).not.toBeInTheDocument());
     expect(screen.queryByText('⚙ Agents mở')).not.toBeInTheDocument();
   });
 });

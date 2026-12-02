@@ -35,7 +35,7 @@ function withRunner(agents: NonNullable<Extract<NonNullable<BoardState['runner']
       },
       actions: [
         { id: 'analyze', label: 'Phân tích', skill: 'requirement-analyzer' },
-        { id: 'review', label: 'Review code', skill: 'code-reviewer' },
+        { id: 'review', label: 'Review code', skill: 'reviewer' },
       ],
       agents,
       running: [],
@@ -45,7 +45,7 @@ function withRunner(agents: NonNullable<Extract<NonNullable<BoardState['runner']
 
 const AGENTS = [
   {
-    name: 'code-reviewer',
+    name: 'reviewer',
     description: 'Review code',
     actions: ['review'],
     review: true,
@@ -108,7 +108,7 @@ describe('AgentsDialog', () => {
   it('shows one row per skill with its actions and the harness warning', () => {
     renderAgents();
 
-    const reviewer = rowOf('code-reviewer');
+    const reviewer = rowOf('reviewer');
     expect(within(reviewer).getByText('Review code', { selector: 'span' })).toBeInTheDocument();
     expect(within(reviewer).getByText(/Quyền do claude tự quyết/)).toBeInTheDocument();
     expect(within(reviewer).getByText(/Chưa khai báo — chạy setup theo monitor\/AGENT-SETUP.md/)).toBeInTheDocument();
@@ -135,13 +135,13 @@ describe('AgentsDialog', () => {
   it('saves the model on blur with the same body as the old board', async () => {
     renderAgents();
 
-    const model = within(rowOf('code-reviewer')).getByLabelText('Model');
+    const model = within(rowOf('reviewer')).getByLabelText('Model');
     fireEvent.change(model, { target: { value: '  sonnet ' } });
     fireEvent.blur(model);
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     // The default harness is stored as '' (the file keeps nothing for the default).
-    expect(postMock).toHaveBeenCalledWith('/api/agents', { name: 'code-reviewer', harness: '', model: 'sonnet', enabled: true });
+    expect(postMock).toHaveBeenCalledWith('/api/agents', { name: 'reviewer', harness: '', model: 'sonnet', enabled: true });
   });
 
   it('saves a changed harness and enabled flag right away', async () => {
@@ -182,12 +182,12 @@ describe('AgentsDialog', () => {
   });
 
   it('opens the skill editor for the row with Sửa skill', async () => {
-    getMock.mockResolvedValue({ ok: true, name: 'code-reviewer', version: 'v1', description: 'd', preamble: '', sections: [] });
+    getMock.mockResolvedValue({ ok: true, name: 'reviewer', version: 'v1', description: 'd', preamble: '', sections: [] });
     renderAgents();
 
-    fireEvent.click(within(rowOf('code-reviewer')).getByRole('button', { name: 'Sửa skill' }));
+    fireEvent.click(within(rowOf('reviewer')).getByRole('button', { name: 'Sửa skill' }));
 
     expect(await screen.findByLabelText('Description')).toBeInTheDocument();
-    expect(getMock).toHaveBeenCalledWith('/api/skill?name=code-reviewer', undefined, expect.anything());
+    expect(getMock).toHaveBeenCalledWith('/api/skill?name=reviewer', undefined, expect.anything());
   });
 });
