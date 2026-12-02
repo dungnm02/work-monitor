@@ -525,7 +525,7 @@ const server = http.createServer(async (req, res) => {
         if (!runner) return send(res, 400, { ok: false, reason: 'Runner chưa bật' });
         const b = body || {};
         if (!listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig).some((a) => a.name === b.name)) return send(res, 404, { ok: false, reason: `Không có agent ${b.name}` });
-        saveAgent(runnerConfig.agentsFile, b.name, { harness: b.harness, model: b.model, enabled: b.enabled });
+        saveAgent(runnerConfig.agentsFile, b.name, { harness: b.harness, model: b.model, agent: b.agent, enabled: b.enabled });
         broadcast(true);
         return send(res, 200, { ok: true });
       }

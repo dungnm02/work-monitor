@@ -141,7 +141,18 @@ describe('AgentsDialog', () => {
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     // The default harness is stored as '' (the file keeps nothing for the default).
-    expect(postMock).toHaveBeenCalledWith('/api/agents', { name: 'reviewer', harness: '', model: 'sonnet', enabled: true });
+    expect(postMock).toHaveBeenCalledWith('/api/agents', { name: 'reviewer', harness: '', model: 'sonnet', agent: '', enabled: true });
+  });
+
+  it('saves the harness agent name on blur', async () => {
+    renderAgents();
+
+    const agent = within(rowOf('reviewer')).getByLabelText('Agent của harness (tuỳ chọn)');
+    fireEvent.change(agent, { target: { value: ' build ' } });
+    fireEvent.blur(agent);
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(postMock).toHaveBeenCalledWith('/api/agents', { name: 'reviewer', harness: '', model: '', agent: 'build', enabled: true });
   });
 
   it('saves a changed harness and enabled flag right away', async () => {
@@ -154,6 +165,7 @@ describe('AgentsDialog', () => {
         name: 'requirement-analyzer',
         harness: 'claude',
         model: 'o3',
+        agent: '',
         enabled: true,
       }),
     );
@@ -164,6 +176,7 @@ describe('AgentsDialog', () => {
         name: 'requirement-analyzer',
         harness: 'claude',
         model: 'o3',
+        agent: '',
         enabled: false,
       }),
     );

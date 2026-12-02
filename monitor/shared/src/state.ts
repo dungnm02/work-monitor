@@ -147,6 +147,7 @@ export const AgentSchema = z
     enabled: z.boolean().optional(),
     harness: z.string().nullish(),
     model: z.string().nullish(),
+    agent: z.string().nullish(),
     defaultHarness: z.string().nullish(),
   })
   .passthrough();

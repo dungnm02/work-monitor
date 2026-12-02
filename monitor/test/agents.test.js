@@ -15,8 +15,8 @@ test('save and read back: harness, model and off switch round trip', () => {
   assert.deepEqual(readAgents(file), {}, 'missing file is empty');
   saveAgent(file, 'code-implementer', { harness: 'gemini', model: 'gemini-2.5-pro', enabled: false });
   assert.deepEqual(readAgents(file), { 'code-implementer': { harness: 'gemini', model: 'gemini-2.5-pro', enabled: false } });
-  assert.deepEqual(agentSettings(file, 'code-implementer', 'claude'), { harness: 'gemini', model: 'gemini-2.5-pro', enabled: false });
-  assert.deepEqual(agentSettings(file, 'plan-writer', 'claude'), { harness: 'claude', model: null, enabled: true });
+  assert.deepEqual(agentSettings(file, 'code-implementer', 'claude'), { harness: 'gemini', model: 'gemini-2.5-pro', agent: null, enabled: false });
+  assert.deepEqual(agentSettings(file, 'plan-writer', 'claude'), { harness: 'claude', model: null, agent: null, enabled: true });
 });
 
 test('empty values and enabled:true are not stored; an empty entry is removed', () => {
@@ -32,6 +32,8 @@ test('invalid input throws with a Vietnamese message and writes nothing', () => 
   const file = path.join(tempDir(), 'agents.json');
   assert.throws(() => saveAgent(file, 'code-implementer', { harness: 'cursor', model: '', enabled: true }), /Harness không hỗ trợ/);
   assert.throws(() => saveAgent(file, 'code-implementer', { harness: '', model: 'x; rm', enabled: true }), /Model không hợp lệ/);
+  assert.throws(() => saveAgent(file, 'code-implementer', { harness: '', model: '', agent: 'a b', enabled: true }), /Agent không hợp lệ/);
+  assert.throws(() => saveAgent(file, 'code-implementer', { harness: '', model: '', agent: 'x'.repeat(65), enabled: true }), /Agent không hợp lệ/);
   assert.throws(() => saveAgent(file, '../evil', { harness: '', model: '', enabled: true }), /Tên agent không hợp lệ/);
   assert.throws(() => saveAgent(file, 'code-implementer', { harness: '', model: '', enabled: 'yes' }), /bật\/tắt/);
   assert.equal(fs.existsSync(file), false);
@@ -44,9 +46,9 @@ test('readAgents: invalid JSON or non-object is treated as empty; bad stored val
   fs.writeFileSync(file, '[1]');
   assert.deepEqual(readAgents(file), {});
   assert.deepEqual(readAgents(undefined), {});
-  fs.writeFileSync(file, JSON.stringify({ a: { harness: 'cursor', model: 'x; rm', enabled: 0 }, b: null }));
-  assert.deepEqual(agentSettings(file, 'a', 'claude'), { harness: 'claude', model: null, enabled: true });
-  assert.deepEqual(agentSettings(file, 'b', 'gemini'), { harness: 'gemini', model: null, enabled: true });
+  fs.writeFileSync(file, JSON.stringify({ a: { harness: 'cursor', model: 'x; rm', agent: 'bad agent', enabled: 0 }, b: null }));
+  assert.deepEqual(agentSettings(file, 'a', 'claude'), { harness: 'claude', model: null, agent: null, enabled: true });
+  assert.deepEqual(agentSettings(file, 'b', 'gemini'), { harness: 'gemini', model: null, agent: null, enabled: true });
 });
 
 test('listAgents: sorted skill folders with description, actions and the review default', () => {
@@ -61,9 +63,17 @@ test('listAgents: sorted skill folders with description, actions and the review 
   saveAgent(file, 'zeta', { harness: 'gemini', model: 'm1', enabled: false });
   const rows = listAgents(skills, actions, file, CFG);
   assert.deepEqual(rows.map((r) => r.name), ['alpha', 'zeta']);
-  assert.deepEqual(rows[0], { name: 'alpha', description: 'Reviews code', actions: ['x-review', 'x-run'], review: true, harness: 'gemini', model: null, enabled: true, defaultHarness: 'gemini' });
-  assert.deepEqual(rows[1], { name: 'zeta', description: 'Last one', actions: [], review: false, harness: 'gemini', model: 'm1', enabled: false, defaultHarness: 'claude' });
+  assert.deepEqual(rows[0], { name: 'alpha', description: 'Reviews code', actions: ['x-review', 'x-run'], review: true, harness: 'gemini', model: null, agent: null, enabled: true, defaultHarness: 'gemini' });
+  assert.deepEqual(rows[1], { name: 'zeta', description: 'Last one', actions: [], review: false, harness: 'gemini', model: 'm1', agent: null, enabled: false, defaultHarness: 'claude' });
   assert.deepEqual(listAgents(path.join(skills, 'missing'), actions, file, CFG), []);
+});
+
+test('harness agent name is trimmed, stored and read back; empty removes it', () => {
+  const file = path.join(tempDir(), 'agents.json');
+  saveAgent(file, 'reviewer', { harness: '', model: '', agent: ' build ', enabled: true });
+  assert.equal(agentSettings(file, 'reviewer', 'claude').agent, 'build');
+  saveAgent(file, 'reviewer', { harness: '', model: '', agent: '', enabled: true });
+  assert.deepEqual(readAgents(file), {});
 });
 
 test('model with an OpenCode variant (provider/model#high) is accepted', () => {

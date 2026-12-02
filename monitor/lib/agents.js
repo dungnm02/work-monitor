@@ -7,6 +7,7 @@ const { harnessNames } = require('./harnesses');
 
 const HARNESSES = harnessNames();
 const MODEL_RE = /^[A-Za-z0-9._:#\[\]\/-]{1,80}$/; // # = OpenCode variant (provider/model#high)
+const AGENT_RE = /^[A-Za-z0-9._-]{1,64}$/; // harness's own agent/profile name (OpenCode --agent)
 const SKILL_RE = /^[a-z0-9-]+$/;
 
 function readAgents(file) {
@@ -24,6 +25,7 @@ function settingsOf(agents, skill, defaultHarness) {
   return {
     harness: HARNESSES.includes(e.harness) ? e.harness : defaultHarness,
     model: typeof e.model === 'string' && MODEL_RE.test(e.model) ? e.model : null,
+    agent: typeof e.agent === 'string' && AGENT_RE.test(e.agent) ? e.agent : null,
     enabled: e.enabled !== false,
   };
 }
@@ -32,21 +34,25 @@ function agentSettings(file, skill, defaultHarness) {
   return settingsOf(readAgents(file), skill, defaultHarness);
 }
 
-function saveAgent(file, skill, { harness, model, enabled }) {
+function saveAgent(file, skill, { harness, model, agent, enabled }) {
   if (!SKILL_RE.test(skill || '')) throw new Error(`Tên agent không hợp lệ: ${skill}`);
   const h = harness == null ? '' : String(harness).trim();
   if (h !== '' && !HARNESSES.includes(h)) throw new Error(`Harness không hỗ trợ: ${h}`);
   const m = model == null ? '' : String(model).trim();
   if (m !== '' && !MODEL_RE.test(m)) throw new Error(`Model không hợp lệ: ${m} (chỉ chữ, số, . : # [ ] / -, tối đa 80 ký tự)`);
+  const a = agent == null ? '' : String(agent).trim();
+  if (a !== '' && !AGENT_RE.test(a)) throw new Error(`Agent không hợp lệ: ${a} (chỉ chữ, số, . _ -, tối đa 64 ký tự)`);
   if (typeof enabled !== 'boolean') throw new Error('Trạng thái bật/tắt phải là true hoặc false');
 
   const all = readAgents(file);
   const entry = all[skill] && typeof all[skill] === 'object' ? { ...all[skill] } : {};
   delete entry.harness;
   delete entry.model;
+  delete entry.agent;
   delete entry.enabled;
   if (h) entry.harness = h;
   if (m) entry.model = m;
+  if (a) entry.agent = a;
   if (!enabled) entry.enabled = false; // only the off switch is stored: true is the default
   if (Object.keys(entry).length) all[skill] = entry;
   else delete all[skill];

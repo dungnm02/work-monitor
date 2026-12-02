@@ -15,11 +15,17 @@ type HarnessInfo = { scoped?: boolean; summary?: string | null };
 interface Draft {
   harness: string;
   model: string;
+  agent: string;
   enabled: boolean;
 }
 
 function draftOf(a: Agent): Draft {
-  return { harness: a.harness === a.defaultHarness ? '' : (a.harness ?? ''), model: a.model ?? '', enabled: a.enabled ?? false };
+  return {
+    harness: a.harness === a.defaultHarness ? '' : (a.harness ?? ''),
+    model: a.model ?? '',
+    agent: a.agent ?? '',
+    enabled: a.enabled ?? false,
+  };
 }
 
 // One row: the controls keep what the user typed. The server state (SSE) does not overwrite them; only a refused save does.
@@ -42,7 +48,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
     setDraft(next);
     setPending(true);
     try {
-      await postJson('/api/agents', { name: agent.name, harness: next.harness, model: next.model.trim(), enabled: next.enabled });
+      await postJson('/api/agents', { name: agent.name, harness: next.harness, model: next.model.trim(), agent: next.agent.trim(), enabled: next.enabled });
     } catch (err) {
       // Old board: the reason is toasted and the controls go back to what the server has.
       toast(err instanceof ApiError ? err.reason : 'Không lưu được agent');
@@ -115,6 +121,25 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
             onBlur={(e) => {
               const model = e.target.value.trim();
               if (model !== (agent.model ?? '').trim()) void save({ ...draft, model });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+          />
+        </label>
+        <label className="flex items-center gap-1.5">
+          Agent của harness (tuỳ chọn)
+          <input
+            type="text"
+            className="w-[150px] max-w-full"
+            placeholder="mặc định"
+            maxLength={64}
+            value={draft.agent}
+            disabled={pending}
+            onChange={(e) => setDraft({ ...draft, agent: e.target.value })}
+            onBlur={(e) => {
+              const agentName = e.target.value.trim();
+              if (agentName !== (agent.agent ?? '').trim()) void save({ ...draft, agent: agentName });
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
