@@ -16,13 +16,13 @@ Read the relevant code, then write `.agent-work/<TASK-KEY>/PLAN.md`:
 
 ```markdown
 # PLAN <TASK-KEY>
-## 1. Context — 3–5 lines, list the applicable AC-x
+## 1. Context — 3–5 lines, list the FR-xxx / AC-x the plan delivers
 ## 2. Files to change / create
 | File | Change / Create | Reason |
 ## 3. Approach — ordered steps; existing components / hooks / utils to reuse
 ## 4. API — endpoints, request / response (from the docs, never guessed)
-## 5. Open questions — anything the docs leave unclear; do NOT assume
-## 6. Test plan — unit tests to write + cases for manual self-test
+## 5. Open questions — anything the docs leave unclear; mark each as [NEEDS CLARIFICATION: ...]; do NOT assume
+## 6. Test plan — unit tests to write + cases for manual self-test; each test / manual case names the AC id it proves
 ## 7. Out of scope — what will NOT be done
 ```
 

@@ -25,11 +25,35 @@ Output `design-options.md`, one block per option:
 - Cons / risks: ...
 - Complexity: S/M/L — reason
 ```
-End the file with which option you **recommend** and why. A human makes the choice.
+End the file with a research-style decision block for the option you **recommend**. A human makes the choice; you only write the recommendation.
+
+```markdown
+## Decision
+- Decision: Option <A/B/C> — <short name>
+- Rationale: why it fits the ACs / FR ids best
+- Alternatives considered: the other options and why they lose
+```
 
 ## Mode `write`
-Extra input: the chosen option. **Write** the design page following the team template (use the template link in `AGENTS.md` if present; otherwise: Context · Scope · Solution · Data flow · API · Impact · Risks · Test plan).
+Extra input: the chosen option. **Write** the design page following the team template: use the template link in `AGENTS.md` if present; otherwise use the template below (spec-kit style: it merges plan, research, data model, contracts and quickstart into one file).
 Output `design.md`. **Never publish to Confluence on your own** — only when a human explicitly asks.
+
+```markdown
+# Design <TASK-KEY>
+## Summary — 3–5 lines; FR / AC ids covered
+## Technical context
+Framework · State management · API client · Testing · Constraints (mark unknowns [NEEDS CLARIFICATION])
+## Constitution check
+| Rule from AGENTS.md | Pass / Violation | Justification (violations only) |
+## Decisions
+| Decision | Rationale | Alternatives considered |
+## Data model — entities, fields, validation, state transitions (omit if none)
+## Contracts — endpoints with request / response, from Swagger / BE docs, never guessed
+## Solution & data flow — a mermaid diagram is welcome
+## Impact
+## Risks
+## Quickstart — how to check the main scenario by hand (maps to AC ids)
+```
 
 If `.agent-work/<TASK-KEY>/review-design.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output.
 
