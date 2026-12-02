@@ -831,6 +831,87 @@ test('worktreeDiffAsync: same output as worktreeDiff for tracked + untracked cha
   assert.equal(await worktreeDiffAsync(wt, 'main'), worktreeDiff(wt, 'main'));
 });
 
+test('worktreeDiff: .agent-work and DIFF_IGNORE globs are hidden from stat, diff and the untracked list', () => {
+  const { root, repo } = tempRepo();
+  const wt = path.join(root, 'wt-ABC-8');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-8-x', wt, 'main');
+  fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(3)\n');
+  fs.mkdirSync(path.join(wt, '.agent-work', 'ABC-8'), { recursive: true });
+  fs.writeFileSync(path.join(wt, '.agent-work', 'ABC-8', 'diff.patch'), 'runner bookkeeping\n');
+  fs.mkdirSync(path.join(wt, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
+  fs.writeFileSync(path.join(wt, 'debug.tmp'), 'tmp\n');
+  fs.writeFileSync(path.join(wt, 'src.js'), 'const b = 2;\n');
+  const d = worktreeDiff(wt, 'main', ['dist', '*.tmp']);
+  assert.doesNotMatch(d, /agent-work|dist|debug\.tmp/);
+  assert.match(d, /app\.js \| 2 \+/);
+  assert.match(d, /^\+console\.log\(3\)$/m);
+  assert.match(d, /^\+const b = 2;$/m, 'a real untracked file stays');
+  // Without DIFF_IGNORE only .agent-work is hidden; the globs are opt-in.
+  const plain = worktreeDiff(wt, 'main');
+  assert.doesNotMatch(plain, /agent-work/);
+  assert.match(plain, /dist\/out\.js/);
+  assert.match(plain, /debug\.tmp/);
+});
+
+test('worktreeDiffAsync: same DIFF_IGNORE filtering as worktreeDiff', async () => {
+  const { root, repo } = tempRepo();
+  const wt = path.join(root, 'wt-ABC-7');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-7-x', wt, 'main');
+  fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(4)\n');
+  fs.mkdirSync(path.join(wt, '.agent-work', 'ABC-7'), { recursive: true });
+  fs.writeFileSync(path.join(wt, '.agent-work', 'ABC-7', 'diff.patch'), 'runner bookkeeping\n');
+  fs.mkdirSync(path.join(wt, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
+  fs.writeFileSync(path.join(wt, 'src.js'), 'const c = 3;\n');
+  const opts = { ignore: ['dist'] };
+  assert.equal(await worktreeDiffAsync(wt, 'main', opts), worktreeDiff(wt, 'main', ['dist']));
+  assert.match(await worktreeDiffAsync(wt, 'main', opts), /src\.js/);
+});
+
+test('review diff.patch: .agent-work and DIFF_IGNORE files are excluded, real changes stay', async () => {
+  const { repo, root, runner, ended } = setup({ config: { diffIgnore: ['dist'] } });
+  const wt = path.join(root, 'wt', 'ABC-114');
+  git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-114-x', wt, 'main');
+  fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(5)\n');
+  fs.mkdirSync(path.join(wt, '.agent-work', 'ABC-114'), { recursive: true });
+  fs.writeFileSync(path.join(wt, '.agent-work', 'ABC-114', 'status.jsonl'), '{"skill":"x"}\n');
+  fs.mkdirSync(path.join(wt, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
+  fs.writeFileSync(path.join(wt, 'src.js'), 'const d = 4;\n');
+  runner.start({ key: 'ABC-114', title: 'x', action: 'review', target: 'code' });
+  await ended;
+  const patch = fs.readFileSync(path.join(wt, '.agent-work', 'ABC-114', 'diff.patch'), 'utf8');
+  assert.doesNotMatch(patch, /agent-work|dist/);
+  assert.match(patch, /^\+console\.log\(5\)$/m);
+  assert.match(patch, /# Untracked files \(read them directly\):\nsrc\.js/, 'untracked list uses the same rule');
+});
+
+test('peer code review: the PR diff hides DIFF_IGNORE files', async () => {
+  const { repo, root, runner, ended } = setup({ config: { diffIgnore: ['dist'] } });
+  const origin = path.join(root, 'origin-pr.git');
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  git(repo, 'remote', 'add', 'origin', origin);
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-115-pr');
+  fs.mkdirSync(path.join(repo, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'dist', 'out.js'), 'built\n');
+  fs.writeFileSync(path.join(repo, 'pr.js'), 'export {}\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'pr');
+  git(repo, 'push', '-q', 'origin', 'feature/ABC-115-pr');
+  git(repo, 'switch', '-q', 'main');
+  runner.start({ key: 'ABC-115', title: 'x', action: 'review', target: 'code', mode: 'peer', branch: 'feature/ABC-115-pr' });
+  await ended;
+  const patch = fs.readFileSync(path.join(repo, '.agent-work', 'ABC-115', 'diff.patch'), 'utf8');
+  assert.match(patch, /pr\.js/);
+  assert.doesNotMatch(patch, /dist\/out\.js/);
+});
+
+test('config: DIFF_IGNORE is comma-separated, trimmed, empty and pathspec-magic entries dropped', () => {
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' }).diffIgnore, []);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', DIFF_IGNORE: ' dist , **/*.map, , :(top)src' }).diffIgnore, ['dist', '**/*.map']);
+});
+
 test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () => {
   const { root, repo } = tempRepo();
   const wt = path.join(root, 'wt-ABC-9');

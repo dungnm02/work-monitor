@@ -140,6 +140,7 @@ RUNNER_HARNESS=claude            # công ty: gemini
 # RUNNER_REVIEW_HARNESS=claude    # mặc định = RUNNER_HARNESS
 # RUNNER_LOCAL_FILES=AGENTS.md .gemini .agents/skills   # file local chép vào worktree trước mỗi lần chạy (xem mục 3)
 # RUNNER_EXTRA_TOOLS=Bash(npm test *),WebFetch   # quyền thêm cho agent Claude, cách nhau bằng dấu phẩy (xem mục 3)
+# DIFF_IGNORE=dist,coverage        # glob (git pathspec) ẩn khỏi mọi diff; .agent-work luôn bị ẩn
 # RUNNER_AGENTS_FILE=...           # cài đặt ⚙ Agents; mặc định ~/.work-monitor/agents.json
 # RUNNER_EDITOR=code --profile review   # nút 📝 Editor; mặc định: code (smerge, zed… chưa kiểm chứng trên Windows)
 # RUNNER_SILENT_MIN=10            # im lặng (không có output) bằng số phút này thì cảnh báo; không tự dừng
@@ -147,6 +148,8 @@ RUNNER_HARNESS=claude            # công ty: gemini
 ```
 
 Không có `RUNNER_REPO` → board ẩn các nút chạy, chỉ còn monitor như cũ.
+
+**Diff sạch** (`DIFF_IGNORE`, mặc định rỗng): danh sách glob cách nhau bằng dấu phẩy (cú pháp git pathspec), ẩn khỏi **mọi** diff — tab Diff, `diff.patch` cho review, diff nhánh PR, dòng `--stat` và cả danh sách file untracked. Dùng cho thư mục sinh ra khi build/test (`dist`, `coverage`) để người review chỉ thấy thay đổi thật. `.agent-work/` luôn bị ẩn vì đó là sổ sách của runner, không phải code.
 
 **Theo dõi treo** (`RUNNER_SILENT_MIN`, `RUNNER_TIMEOUT_MIN`, mặc định 10 và 60; giá trị ≤ 0, rỗng hoặc không phải số thì dùng mặc định):
 
