@@ -135,13 +135,13 @@ function prBranch(branch) {
   return branch;
 }
 // Peer code review reads the PR as pushed to origin, not the local checkout: fetch it, then diff it against base.
-function prDiff(repo, base, branch) {
+function prDiff(repo, base, branch, ignore) {
   try {
     execFileSync('git', ['fetch', 'origin', branch], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], timeout: FETCH_TIMEOUT_MS });
   } catch (e) {
     throw new Error(`Không fetch được nhánh ${branch} từ origin: ${String(e.stderr || e.message).trim()}`);
   }
-  return git(repo, ['diff', `${base}...FETCH_HEAD`]);
+  return git(repo, ['diff', `${base}...FETCH_HEAD`, '--', ...diffExcludes(ignore)]);
 }
 
 // Task key -> worktree dir, for every worktree on a task branch (the main repo included). Read only.
@@ -171,6 +171,11 @@ function ensureWorktree({ repo, base, root, key, title }) {
   return { dir, created: true, branch };
 }
 
+// Paths hidden from every diff: the runner's own bookkeeping plus DIFF_IGNORE, as git pathspec excludes.
+function diffExcludes(ignore) {
+  return ['.agent-work', ...(ignore || [])].map((p) => `:(exclude,glob)${p}`);
+}
+
 const UNTRACKED_MAX = 200000;
 // One untracked file as an all-added diff entry (shared by the sync and async diff: same text).
 function untrackedPart(f, buf) {
@@ -183,9 +188,11 @@ function untrackedPart(f, buf) {
 }
 // Worktree changes since it branched off `base` (merge-base, so later commits on base do not show as reverts),
 // with a --stat summary first and untracked text files shown as all-added. Read only.
-function worktreeDiff(dir, base) {
-  const parts = [git(dir, ['diff', '--merge-base', base, '--stat']), git(dir, ['diff', '--merge-base', base])];
-  for (const f of git(dir, ['ls-files', '--others', '--exclude-standard']).split('\n').filter(Boolean)) {
+// `ignore` (config.diffIgnore) adds globs hidden from the diff; .agent-work is always hidden.
+function worktreeDiff(dir, base, ignore) {
+  const excl = diffExcludes(ignore);
+  const parts = [git(dir, ['diff', '--merge-base', base, '--stat', '--', ...excl]), git(dir, ['diff', '--merge-base', base, '--', ...excl])];
+  for (const f of git(dir, ['ls-files', '--others', '--exclude-standard', '--', ...excl]).split('\n').filter(Boolean)) {
     let buf;
     try { buf = fs.readFileSync(path.join(dir, f)); } catch { continue; }
     parts.push(untrackedPart(f, buf));
@@ -196,10 +203,11 @@ function worktreeDiff(dir, base) {
 // Same output as worktreeDiff; the git calls run in parallel and nothing blocks the event loop.
 async function worktreeDiffAsync(dir, base, opts) {
   const g = (args) => gitAsync(dir, args, opts);
+  const excl = diffExcludes(opts && opts.ignore);
   const [stat, diff, untracked] = await Promise.all([
-    g(['diff', '--merge-base', base, '--stat']),
-    g(['diff', '--merge-base', base]),
-    g(['ls-files', '--others', '--exclude-standard']),
+    g(['diff', '--merge-base', base, '--stat', '--', ...excl]),
+    g(['diff', '--merge-base', base, '--', ...excl]),
+    g(['ls-files', '--others', '--exclude-standard', '--', ...excl]),
   ]);
   const files = untracked.split('\n').filter(Boolean);
   const bufs = await Promise.all(files.map((f) => fs.promises.readFile(path.join(dir, f)).catch(() => null)));
@@ -360,10 +368,11 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     if (prBranchName) {
-      fs.writeFileSync(path.join(work, 'diff.patch'), prDiff(config.repo, config.base, prBranchName));
+      fs.writeFileSync(path.join(work, 'diff.patch'), prDiff(config.repo, config.base, prBranchName, config.diffIgnore));
     } else if (action.diff) {
-      const untracked = git(dir, ['ls-files', '--others', '--exclude-standard']);
-      const diff = git(dir, ['diff', '--merge-base', config.base]) + (untracked ? `\n\n# Untracked files (read them directly):\n${untracked}\n` : '');
+      const excl = diffExcludes(config.diffIgnore);
+      const untracked = git(dir, ['ls-files', '--others', '--exclude-standard', '--', ...excl]);
+      const diff = git(dir, ['diff', '--merge-base', config.base, '--', ...excl]) + (untracked ? `\n\n# Untracked files (read them directly):\n${untracked}\n` : '');
       fs.writeFileSync(path.join(work, 'diff.patch'), diff);
     }
 
@@ -510,11 +519,11 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
   }
   function diff(key) {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
-    return dir ? worktreeDiff(dir, config.base) : null;
+    return dir ? worktreeDiff(dir, config.base, config.diffIgnore) : null;
   }
   async function diffAsync(key) {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
-    return dir ? worktreeDiffAsync(dir, config.base) : null;
+    return dir ? worktreeDiffAsync(dir, config.base, { ignore: config.diffIgnore }) : null;
   }
   function openEditor(key) {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
@@ -565,6 +574,8 @@ function runnerConfigFromEnv(env = process.env) {
     // Task context cache: copied into each task worktree before a run (WORK_MONITOR_CONTEXT_DIR overrides, for tests).
     contextRoot: contextRoot(env),
     editor: env.RUNNER_EDITOR || 'code',
+    // Comma-separated git pathspec globs hidden from every diff; .agent-work is always hidden (diffExcludes).
+    diffIgnore: (env.DIFF_IGNORE || '').split(',').map((p) => p.trim()).filter((p) => p && !p.startsWith(':')),
     // Per-agent harness / model / enabled, set from the board's ⚙ Agents dialog.
     agentsFile: path.resolve(env.RUNNER_AGENTS_FILE || path.join(os.homedir(), '.work-monitor', 'agents.json')),
     // Silent for this many minutes -> the board warns (never kills). Hard timeout -> the run is killed.
