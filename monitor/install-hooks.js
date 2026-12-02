@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Install (or remove) the Work Monitor hooks in the settings files of harnesses with a hook system.
-// Usage: node monitor/install-hooks.js [claude|codex|gemini ...] [--uninstall]   (no name = claude)
+// Usage: node monitor/install-hooks.js [claude|codex|gemini|opencode ...] [--uninstall]   (no name = claude)
 // Settings paths and events come from each adapter's `hook` field (CLAUDE_SETTINGS, GEMINI_SETTINGS, CODEX_HOME override them).
+// OpenCode has no command hooks: its JS plugin is copied to <config>/opencode/plugins/work-monitor/ instead.
 // Idempotent; keeps every other setting and hook; writes a backup next to each settings file first.
 'use strict';
 const fs = require('fs');
@@ -11,11 +12,33 @@ const { HARNESSES } = require('./lib/harnesses');
 
 const HOOK = path.join(__dirname, 'hooks', 'harness-hook.js').replace(/\\/g, '/');
 const MARK = 'harness-hook.js';
+const OPENCODE_PLUGIN = path.join(__dirname, 'hooks', 'opencode-plugin.js');
+const OPENCODE_RECORDER = path.join(__dirname, 'lib', 'hook-event.js');
 const uninstall = process.argv.includes('--uninstall');
 const names = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 if (!names.length) names.push('claude');
 
+// OpenCode has no command hooks: install its JS plugin as a directory under the global
+// plugins folder. Only that directory is touched; opencode.jsonc and other plugins stay as they are.
+function installOpencode(env, home) {
+  const dir = path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'plugins', 'work-monitor');
+  if (uninstall) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log(`Removed Work Monitor plugin for opencode (${dir})`);
+    return;
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(OPENCODE_PLUGIN, path.join(dir, 'index.js'));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ hookEvent: OPENCODE_RECORDER }, null, 2) + '\n');
+  console.log(`Installed Work Monitor plugin for opencode in ${dir}`);
+  console.log('OpenCode: khởi động lại opencode để nạp plugin');
+}
+
 for (const name of names) {
+  if (name === 'opencode') {
+    installOpencode(process.env, os.homedir());
+    continue;
+  }
   const hook = HARNESSES[name] && HARNESSES[name].hook;
   if (!hook) {
     console.error(`Harness ${name} không có hook`);

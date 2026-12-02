@@ -84,6 +84,7 @@ node monitor/install-hooks.js <harness> [<harness> ...]
 ```
 **Expected:** one `Installed Work Monitor hooks for <harness> ...` line per harness. The script backs up each settings file to `<file>.bak-work-monitor` first.
 **Codex:** tell the human to open `codex` and approve the hook with `/hooks`. You cannot do this for them.
+**OpenCode:** the command prints `Installed Work Monitor plugin for opencode in <dir>`. It copies `monitor/hooks/opencode-plugin.js` to `<opencode config>/plugins/work-monitor/index.js` with a `config.json` beside it, and edits no `opencode.jsonc` and no other plugin. Ask the human to restart opencode. Only the `prompt` event has been seen in a live run (OpenCode 2.4.3, temp config): `permission.asked` and `session.idle` come from the 2.4.3 package types and are not verified live.
 **On failure:** report the exact output. If a settings file is not valid JSON, the script stops without writing. Do not repair that file yourself.
 
 ### 5b. Declare permissions (only harnesses the board cannot restrict)
@@ -125,6 +126,7 @@ Run it in the background, then check that `http://localhost:4317/` answers (or t
 ## Never run on a real machine yet: observe and report only
 
 - Gemini and Codex hooks (event names, settings format, the `{}` stdout).
+- The OpenCode hook plugin (`monitor/hooks/opencode-plugin.js`): the `prompt` path was seen live on 2.4.3, but `permission.asked` -> waiting and `session.idle` -> stop were not. Those two names come from the 2.4.3 package types, not from a run.
 - The Codex adapter (`codex exec --sandbox workspace-write -`).
 - The OpenCode adapter (`opencode run --archived`): its headless run and usage-limit text were seen on OpenCode 2.4.2 only; the `--archived` effect is not verified.
 - The company Jira skill through the `agent` adapter, and which tools it needs.
