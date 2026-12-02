@@ -21,14 +21,13 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | 3 | `quality-gate` | Mục đích: chặn lỗi bằng máy | ⚡ | 📏 | E7, F1 (hook), RI3 |
 | 4 | `requirement-analyzer` | Dữ liệu: tài liệu yêu cầu + code hiện có | 🔶 | 📐 | A2–A5, A6, A7 (gợi ý), E2 |
 | 5 | `solution-designer` | Dữ liệu: design doc | 🖐 | 🎲 | D2, D3 |
-| 6 | `plan-writer` | Dữ liệu: `PLAN.md` | 🔶 | 🎲 | E3, E4 (đặt câu hỏi), E5 (phản biện) |
+| 6 | `plan-writer` | Dữ liệu: `PLAN.md` | 🔶 | 🎲 | E3, E4 (đặt câu hỏi) |
 | 7 | `code-implementer` | Mục đích: sửa code | 🔶 | 🎲 | E6, E10, E13, E15 |
-| 8 | `code-reviewer` | Mục đích: review code | 🔶 | 📐 | E8, E9 (hỗ trợ), RI4, RI5, RI6, RI8 |
-| 9 | `design-reviewer` | Mục đích: review design | 🔶 | 📐 | RD3, RD4, RD5, RD6 |
-| 10 | `api-integrator` | Dữ liệu: API contract / HTTP | 🔶 | 📐 | E11–E14, E16 |
-| 11 | `test-assistant` | Mục đích: self test | 🖐 | 📐 | I2, I3, I4, RI7 |
-| 12 | `pr-manager` | Dữ liệu: git / Pull Request | 🔶 | 📐 | F1, F2, F3 |
-| 13 | `exception-router` *(thêm ở Rebuild)* | Mục đích: xử lý ngoại lệ | ⚡ | 📏 (+ LLM khi cần phân loại) | X1–X17 trong [workflow-rebuild.md](03-workflow-rebuild.md#6-exception-routing) |
+| 8 | `reviewer` | Mục đích: review design, plan, code | 🔶 | 📐 | E5 (phản biện), E8, E9 (hỗ trợ), RD3, RD4, RD5, RD6, RI4, RI5, RI6, RI8 |
+| 9 | `api-integrator` | Dữ liệu: API contract / HTTP | 🔶 | 📐 | E11–E14, E16 |
+| 10 | `test-assistant` | Mục đích: self test | 🖐 | 📐 | I2, I3, I4, RI7 |
+| 11 | `pr-manager` | Dữ liệu: git / Pull Request | 🔶 | 📐 | F1, F2, F3 |
+| 12 | `exception-router` *(thêm ở Rebuild)* | Mục đích: xử lý ngoại lệ | ⚡ | 📏 (+ LLM khi cần phân loại) | X1–X17 trong [workflow-rebuild.md](03-workflow-rebuild.md#6-exception-routing) |
 
 **Không giao agent (🔴 Human Only):** A1 (nhận yêu cầu), RD7 và RI9 (quyết định Approve / Request changes).
 
@@ -133,7 +132,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 - **Đề xuất** 2–3 phương án **kèm trade-off** (công sức, rủi ro, ảnh hưởng code dùng chung) (D2)
 - **Viết** trang design **theo template Confluence của team** từ phương án đã chọn (D3)
 - **Tổng hợp** comment của reviewer **thành danh sách điểm cần sửa**
-- **Sửa** trang design **theo từng comment**, soạn câu trả lời cho comment không sửa
+- **Làm lại** trang design **từ findings của reviewer**, soạn câu trả lời cho comment không sửa
 
 ---
 
@@ -143,16 +142,15 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 |---|---|
 | **Mục đích** | Biến design đã duyệt thành `PLAN.md` mà agent code nào cũng làm theo được |
 | **Input → Output** | Design đã duyệt + AC + repo → `PLAN.md` (theo skill `plan-writer`) |
-| **Chạy tự động?** | 🔶 Bán tự động. Chạy ngay khi Review Design = Done (hoặc từ D6 cho phần UI), **dừng chờ duyệt plan** |
+| **Chạy tự động?** | 🔶 Bán tự động. Chạy ngay khi Review Design = Done, **dừng chờ duyệt plan** |
 | **Quy luật** | 🎲 Nội dung thay đổi mỗi task, khung `PLAN.md` cố định |
-| **Người can thiệp khi** | **Trả lời câu hỏi mở** (E4) · **Duyệt plan** (E5) · Duyệt plan cập nhật cho comment loại Thiết kế (ngoài workflow) |
+| **Người can thiệp khi** | **Trả lời câu hỏi mở** (E4) · **Duyệt plan** (E5) |
 | **Công cụ** | Agent code bất kỳ + `AGENTS.md` + skill `plan-writer` |
 
 **Capabilities**
 - **Viết** `PLAN.md` **theo skill `plan-writer`**: file sẽ sửa, cách làm, API, kế hoạch test, ngoài phạm vi (E3)
 - **Đặt** câu hỏi mở **thay vì tự giả định** khi tài liệu không rõ (E4)
-- **Phản biện** plan **bằng một phiên/agent khác**: tìm thiếu sót, phạm vi thừa (E5)
-- **Cập nhật** `PLAN.md` **theo comment review loại Thiết kế**
+- **Làm lại** `PLAN.md` **từ findings của reviewer**
 
 ---
 
@@ -169,25 +167,30 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 **Capabilities**
 - **Viết** code và test **theo `PLAN.md`**, chỉ trong các file được liệt kê (E6)
-- **Sửa** lỗi **từ danh sách finding / diff review** cho đến khi `quality-gate` pass (E10)
+- **Làm lại** code **từ findings của reviewer** cho đến khi `quality-gate` pass (E10)
 - **Chuyển** FE từ mock sang API thật **theo contract đã đối chiếu** (E13)
 - **Sửa** lỗi tích hợp phía FE **từ log network do `api-integrator` cung cấp** (E15)
 
 ---
 
-### 8. `code-reviewer` — Review code
+### 8. `reviewer` — Review design, plan và code
 
 | | |
 |---|---|
-| **Mục đích** | Review diff theo checklist trước người: cho author tự review (E8), cho reviewer review PR (RI) |
-| **Input → Output** | Diff + `PLAN.md` / design + `AGENTS.md` → bảng finding (Blocker/Major/Minor/Nit) + comment soạn sẵn |
-| **Chạy tự động?** | 🔶 Bán tự động. Tự chạy khi `quality-gate` pass hoặc khi PR mở, **người quyết định finding nào hợp lệ** |
+| **Mục đích** | Review theo checklist trước người: author tự review trước khi gửi (self), reviewer review việc của người khác (peer) |
+| **Input → Output** | Design / `PLAN.md` / diff + `AGENTS.md` → bảng finding (Blocker/Major/Minor/Nit) + comment soạn sẵn |
+| **Chạy tự động?** | 🔶 Bán tự động. Tự chạy khi Design chuyển sang In Review, khi `quality-gate` pass hoặc khi PR mở, **người quyết định finding nào hợp lệ** |
 | **Quy luật** | 📐 Checklist cố định, finding khác nhau mỗi lần |
-| **Người can thiệp khi** | Lọc finding sai (false positive) · Chọn comment để đăng · **Quyết định Approve** (RI9, 🔴) |
-| **Công cụ** | **Agent khác với agent đã viết code** (hoặc phiên mới) + skill `code-reviewer` |
+| **Người can thiệp khi** | Lọc finding sai (false positive) · Chọn comment để đăng · **Quyết định Approve** (RD7, RI9, 🔴) |
+| **Công cụ** | **Agent khác với agent đã viết** (hoặc phiên mới) + skill `reviewer` |
 
 **Capabilities**
-- **Review** diff **theo skill `code-reviewer`**, đọc cả code xung quanh chỗ sửa (E8, RI6)
+- **Tóm tắt** acceptance criteria **từ BA docs** để reviewer đối chiếu với yêu cầu gốc (RD3)
+- **Giải thích** phần design khó hiểu **khi reviewer hỏi** (RD4)
+- **Kiểm tra** design **theo Checklist Design**, ghi Đạt / Không đạt / Không rõ cho từng mục (RD5)
+- **Soạn** comment Confluence **kèm mức độ** cho từng mục Không đạt (RD6)
+- **Phản biện** plan **bằng một phiên/agent khác**: tìm thiếu sót, phạm vi thừa (E5)
+- **Review** diff **theo skill `reviewer`**, đọc cả code xung quanh chỗ sửa (E8, RI6)
 - **Đánh dấu** finding **theo mức độ** để người đọc diff tập trung vào chỗ có rủi ro (E9)
 - **Tóm tắt** PR và design **thành vài dòng** "PR này làm gì" cho reviewer (RI4)
 - **Giải thích** đoạn code khó **khi reviewer hỏi** (RI5)
@@ -195,26 +198,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 ---
 
-### 9. `design-reviewer` — Review design
-
-| | |
-|---|---|
-| **Mục đích** | Giúp reviewer đối chiếu design với yêu cầu gốc và checklist |
-| **Input → Output** | Trang design + BA docs → bảng kết quả Checklist Design + comment soạn sẵn |
-| **Chạy tự động?** | 🔶 Bán tự động. Tự chạy khi Design chuyển sang In Review |
-| **Quy luật** | 📐 Checklist cố định |
-| **Người can thiệp khi** | Reviewer tự đọc hiểu giải pháp (RD4) · Chọn comment để đăng · **Quyết định Approve** (RD7, 🔴) |
-| **Công cụ** | LLM + quyền đọc Confluence / BA docs |
-
-**Capabilities**
-- **Tóm tắt** acceptance criteria **từ BA docs** để reviewer đối chiếu với yêu cầu gốc (RD3)
-- **Giải thích** phần design khó hiểu **khi reviewer hỏi** (RD4)
-- **Kiểm tra** design **theo Checklist Design**, ghi Đạt / Không đạt / Không rõ cho từng mục (RD5)
-- **Soạn** comment Confluence **kèm mức độ** cho từng mục Không đạt (RD6)
-
----
-
-### 10. `api-integrator` — Tích hợp API BE
+### 9. `api-integrator` — Tích hợp API BE
 
 | | |
 |---|---|
@@ -233,7 +217,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 ---
 
-### 11. `test-assistant` — Hỗ trợ self test
+### 10. `test-assistant` — Hỗ trợ self test
 
 | | |
 |---|---|
@@ -247,12 +231,11 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 **Capabilities**
 - **Sinh** checklist test **từ từng AC**, mỗi AC có các bước và kết quả mong đợi (I2)
 - **Bổ sung** case biên **từ danh mục cố định** và từ các file trong diff (I3)
-- **Khoanh** phạm vi test lại **từ diff** để không phải test lại toàn bộ
 - *(Sau này)* **Viết** E2E test **bằng Playwright** theo checklist và **chụp** screenshot làm bằng chứng (I4). Khi đó I2–I4 lên mức 🔵
 
 ---
 
-### 12. `pr-manager` — Quản lý Pull Request
+### 11. `pr-manager` — Quản lý Pull Request
 
 | | |
 |---|---|
@@ -272,7 +255,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 ---
 
-### 13. `exception-router` — Điều hướng ngoại lệ *(thêm ở Rebuild)*
+### 12. `exception-router` — Điều hướng ngoại lệ *(thêm ở Rebuild)*
 
 | | |
 |---|---|
@@ -297,11 +280,10 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 |---|---|
 | `requirement-analyzer` | **Chạy** phân tích **ngay khi ticket được giao**, trước khi author mở · **Gợi ý** estimate **từ các task tương tự đã log** · **Kiểm tra** hàng ngày BA đã trả lời chưa (X1) · **So sánh** phiên bản tài liệu khi Confluence / Figma đổi (X3) |
 | `solution-designer` | **Soạn** 2–3 phương án **kèm estimate** song song với phân tích |
-| `design-reviewer` | **Chạy** checklist **trên design của author trước khi gửi reviewer** |
+| `reviewer` | **Chạy** checklist **trên design của author trước khi gửi reviewer** · **Đánh dấu** PR **có cần reviewer chạy local không** |
 | `api-integrator` | **Kiểm tra** BE sẵn sàng **ngay sau khi chọn phương án**, chạy lại **khi Swagger thay đổi** |
 | `test-assistant` | **Sinh** checklist test **ngay khi có AC**, không đợi code xong |
-| `code-reviewer` | **Đánh dấu** PR **có cần reviewer chạy local không** |
-| `pr-manager` | **Gom** comment PR cũ **thành "bài học"** hàng tuần, cập nhật `AGENTS.md` / skill `code-reviewer` · **Soạn** mô tả PR trong lúc author self test |
+| `pr-manager` | **Gom** comment PR cũ **thành "bài học"** hàng tuần, cập nhật `AGENTS.md` / skill `reviewer` · **Soạn** mô tả PR trong lúc author self test |
 | `time-log-agent` | **Cảnh báo** khi dùng 80% estimate (X15) · **Soạn** báo cáo tiến độ cuối ngày |
 
 ---
@@ -313,12 +295,12 @@ flowchart LR
   T([Ticket được giao]) --> RA[requirement-analyzer]
   RA -->|estimate| JF[jira-flow-agent]
   JF --> SD[solution-designer]
-  SD --> DR[design-reviewer]
-  DR -->|Approve 🔴| PW[plan-writer]
+  SD --> RV[reviewer]
+  RV -->|Approve 🔴| PW[plan-writer]
   PW -->|plan đã duyệt| CI[code-implementer]
   CI --> QG[quality-gate]
-  QG --> CR[code-reviewer]
-  CR --> AI[api-integrator]
+  QG --> RV
+  RV --> AI[api-integrator]
   AI --> TA[test-assistant]
   TA --> PR[pr-manager]
   PR -->|comment| PR
@@ -332,6 +314,6 @@ flowchart LR
 |---|---|---|
 | 1 | `quality-gate`, `pr-manager` (commit, kéo comment) | Đã có template sẵn trong [templates/](../templates/README.md), cài trong 1 buổi |
 | 2 | `jira-flow-agent`, `time-log-agent` | Bỏ được 52 bước thao tác tay. Cần quyền Jira Automation / API |
-| 3 | `plan-writer`, `code-implementer`, `code-reviewer` | Dùng prompt sẵn có, chỉ cần điền `AGENTS.md` |
+| 3 | `plan-writer`, `code-implementer`, `reviewer` | Dùng prompt sẵn có, chỉ cần điền `AGENTS.md` |
 | 4 | `requirement-analyzer`, `api-integrator`, `test-assistant` | Cần cấp quyền đọc Confluence / Figma / Swagger cho agent |
-| 5 | `solution-designer`, `design-reviewer` | Giá trị cao nhưng phụ thuộc template design của team, nên làm sau cùng |
+| 5 | `solution-designer`, `reviewer` (design) | Giá trị cao nhưng phụ thuộc template design của team, nên làm sau cùng |

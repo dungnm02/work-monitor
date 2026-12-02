@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Chạy một skill ở chế độ headless trên harness bất kỳ (dùng cho CI / n8n / chạy tay).
 # Dùng:  scripts/run-agent.sh <skill> <claude|codex|gemini> "<input>"
-# Ví dụ: scripts/run-agent.sh code-reviewer gemini "ABC-123 chế độ self"
+# Ví dụ: scripts/run-agent.sh reviewer gemini "ABC-123 mode=self target=code"
 #
 # Mặc định quyền hẹp: chỉ sửa file trong repo + chạy npm run verify.
-# Skill cần git / gh (pr-manager, code-reviewer chế độ pr) → đặt AGENT_FLAGS, và CHỈ chạy trong CI / container:
+# Skill cần git / gh (pr-manager, reviewer mode=peer) → đặt AGENT_FLAGS, và CHỈ chạy trong CI / container:
 #   AGENT_FLAGS="--approval-mode yolo" scripts/run-agent.sh pr-manager gemini "ABC-123 open-pr"
 set -euo pipefail
 

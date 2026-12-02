@@ -8,8 +8,8 @@ Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho �
 | Nhánh | Board tạo `feature/<KEY>-<slug>` khi bắt đầu task |
 | Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
 | Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini`. Chỉnh riêng từng agent trong **⚙ Agents** (mục 2b) |
-| Review chéo | `self-review`, `design-check`, `plan-critique`. Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
-| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement` và `fix`) + 5 tool **đọc** MCP Atlassian `getJiraIssue` / `listJiraIssueComments` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (với `analyze` và các bước design / plan: `options`, `design`, `design-check`, `revise-design`, `plan-ui`, `plan-full`, `plan-critique` — để đọc câu trả lời của BA trong comment Jira; Claude — đã thử headless đọc được Jira). Prompt của các hành động này ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
+| Review chéo | `review`. Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
+| Quyền headless | Sửa file + `npm run verify` (chỉ với `implement`) + 5 tool **đọc** MCP Atlassian `getJiraIssue` / `listJiraIssueComments` / `getConfluenceContent` / `searchConfluence` / `getAccessibleAtlassianResources` (với `analyze` và các bước design / plan: `options`, `design`, `plan` — để đọc câu trả lời của BA trong comment Jira; Claude — đã thử headless đọc được Jira). Prompt của các hành động này ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue, để agent mở issue mà không cần ghi chú. Không commit, không push |
 
 ## 1. Vì sao worktree, không `git switch`
 
@@ -31,21 +31,19 @@ fe-app-worktrees/ABC-124/       nhánh feature/ABC-124-filter
 |---|---|---|---|
 | `analyze` | requirement-analyzer `analyze` | 📋 Todo (tạo worktree trước) | mặc định |
 | `options` | solution-designer `options` | P2 (trừ khi `size` = S) | mặc định |
-| `design` | solution-designer `write` | P3 | mặc định |
-| `design-check` | design-reviewer `pre-check` | P4 sau solution-designer `write` (hoặc không rõ mode) | `RUNNER_REVIEW_HARNESS` |
-| `revise-design` | solution-designer `revise`, nguồn `design-review.md` | P4 sau design-reviewer `pre-check` có lỗi Blocker / Major (hoặc thiếu `findings`) | mặc định |
-| `plan-ui` | plan-writer `write`, scope `ui` | — (chỉ trong menu "⋯") | mặc định |
-| `plan-full` | plan-writer `write`, scope `full` | P2 khi dòng status của requirement-analyzer có `size` = S (làn nhanh, bỏ qua P3–P4) · P4 sau design-reviewer `pre-check` sạch (Blocker = Major = 0) · sau `revise-design` | mặc định |
-| `plan-critique` | plan-writer `critique` | P5 · P7 sau plan-writer `write` (hoặc không rõ mode) | `RUNNER_REVIEW_HARNESS` |
-| `implement` | code-implementer `implement` | P5 · P7 sau plan-writer `critique` | mặc định |
-| `self-review` | code-reviewer `self` | P8 sau code-implementer (`implement` / `fix` / không rõ mode) | `RUNNER_REVIEW_HARNESS` (mặc định = harness chính, phiên mới) |
-| `fix` | code-implementer `fix`, nguồn `review-findings.md` | P8 sau code-reviewer `self` có lỗi Blocker / Major / Minor (hoặc thiếu `findings`) | mặc định |
-| `test-checklist` | test-assistant `checklist` | P9 · P10 · P8 sau code-reviewer `self` sạch (chỉ có Nit hoặc không có lỗi) | mặc định |
+| `design` | solution-designer `write` | P3 · P4 khi review design không sạch | mặc định |
+| `plan` | plan-writer `write` | P2 khi `size` = S (làn nhanh) · P4 khi review design sạch · P7 khi review plan không sạch | mặc định |
+| `implement` | code-implementer `implement` | P7 khi review plan sạch · P8 khi review code không sạch | mặc định |
+| `test-checklist` | test-assistant `checklist` | P8 khi review code sạch · P9 · P10 | mặc định |
+| `review` | reviewer `self` (target `design` / `plan` / `code`) | P4 / P7 / P8 sau skill "làm" tương ứng | `RUNNER_REVIEW_HARNESS` (phiên mới) |
 
-Ở P4 · P5 · P7 · P8 gợi ý dựa vào **skill + từ đầu tiên của `mode`** trong dòng status cuối, không chỉ `step`. Mode lạ hoặc thiếu → gợi ý bước kiểm tra sớm nhất còn thiếu (`design-check` / `plan-critique` / `self-review`).
-Sau `self-review`, nút ▶ gợi ý `test-checklist` nếu dòng status có `findings` với blocker = major = minor = 0, ngược lại gợi ý `fix`.
-Sau `design-check`, nút ▶ gợi ý `plan-full` nếu `findings` có blocker = major = 0 (Minor / Nit không chặn), ngược lại gợi ý `revise-design`. Sau `revise-design` gợi ý `plan-full`; muốn soát lại thì chọn `design-check` trong menu "⋯".
-Ở P2, nếu requirement-analyzer chấm mọi phần Complexity là S (`"size":"S"`), nút ▶ gợi ý `plan-full`; các bước design vẫn chọn được trong menu "⋯".
+Gợi ý ▶ dựa vào **skill + target** trong dòng status cuối, không chỉ `step`:
+- Cột Todo → `analyze`. P2: `size` = S → `plan`, còn lại → `options`. P3 → `design`. P9, P10 → `test-checklist`.
+- P4 / P7 / P8 sau skill "làm" (solution-designer / plan-writer / code-implementer) → `review`.
+- P4 / P7 / P8 sau `reviewer`: sạch → bước kế (design → `plan`, plan → `implement`, code → `test-checklist`); không sạch → hành động "làm" của target (`design` / `plan` / `implement`).
+- Sạch: design và plan có blocker = major = 0; code có blocker = major = minor = 0.
+
+Target của `review` (server tính khi bấm): skill vừa chạy solution-designer → `design`, plan-writer → `plan`, code-implementer → `code`, reviewer → target của lần đó. Không có → theo pha: `design` → `design`, còn lại → `code`. Chỉ target `code` đưa `git diff` vào prompt.
 
 Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có thể kèm **ghi chú** (link tài liệu BA, phương án đã chọn...) — ghi chú đi vào prompt, không bao giờ vào dòng lệnh.
 
@@ -53,7 +51,7 @@ Chưa làm: `pr-manager` (commit / push / mở PR) — khó hoàn tác, giữ l�
 
 ## 2b. Agent = skill: cấu hình và sửa trên board
 
-Một **agent** là một skill (`.agents/skills/<name>/SKILL.md`). Một **hành động** là skill + mode, nên một agent có thể có nhiều nút (plan-writer có 3). Menu "⋯ Chạy agent" nhóm hành động theo agent; rê chuột lên nút ▶ thấy tên agent.
+Một **agent** là một skill (`.agents/skills/<name>/SKILL.md`). Một **hành động** là skill + mode, nên một agent có thể có nhiều nút (solution-designer có 2). Menu "⋯ Chạy agent" nhóm hành động theo agent; rê chuột lên nút ▶ thấy tên agent.
 
 Nút **⚙ Agents** trên header liệt kê mọi skill (mô tả, các hành động; `api-integrator`, `pr-manager` ghi "Chưa có nút trên board"):
 
@@ -81,9 +79,9 @@ Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối co
 
 - **Nội dung SKILL.md được đưa thẳng vào prompt** → không cần cài skill vào repo FE hay global; harness nào cũng chạy được.
 - Prompt đi qua **stdin**; tham số dòng lệnh chỉ là hằng số → không có chèn lệnh.
-  - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` / `fix` — cờ này đã **deprecated**, chưa thử).
-  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--session-id <uuid>` / `--resume <uuid>` — id đã kiểm tra dạng UUID, xem "Phiên" bên dưới; + `--allowedTools "Bash(npm run verify)"` cho `implement` / `fix`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
-- `self-review`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` → agent không cần quyền shell.
+  - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` — cờ này đã **deprecated**, chưa thử).
+  - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--session-id <uuid>` / `--resume <uuid>` — id đã kiểm tra dạng UUID, xem "Phiên" bên dưới; + `--allowedTools "Bash(npm run verify)"` cho `implement`; + `--allowedTools` 4 tool đọc MCP Atlassian cho `analyze`).
+- `review` với target `code`: board tự tạo `git diff <base>...HEAD` vào `.agent-work/<KEY>/diff.patch` → agent không cần quyền shell.
 - Mỗi task **chỉ một lượt chạy cùng lúc**; luật WIP kiểm tra trước khi chạy.
 - Log: `.agent-work/<KEY>/runs/<thời-điểm>-<hành-động>.log` trong worktree, xem được trên board. Có nút **Huỷ**.
 - **Rule / skill local** (`AGENTS.md`, `.gemini/`, `.agents/skills/`… chưa commit hoặc bị gitignore) **không có** trong worktree, vì worktree chỉ có file đã commit. Đặt `RUNNER_LOCAL_FILES` (đường dẫn tương đối với repo, cách nhau bằng dấu cách) để board chép chúng vào worktree **trước mỗi lần chạy** (luôn là bản mới nhất). File đã track không bị ghi đè (báo cảnh báo trong log). Bản chép được thêm vào `info/exclude` nên agent không commit nhầm. Gemini chỉ đọc `AGENTS.md` khi `.gemini/settings.json` có `"context": {"fileName": "AGENTS.md"}` (chưa kiểm chứng).
@@ -92,7 +90,7 @@ Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối co
 - Mỗi cặp (task, hành động) **không phải review** giữ một phiên headless; id lưu ở `.agent-work/<KEY>/sessions.json` (lưu **trước** khi chạy → lượt bị huỷ / hết quota vẫn tiếp tục được).
 - Chạy lại mặc định **tiếp tục phiên trước** (`--resume <id>`); lần đầu dùng `--session-id <uuid mới>`. Đầu log có dòng `# session: <id> (new|resumed)`.
 - Board: hành động đã có phiên hiện **↻** (trên nút ▶ và trong menu ⋯); menu có thêm **"<hành động> · phiên mới"** để bắt đầu lại từ đầu.
-- Hành động review (`self-review`, `design-check`, `plan-critique`) **luôn phiên mới** — để soát không thiên vị.
+- Hành động `review` **luôn phiên mới** — để soát không thiên vị.
 - Phiên cũ không còn (Claude in `No conversation found with session ID: <id>`) → runner tự chạy lại **một lần** với phiên mới, log ghi dòng `[runner] resume failed …`. Câu báo lỗi này ứng với claude 2.1.332; nếu đổi chữ thì lượt chạy chỉ báo lỗi bình thường — chọn "· phiên mới".
 - Mỗi lần tiếp tục, toàn bộ SKILL.md lại được gửi qua stdin → phiên dùng lâu sẽ dài dần (tốn token, có thể bị nén ngữ cảnh). Muốn gọn → "· phiên mới".
 - Gemini: chưa làm — luôn phiên mới (cờ resume của Gemini **chưa kiểm chứng**).
@@ -103,7 +101,7 @@ Board **tự ghi sự kiện** cho mỗi lượt chạy → không phụ thuộc
 
 | Sự kiện | Thẻ |
 |---|---|
-| `run-start` | 🤖 AI đang chạy (`▶ plan-ui · gemini`) |
+| `run-start` | 🤖 AI đang chạy (`▶ plan · gemini`) |
 | `run-end`, có status mới | Theo status của skill (như `Stop`) |
 | `run-end`, lỗi, không có status | 🙋 ⛔ "Agent lỗi (exit N) — xem log" |
 

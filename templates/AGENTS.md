@@ -27,7 +27,7 @@
 - Dev / staging environments agents may call: <URL>. **Never call production.**
 
 ## Agents / skills
-- Workflow skills (requirement-analyzer, plan-writer, code-implementer, code-reviewer, ...) are installed with `npx skills`.
+- Workflow skills (requirement-analyzer, plan-writer, code-implementer, reviewer, ...) are installed with `npx skills`.
 - All files exchanged between agents go to `.agent-work/<TASK-KEY>/` (not committed).
 
 ## Rules for agents

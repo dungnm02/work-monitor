@@ -110,22 +110,21 @@ Ký hiệu: 🔁 = vòng lặp · 👤 Author · 🔍 Reviewer · 🤖 Agent
 
 ### Phase E — Implement + tích hợp BE
 
-> Bộ công cụ dùng chung cho mọi agent: 9 skill trong [.agents/skills/](../.agents/skills/) (cài bằng `npx skills add`), `AGENTS.md`, `npm run verify` + pre-commit hook — xem [templates/README.md](../templates/README.md).
+> Bộ công cụ dùng chung cho mọi agent: 8 skill trong [.agents/skills/](../.agents/skills/) (cài bằng `npx skills add`), `AGENTS.md`, `npm run verify` + pre-commit hook — xem [templates/README.md](../templates/README.md).
 
-> **Song song với review design:** từ D6 được bắt đầu Phase E cho **phần design không quyết định** — layout, component UI theo UI docs, style, hiển thị với mock data.
-> **Chờ Review Design = Done** mới làm: API contract, state management / luồng dữ liệu, module mới, code dùng chung.
+> Author tự quyết khi design đủ chắc để bắt đầu plan (E3).
 
 | # | Hành động | Bắt đầu khi | Xong khi | Mức AI |
 |---|---|---|---|---|
-| E1 | **Chuyển** Implement: Todo → In Progress | D6 xong (phần UI) | Status = In Progress, ghi thời điểm bắt đầu | 🟢 FA |
+| E1 | **Chuyển** Implement: Todo → In Progress | D6 xong | Status = In Progress, ghi thời điểm bắt đầu | 🟢 FA |
 | E2 | **Xác nhận** câu hỏi BA (A6) đã có trả lời | E1 xong | Mọi câu đã trả lời; giả định sai → đã cập nhật design / estimate | 🟡 HL — AI so câu trả lời với giả định, người xác nhận |
 | E3 | **Chạy** skill `plan-writer` | E2 xong | 🤖 Agent ghi xong `PLAN.md` (bối cảnh, file sẽ sửa, cách làm, câu hỏi mở, kế hoạch test) | 🔵 AL — duyệt ở E5 |
 | E4 | **Trả lời** câu hỏi mở trong `PLAN.md` | E3 xong | Không còn câu hỏi mở, agent đã cập nhật plan | 🟡 HL — cần bối cảnh nghiệp vụ |
 | E5 | **Duyệt** `PLAN.md` | E4 xong | Plan khớp AC (A2) + design (D3), không có thay đổi ngoài phạm vi. Sai → quay lại E3/E4 | 🟡 HL — người duyệt, có thể nhờ agent khác phản biện |
 | E6 | **Chạy** skill `code-implementer` | E5 xong | 🤖 Agent code xong theo plan và tự báo `npm run verify` pass | 🔵 AL — duyệt ở E9 |
 | E7 | **Chạy** `npm run verify` (tự chạy, không tin lời agent) | E6 xong | Lint + type check + unit test pass | 🟢 FA |
-| E8 | **Chạy** skill `code-reviewer` bằng **agent khác / phiên mới** | E7 xong | 🤖 Có danh sách finding theo mức độ | 🟢 FA — output là đầu vào cho E9 |
-| E9 | **Duyệt** diff + finding (self-review) | E8 xong | Có danh sách lỗi cần sửa (hoặc "không có") | 🟡 HL — người đọc diff, finding của AI hỗ trợ |
+| E8 | **Chạy** skill `reviewer` (target=code) bằng **agent khác / phiên mới** | E7 xong | 🤖 Có danh sách finding theo mức độ | 🟢 FA — output là đầu vào cho E9 |
+| E9 | **Duyệt** diff + finding | E8 xong | Có danh sách lỗi cần sửa (hoặc "không có") | 🟡 HL — người đọc diff, finding của AI hỗ trợ |
 | E10 | 🔁 **Sửa** lỗi từ E9 (giao agent) | E9 có lỗi | Lặp E7–E10 đến khi E9 = "không có" | 🔵 AL |
 | E11 | **Xác nhận** API BE đã sẵn sàng | E10 xong | API đã deploy lên môi trường dev/staging + có tài liệu (Swagger/OpenAPI) | 🟡 HL — AI gọi thử endpoint, người xác nhận với BE |
 | E12 | **Đối chiếu** API contract với code FE | E11 xong | Request/response, field, kiểu dữ liệu, mã lỗi khớp với mock FE; chỗ lệch đã ghi lại | 🔵 AL — AI so Swagger với type/mock |
@@ -213,7 +212,7 @@ Ký hiệu: 🔁 = vòng lặp · 👤 Author · 🔍 Reviewer · 🤖 Agent
 | RI3 | **Kiểm tra** CI của PR | RI2 xong | CI pass (fail → báo author ngay, dừng review) | 🟢 FA |
 | RI4 | **Đọc** mô tả PR + design đã duyệt | RI3 xong | Biết PR phải làm gì | 🔵 AL — AI tóm tắt PR + design |
 | RI5 | **Đọc** diff theo thứ tự: model/DB → logic → API → UI → test | RI4 xong | Đã đọc hết file trong diff | 🟡 HL — người đọc, AI giải thích đoạn khó |
-| RI6 | **Đối chiếu** code với checklist | RI5 xong | Đã check từng mục (xem Checklist Code) | 🔵 AL — AI chạy skill `code-reviewer`, người xác nhận |
+| RI6 | **Đối chiếu** code với checklist | RI5 xong | Đã check từng mục (xem Checklist Code) | 🔵 AL — AI chạy skill `reviewer` (target=code), người xác nhận |
 | RI7 | **Chạy** thử local (nếu thay đổi có logic/UI quan trọng) | RI6 xong | Đã xác nhận luồng chính chạy đúng | 🟡 HL |
 | RI8 | **Ghi** comment trên PR | RI6–RI7 xong | Mỗi vấn đề 1 comment, có mức độ + gợi ý sửa | 🔵 AL — AI soạn, người chọn và đăng |
 | RI9 | **Quyết định** kết quả | RI8 xong | Approve **hoặc** Request changes trên PR | 🔴 HO |
