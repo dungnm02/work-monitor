@@ -26,10 +26,10 @@ const ACTIONS = {
 };
 
 const REVIEW_TARGETS = ['design', 'plan', 'code'];
-// The review input names its target; the diff is read only for code (design and plan are documents).
-function reviewRun(target) {
+// The review input names its mode and target; the diff is read only for code (design and plan are documents).
+function reviewRun(target, mode) {
   if (!REVIEW_TARGETS.includes(target)) throw new Error(`Đối tượng review không hợp lệ: ${target}`);
-  return { input: `mode=self target=${target}`, diff: target === 'code' };
+  return { input: `mode=${mode} target=${target}`, diff: target === 'code' };
 }
 
 // Nits do not count; missing / malformed counts -> not clean.
@@ -43,6 +43,8 @@ const AFTER_REVIEW = {
   code: { clean: cleanReview, next: 'test-checklist', fix: 'implement' },
 };
 function suggestAction(card) {
+  // A review card only reviews; R1 and R3 are the reviewer's verdict steps, where the human decides.
+  if (card.type === 'review') return card.skill === 'reviewer' && ['R1', 'R3'].includes(card.step) ? null : 'review';
   if (card.column === 'todo') return 'analyze';
   // Fast lane: an all-S analysis goes straight to the plan.
   if (card.step === 'P2') return card.size === 'S' ? 'plan' : 'options';
@@ -120,6 +122,25 @@ function gitAsync(cwd, args, { timeoutMs = 30000 } = {}) {
     });
     child.stdin.end();
   });
+}
+
+// A PR branch typed by the human reaches git as an argument: only plain ref names pass (no leading "-", no "..").
+const BRANCH_RE = /^[A-Za-z0-9._/-]{1,200}$/;
+const FETCH_TIMEOUT_MS = 60000; // shortcut: fixed 60 s; the fetch runs in start() and blocks the board, make it config if a slow remote needs more
+function prBranch(branch) {
+  if (typeof branch !== 'string' || !BRANCH_RE.test(branch) || branch.startsWith('-') || branch.includes('..')) {
+    throw new Error(`Nhánh PR không hợp lệ: ${branch ?? ''} (chỉ chữ, số và . _ / -, không bắt đầu bằng -, không chứa ..)`);
+  }
+  return branch;
+}
+// Peer code review reads the PR as pushed to origin, not the local checkout: fetch it, then diff it against base.
+function prDiff(repo, base, branch) {
+  try {
+    execFileSync('git', ['fetch', 'origin', branch], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], timeout: FETCH_TIMEOUT_MS });
+  } catch (e) {
+    throw new Error(`Không fetch được nhánh ${branch} từ origin: ${String(e.stderr || e.message).trim()}`);
+  }
+  return git(repo, ['diff', `${base}...FETCH_HEAD`]);
 }
 
 // Task key -> worktree dir, for every worktree on a task branch (the main repo included). Read only.
@@ -317,23 +338,29 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
   const timeoutMin = config.timeoutMin || 60;
 
-  function start({ key, title, action: actionId, note, session, target }) {
+  function start({ key, title, action: actionId, note, session, target, mode = 'self', branch }) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
     const known = ACTIONS[actionId];
     if (!known) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
-    const action = actionId === 'review' ? { ...known, ...reviewRun(target) } : known;
+    const action = actionId === 'review' ? { ...known, ...reviewRun(target, mode) } : known;
     const agent = agentSettings(config.agentsFile, action.skill, action.review ? config.reviewHarness : config.harness);
     if (!agent.enabled) throw new Error(`Agent ${action.skill} đang tắt — bật lại trong ⚙ Agents`);
     if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
+    // Validated before any git call: a bad branch must not leave a worktree or a run behind.
+    const isPeer = mode === 'peer';
+    const prBranchName = isPeer && action.diff ? prBranch(branch) : null;
 
-    const { dir } = ensureWorktree({ repo: config.repo, base: config.base, root: config.worktreeRoot, key, title });
+    // A peer review reads the main repo: no task worktree, no local-file copy into it.
+    const dir = isPeer ? config.repo : ensureWorktree({ repo: config.repo, base: config.base, root: config.worktreeRoot, key, title }).dir;
     wtCache = null;
     // Before diff.patch, so the copied files never show up as untracked changes.
-    const localWarn = copyLocalFiles(config.repo, dir, config.localFiles || []);
+    const localWarn = isPeer ? [] : copyLocalFiles(config.repo, dir, config.localFiles || []);
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
-    if (action.diff) {
+    if (prBranchName) {
+      fs.writeFileSync(path.join(work, 'diff.patch'), prDiff(config.repo, config.base, prBranchName));
+    } else if (action.diff) {
       const untracked = git(dir, ['ls-files', '--others', '--exclude-standard']);
       const diff = git(dir, ['diff', '--merge-base', config.base]) + (untracked ? `\n\n# Untracked files (read them directly):\n${untracked}\n` : '');
       fs.writeFileSync(path.join(work, 'diff.patch'), diff);
