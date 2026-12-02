@@ -47,6 +47,11 @@ function abc101(patch: Partial<CardData> = {}): CardData {
   return { ...card, suggest: 'analyze', resumable: ['analyze'], hasLog: true, worktree: true, ...patch };
 }
 
+// A review card of Review Implementation in progress: its only action is review.
+function reviewCard(patch: Partial<CardData>): CardData {
+  return abc101({ type: 'review', column: 'doing', actions: ['review'], suggest: 'review', resumable: [], ...patch });
+}
+
 function renderActions(card: CardData, state: BoardState | undefined = stateWith()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (state) client.setQueryData(STATE_KEY, state);
@@ -76,6 +81,38 @@ describe('CardActions', () => {
   it('renders nothing for a Done card', () => {
     const { container } = renderActions(abc101({ column: 'done' }));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('offers only the actions in card.actions, and none of the suggested or resumable ones outside it', async () => {
+    renderActions(abc101({ actions: ['implement'] }));
+    expect(screen.queryByRole('button', { name: /Phân tích/ })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Code']);
+  });
+
+  it('asks for the PR branch before a code review and sends it trimmed', async () => {
+    renderActions(reviewCard({ reviewKind: 'code' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    const run = within(dialog).getByRole('button', { name: 'Chạy' });
+    expect(run).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Nhánh PR' }), { target: { value: '  feature/ABC-101 ' } });
+    expect(run).toBeEnabled();
+    fireEvent.click(run);
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+    expect(postJson).toHaveBeenCalledWith('/api/run', expect.objectContaining({ action: 'review', branch: 'feature/ABC-101' }));
+  });
+
+  it('asks for no branch before a design review', async () => {
+    renderActions(reviewCard({ reviewKind: 'design' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('textbox', { name: 'Nhánh PR' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+    expect(postJson.mock.calls[0]?.[1]).toMatchObject({ action: 'review' });
+    expect(postJson.mock.calls[0]?.[1].branch).toBeUndefined();
   });
 
   it('shows the suggested action as ↻ when it resumes a session', () => {

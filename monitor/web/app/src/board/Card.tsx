@@ -35,7 +35,9 @@ function CardBody({ card }: { card: CardData }) {
     >
       <div className="flex flex-wrap items-center gap-1.5">
         {keyEl}
-        {card.type === 'review' && <span className={`${PILL} bg-others text-others-ink`}>Review</span>}
+        {card.type === 'review' && (
+          <span className={`${PILL} bg-others text-others-ink`}>{card.reviewKind ? `Review ${card.reviewKind}` : 'Review'}</span>
+        )}
         {card.step && !card.stepLabel && <span className={`${PILL} bg-chip`}>{card.step}</span>}
         {card.blocked && <span className={`${PILL} bg-chip`}>⛔ Kẹt</span>}
         {card.urgent && <span className={`${PILL} bg-chip`}>🔥 Xin quyền</span>}
