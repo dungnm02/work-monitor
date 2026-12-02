@@ -175,6 +175,8 @@ Ký hiệu: 🔁 = vòng lặp · 👤 Author · 🔍 Reviewer · 🤖 Agent
 ## PHẦN 2 — LUỒNG REVIEW (Reviewer 🔍) — *suy luận bổ sung*
 
 > Task Review là task riêng, liên kết Task Implement bằng **"relates to"**. Hai sub-task: Review Design, Review Implementation. Không có sub-task fix — comment review author xử lý ngoài workflow, trong buffer.
+>
+> Trên Work Monitor, RD5 và RI6 do skill `reviewer` (mode `peer`) chạy từ nút Review của thẻ Review; các bước còn lại vẫn do người làm.
 
 ### R-D — Review Design
 
