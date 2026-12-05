@@ -1,11 +1,12 @@
 import type { Card } from '@work-monitor/shared';
 import { useDialogActions } from '../app/dialog';
+import { CHIP } from '../app/ui';
 import { safeHttpUrl } from './format';
 
-const DOC_CLASS = 'max-w-[160px] truncate rounded-lg bg-bg px-2.5 py-1 text-xs font-semibold text-muted hover:underline';
-// Doc chips: a soft tinted pill; the text is the doc's label.
-const DOC_BUTTON = 'inline-flex max-w-[160px] items-center rounded-lg bg-bg px-2.5 py-1 text-xs font-semibold text-text hover:underline';
-const OPEN_ORIGINAL = 'inline-flex items-center rounded-lg bg-bg px-2 py-1 text-xs font-semibold text-muted hover:underline';
+const DOC_CLASS = `${CHIP} max-w-[160px] truncate bg-bg text-muted hover:underline`;
+// Doc chips: a soft tinted pill; the text is the doc's label. min-w-0 shrink keeps it inside the card's wrapper.
+const DOC_BUTTON = `${CHIP} min-w-0 shrink max-w-[160px] bg-bg text-text hover:underline`;
+const OPEN_ORIGINAL = `${CHIP} bg-bg text-muted hover:underline`;
 
 // Agent docs open in the doc dialog (📄). Jira / Confluence links open in a new tab (📘), http(s) only.
 // Cached task context (source 'context') opens in the doc dialog too; its page keeps a ↗ to the original and a failed page shows ⚠.
@@ -13,7 +14,7 @@ export function DocLinks({ card }: { card: Card }) {
   const { open } = useDialogActions();
   if (!card.docs.length) return null;
   return (
-    <div className="mb-1 flex flex-wrap gap-1">
+    <div className="flex flex-wrap gap-1.5">
       {card.docs.map((d) => {
         const file = typeof d.file === 'string' ? d.file : null;
         if (file) {
@@ -41,7 +42,7 @@ export function DocLinks({ card }: { card: Card }) {
           );
           if (!original) return <span key={`f:${file}`}>{button}</span>;
           return (
-            <span key={`f:${file}`} className="inline-flex items-center">
+            <span key={`f:${file}`} className="inline-flex min-w-0 max-w-full items-center gap-0.5">
               {button}
               <a
                 className={OPEN_ORIGINAL}

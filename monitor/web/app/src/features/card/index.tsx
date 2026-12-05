@@ -1,7 +1,7 @@
 import type { Card } from '@work-monitor/shared';
 import { type DialogProps, type DialogRequest, useDialogActions } from '../../app/dialog';
 import { Clock } from '../../app/icons';
-import { BTN_GHOST, BTN_SECONDARY } from '../../app/ui';
+import { BTN_SECONDARY, CARD_GHOST } from '../../app/ui';
 import { DocLinks } from '../../board/DocLinks';
 import { ago, safeHttpUrl } from '../../board/format';
 import { PhaseStrip } from '../../board/PhaseStrip';
@@ -51,7 +51,7 @@ function CardOverview({ card, open }: { card: Card; open: (request: DialogReques
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <CardActions card={card} />
-        <button type="button" title="Log giờ làm vào Jira" onClick={() => open({ kind: 'worklog', key })} className={BTN_GHOST}>
+        <button type="button" title="Log giờ làm vào Jira" onClick={() => open({ kind: 'worklog', key })} className={CARD_GHOST}>
           <Clock />
           Giờ
         </button>

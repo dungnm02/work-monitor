@@ -1,5 +1,5 @@
 import type { Card } from '@work-monitor/shared';
-import { PILL } from '../app/ui';
+import { CHIP } from '../app/ui';
 
 type Time = NonNullable<Card['time']>;
 
@@ -13,7 +13,7 @@ const LEVEL: Record<string, string> = {
 export function TimeBadge({ time }: { time: Time }) {
   const title = time.flags.map((f) => f.text).join('\n');
   return (
-    <span className={`${PILL} ${LEVEL[time.level] ?? 'bg-chip'}`} title={title}>
+    <span className={`${CHIP} max-w-full truncate whitespace-nowrap ${LEVEL[time.level] ?? 'bg-chip'}`} title={title}>
       {time.label}
     </span>
   );

@@ -1,10 +1,10 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import type { BoardState, Card } from '@work-monitor/shared';
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import { useDialogActions } from '../../app/dialog';
 import { Diff, Editor, Log, Play, Stop } from '../../app/icons';
 import { useToast } from '../../app/toast';
-import { BTN_PRIMARY, BTN_SECONDARY } from '../../app/ui';
+import { BTN_PRIMARY, BTN_SECONDARY, CARD_BTN } from '../../app/ui';
 import { postTracked } from '../activity/store';
 import { jsonEqual, useBoardSelect } from './boardSelect';
 import { RunNoteDialog, type RunRequest } from './RunNoteDialog';
@@ -29,11 +29,13 @@ const runnerMenu = (state: BoardState): RunnerMenu | undefined =>
     : undefined;
 
 // The old board's card actions: plain muted buttons, a bordered ⋯ menu, and the accent ▶ action; all 32 px high.
-const MENU = BTN_SECONDARY;
+const MENU = `${BTN_SECONDARY} ${CARD_BTN}`;
+const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-[11px] font-semibold uppercase text-muted';
+const SEPARATOR = 'my-1 h-px bg-line';
 
 function Btn({ onClick, title, primary, children }: { onClick: () => void; title?: string; primary?: boolean; children: ReactNode }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={primary ? BTN_PRIMARY : BTN_SECONDARY}>
+    <button type="button" title={title} onClick={onClick} className={`${primary ? BTN_PRIMARY : BTN_SECONDARY} ${CARD_BTN}`}>
       {children}
     </button>
   );
@@ -136,7 +138,7 @@ export function CardActions({ card }: { card: Card }) {
     <DropdownMenu.Item
       key={`${id}|${session ?? 'continue'}`}
       onSelect={() => setRequest({ key, action: id, session })}
-      className="cursor-pointer rounded px-2 py-1 text-xs outline-none data-[highlighted]:bg-chip"
+      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm outline-none data-[highlighted]:bg-chip"
     >
       {text}
     </DropdownMenu.Item>
@@ -150,21 +152,28 @@ export function CardActions({ card }: { card: Card }) {
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="start"
+            sideOffset={6}
             // Capped to the room Radix finds, so a long menu scrolls instead of running off the screen.
             style={{ maxHeight: 'var(--radix-dropdown-menu-content-available-height)' }}
             className="z-50 min-w-[200px] overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-card"
           >
-            {[...groups].map(([skill, actions]) => (
-              <DropdownMenu.Group key={skill} aria-label={skill}>
-                <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold text-muted">{skill}</DropdownMenu.Label>
-                {actions.map((a) => item(a.id, `${resumable.includes(a.id) ? '↻ ' : ''}${a.label}`))}
-              </DropdownMenu.Group>
+            {[...groups].map(([skill, actions], index) => (
+              <Fragment key={skill}>
+                {index > 0 && <DropdownMenu.Separator className={SEPARATOR} />}
+                <DropdownMenu.Group aria-label={skill}>
+                  <DropdownMenu.Label className={GROUP_LABEL}>{skill}</DropdownMenu.Label>
+                  {actions.map((a) => item(a.id, `${resumable.includes(a.id) ? '↻ ' : ''}${a.label}`))}
+                </DropdownMenu.Group>
+              </Fragment>
             ))}
             {resumable.length > 0 && (
-              <DropdownMenu.Group aria-label="Phiên mới">
-                <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold text-muted">Phiên mới</DropdownMenu.Label>
-                {resumable.map((id) => item(id, `${label(id)} · phiên mới`, 'new'))}
-              </DropdownMenu.Group>
+              <>
+                {groups.size > 0 && <DropdownMenu.Separator className={SEPARATOR} />}
+                <DropdownMenu.Group aria-label="Phiên mới">
+                  <DropdownMenu.Label className={GROUP_LABEL}>Phiên mới</DropdownMenu.Label>
+                  {resumable.map((id) => item(id, `${label(id)} · phiên mới`, 'new'))}
+                </DropdownMenu.Group>
+              </>
             )}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>

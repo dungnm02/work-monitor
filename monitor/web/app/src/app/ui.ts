@@ -6,3 +6,8 @@ export const BTN_PRIMARY = `${BTN} bg-accent text-on-accent hover:brightness-110
 export const BTN_SECONDARY = `${BTN} bg-chip text-text hover:brightness-95`;
 export const BTN_GHOST = `${BTN} bg-transparent text-muted hover:bg-chip`;
 export const PILL = 'inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-xs font-semibold';
+// Chips on cards and status rows: 24 px high, so doc chips, phase chips and badges line up.
+export const CHIP = 'inline-flex h-6 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold';
+// Compact buttons of the card action row (32 px). Important modifiers: BTN's min-h-9 / px-3.5 / text-sm would win on CSS order.
+export const CARD_BTN = '!min-h-8 !px-2.5 !text-xs';
+export const CARD_GHOST = `${BTN_GHOST} !min-h-8 !px-2 !text-xs`;

@@ -1,4 +1,5 @@
 import type { Card, Phase } from '@work-monitor/shared';
+import { CHIP } from '../app/ui';
 import { safeHttpUrl } from './format';
 
 const ICON = { done: '✓', doing: '●', new: '○' } as const;
@@ -7,7 +8,7 @@ const ICON = { done: '✓', doing: '●', new: '○' } as const;
 export function PhaseStrip({ card }: { card: Card }) {
   if (!card.phases.length) return null;
   return (
-    <div className="my-1 flex flex-wrap gap-1">
+    <div className="flex flex-wrap gap-1.5">
       {card.phases.map((p) => (
         <PhaseChip key={p.id} phase={p} current={p.id === card.phase} />
       ))}
@@ -18,7 +19,7 @@ export function PhaseStrip({ card }: { card: Card }) {
 function PhaseChip({ phase, current }: { phase: Phase; current: boolean }) {
   const state = phase.statusCategory === 'done' ? 'done' : phase.statusCategory === 'indeterminate' ? 'doing' : 'new';
   const className = [
-    'inline-flex max-w-full items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold',
+    `${CHIP} max-w-full overflow-hidden whitespace-nowrap`,
     current ? 'bg-ai text-ai-line' : 'bg-bg text-muted',
     state === 'done' && !current ? 'text-ok' : '',
   ].join(' ');
