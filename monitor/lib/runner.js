@@ -97,9 +97,13 @@ function jiraLines(action, jiraBase, key) {
   }
 }
 
-function buildPrompt({ skillText, skillDir, action, key, title, note, base, jiraBase, contextAt }) {
+const HEADLESS = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
+
+// A resumed session already holds the skill text: send only the new input.
+function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, jiraBase, contextAt, resume }) {
+  if (resume) return [HEADLESS, note ? `Note from the human:\n${note}` : ''].filter((l) => l !== '').join('\n');
   return [
-    'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.',
+    HEADLESS,
     `Task key: ${key}`,
     `Task title: ${title || '(unknown)'}`,
     `Skill input: ${key} ${action.input}`,
@@ -107,10 +111,10 @@ function buildPrompt({ skillText, skillDir, action, key, title, note, base, jira
     contextAt ? `Jira description, comments, sub-task descriptions/comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them instead of calling Jira/Confluence tools; call the tools only for something missing there.` : '',
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
     note ? `Note from the human:\n${note}` : '',
-    `Files bundled with the skill are in: ${skillDir}`,
-    '',
-    '=== SKILL INSTRUCTIONS ===',
-    skillText,
+    // inlineSkill: the adapter cannot read outside the worktree, so the prompt carries the skill text itself.
+    inlineSkill
+      ? `Files bundled with the skill are in: ${skillDir}\n\n=== SKILL INSTRUCTIONS ===\n${skillText}`
+      : `Follow the skill instructions in ${path.join(skillDir, 'SKILL.md')}. Read it first.`,
   ].filter((l) => l !== '').join('\n');
 }
 
@@ -390,14 +394,16 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       fs.writeFileSync(path.join(work, 'diff.patch'), diff);
     }
 
-    const skillDir = path.join(config.skillsDir, action.skill);
-    const prompt = buildPrompt({ skillText: fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'), skillDir, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt });
     const harness = agent.harness;
+    const adapter = HARNESSES[harness];
+    const skillDir = path.join(config.skillsDir, action.skill);
+    const skillText = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
+    const inlineSkill = !!(adapter && adapter.inlineSkill);
+    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt });
+    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true });
     // The skill folder sits outside the worktree: --add-dir lets the agent read the files bundled with the skill.
     const runAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, dirs: [skillDir], extraTools: config.extraTools || [] };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
-    // Resume re-sends the full skill prompt on stdin, so each re-run grows the conversation by one SKILL.md.
-    const adapter = HARNESSES[harness];
     const sessionMode = adapter && adapter.sessions; // true: runner-made UUID | 'harness': id read from the output
     const sessionful = !!sessionMode && !action.review;
     const saved = sessionful ? savedSession(readSessions(work), actionId, harness) : null;
@@ -467,7 +473,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       child.stdout.on('data', (chunk) => { keep(chunk); writeLog(chunk); });
       child.stderr.on('data', (chunk) => { keep(chunk); out.write(chunk); });
       child.stdin.on('error', () => {}); // harness may exit before reading stdin
-      child.stdin.end(prompt);
+      child.stdin.end(s && s.resume ? resumePrompt : prompt);
       child.on('error', (e) => finish(-1, e.message));
       child.on('close', (code) => {
         // Synchronous up to the re-spawn: cancel() cannot slip in between (an await here would break that).
