@@ -275,7 +275,7 @@ test('harness commands: constants only, gemini quoted for cmd.exe on Windows', (
 
 test('per-agent model flag: claude before the variadic --allowedTools, gemini after the approval mode', () => {
   const c = harnessCommand('claude', { ...ACTIONS.implement, model: 'sonnet' }, 'linux');
-  assert.deepEqual(c.args.slice(4, 6), ['--model', 'sonnet']);
+  assert.deepEqual(c.args.slice(6, 8), ['--model', 'sonnet']);
   assert.ok(c.args.indexOf('--model') < c.args.indexOf('--allowedTools'));
   assert.deepEqual(harnessCommand('gemini', { ...ACTIONS.analyze, model: 'sonnet' }, 'linux').args, ['--approval-mode', 'auto_edit', '-m', 'sonnet', '-p', 'Follow the instructions given on stdin exactly.']);
 });
@@ -350,6 +350,33 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   assert.equal(end.status.step, 'P5');
   assert.match(runner.logTail('ABC-101'), /fake agent done/);
   assert.equal(runner.isRunning('ABC-101'), false);
+});
+
+test('run-end carries promptChars and usage; usage is omitted when the harness returns none', async () => {
+  const USAGE_FAKE = `
+const fs = require('fs');
+const key = process.argv[1];
+let d = '';
+process.stdin.resume();
+process.stdin.on('data', (c) => d += c);
+process.stdin.on('end', () => {
+  fs.mkdirSync('.agent-work/' + key, { recursive: true });
+  fs.writeFileSync('.agent-work/' + key + '/prompt.txt', d);
+  console.log(JSON.stringify({ type: 'result', usage: { input_tokens: 11, output_tokens: 22, cache_read_input_tokens: 33 } }));
+});`;
+  const withUsage = setup({ harness: 'claude', commandFor: () => ({ cmd: process.execPath, args: ['-e', USAGE_FAKE, 'ABC-601'] }) });
+  const a = await withUsage.runner.start({ key: 'ABC-601', title: 'x', action: 'analyze' });
+  const endA = await withUsage.ended;
+  const promptA = fs.readFileSync(path.join(a.dir, '.agent-work', 'ABC-601', 'prompt.txt'), 'utf8');
+  assert.equal(endA.promptChars, promptA.length);
+  assert.deepEqual(endA.usage, { input: 11, output: 22, cacheRead: 33 });
+
+  const noUsage = setup(); // gemini: no usage()
+  const b = await noUsage.runner.start({ key: 'ABC-602', title: 'x', action: 'analyze' });
+  const endB = await noUsage.ended;
+  const promptB = fs.readFileSync(path.join(b.dir, '.agent-work', 'ABC-602', 'prompt.txt'), 'utf8');
+  assert.equal(endB.promptChars, promptB.length);
+  assert.equal('usage' in endB, false);
 });
 
 test('log fallback: newest *.log on disk after a restart, read only, no traversal', () => {
@@ -482,12 +509,12 @@ test('config: Claude Code by default, review reuses the main harness unless set'
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', JIRA_BASE_URL: 'https://x.atlassian.net' }).jiraBase, 'https://x.atlassian.net');
 });
 
-test('claude session flags go right after acceptEdits, before the variadic --allowedTools; gemini ignores the session', () => {
-  const base = ['-p', 'Follow the instructions given on stdin exactly.', '--permission-mode', 'acceptEdits'];
-  const tools = harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(4);
+test('claude session flags go before the variadic flags; gemini ignores the session', () => {
+  const base = ['-p', 'Follow the instructions given on stdin exactly.', '--permission-mode', 'acceptEdits', '--output-format', 'json'];
+  const tools = harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(6);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
-  assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args.slice(0, 4), base);
+  assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args.slice(0, 6), base);
   for (const p of ['win32', 'linux']) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
 });
 
