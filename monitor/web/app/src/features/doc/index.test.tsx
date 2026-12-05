@@ -1,9 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DocDialog } from './index';
 
 vi.mock('mermaid', () => ({ default: { initialize: vi.fn(), render: vi.fn() } }));
+
+// jsdom cannot lay out the diff library: the stub shows which file got a DiffView.
+vi.mock('@git-diff-view/react', () => ({
+  DiffModeEnum: { Split: 3, Unified: 4 },
+  DiffView: (props: { data: { newFile: { fileName: string } } }) => <div data-testid="diff-view" data-file={props.data.newFile.fileName} />,
+}));
 
 // The drawer's wide state belongs to DialogHost; here it is set per test.
 const drawer = vi.hoisted(() => ({ wide: false }));
@@ -11,6 +17,35 @@ vi.mock('../../app/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../app/dialog')>()),
   useDrawerWide: () => drawer.wide,
 }));
+
+interface DocVersion {
+  sha: string;
+  n: number;
+  at: string;
+  message: string;
+}
+
+const VERSIONS: DocVersion[] = [
+  { sha: 'bbbbbbb', n: 2, at: '2026-12-05T14:20:00Z', message: 'run 2 · review(design) · ok' },
+  { sha: 'aaaaaaa', n: 1, at: '2026-12-05T13:05:00Z', message: 'run 1 · design · ok' },
+];
+const PATCH =
+  'diff --git a/review-findings.md b/review-findings.md\nindex 1..2 100644\n--- a/review-findings.md\n+++ b/review-findings.md\n@@ -1 +1 @@\n-cũ\n+mới\n';
+
+// Routes the API by path: the doc text, one page of versions per skip, the patch.
+function stubApi(opts: { doc?: string; versions?: DocVersion[]; diff?: string } = {}) {
+  const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.startsWith('/api/doc/versions')) {
+      const skip = Number(new URL(url, 'http://x').searchParams.get('skip') ?? 0);
+      return Promise.resolve(new Response(JSON.stringify((opts.versions ?? []).slice(skip, skip + 20)), { status: 200 }));
+    }
+    if (url.startsWith('/api/doc/diff')) return Promise.resolve(new Response(opts.diff ?? '', { status: 200 }));
+    return Promise.resolve(new Response(opts.doc ?? '', { status: 200 }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
 
 function renderDoc(file = 'review-findings.md') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -30,8 +65,7 @@ describe('DocDialog', () => {
   });
 
   it('shows the title, a loading line, then the markdown of the doc', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve(new Response('# Kết quả\n\n- mục một', { status: 200 })));
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = stubApi({ doc: '# Kết quả\n\n- mục một' });
 
     renderDoc();
 
@@ -54,10 +88,7 @@ describe('DocDialog', () => {
   });
 
   it('shows the table of contents only in wide mode, and a click scrolls to the heading', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.resolve(new Response('# Kết quả\n\n## Chi tiết\n\n### Sâu\n\nnội dung', { status: 200 }))),
-    );
+    stubApi({ doc: '# Kết quả\n\n## Chi tiết\n\n### Sâu\n\nnội dung' });
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
 
@@ -77,15 +108,96 @@ describe('DocDialog', () => {
   });
 
   it('shows no table of contents for a doc with fewer than two headings, even when wide', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(() => Promise.resolve(new Response('# Chỉ một\n\nnội dung', { status: 200 }))),
-    );
+    stubApi({ doc: '# Chỉ một\n\nnội dung' });
     drawer.wide = true;
 
     renderDoc();
 
     expect(await screen.findByRole('heading', { name: 'Chỉ một' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Mục lục' })).not.toBeInTheDocument();
+  });
+
+  it('hides the version picker when the file has only one version', async () => {
+    const fetchMock = stubApi({ doc: '# Chỉ một', versions: VERSIONS.slice(0, 1) });
+
+    renderDoc();
+
+    expect(await screen.findByRole('heading', { name: 'Chỉ một' })).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/doc/versions'), expect.anything()));
+    expect(screen.queryByRole('combobox', { name: 'Phiên bản' })).not.toBeInTheDocument();
+  });
+
+  it('shows the picker from two versions, newest first', async () => {
+    stubApi({ doc: '# A', versions: VERSIONS });
+
+    renderDoc();
+
+    const picker = await screen.findByRole('combobox', { name: 'Phiên bản' });
+    expect(within(picker).getAllByRole('option')).toHaveLength(2);
+    expect(picker).toHaveValue('bbbbbbb');
+    expect(within(picker).getByRole('option', { name: /^v2 · review\(design\) ·/ })).toBeInTheDocument();
+  });
+
+  it('shows an old version with a banner and returns to the latest', async () => {
+    const fetchMock = stubApi({ doc: '# A', versions: VERSIONS });
+
+    renderDoc();
+
+    const picker = await screen.findByRole('combobox', { name: 'Phiên bản' });
+    fireEvent.change(picker, { target: { value: 'aaaaaaa' } });
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Đang xem bản cũ v1');
+    expect(fetchMock).toHaveBeenCalledWith('/api/doc?key=ABC-101&file=review-findings.md&rev=aaaaaaa', expect.anything());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Về bản mới nhất' }));
+
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(picker).toHaveValue('bbbbbbb');
+    expect(fetchMock).toHaveBeenCalledWith('/api/doc?key=ABC-101&file=review-findings.md', expect.anything());
+  });
+
+  it('toggles the diff against the previous version', async () => {
+    const fetchMock = stubApi({ doc: '# A', versions: VERSIONS, diff: PATCH });
+
+    renderDoc();
+
+    const toggle = await screen.findByRole('button', { name: 'So với bản trước' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+
+    expect(await screen.findByTestId('diff-view')).toHaveAttribute('data-file', 'review-findings.md');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(fetchMock).toHaveBeenCalledWith('/api/doc/diff?key=ABC-101&file=review-findings.md&from=aaaaaaa&to=bbbbbbb', expect.anything());
+
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId('diff-view')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'A' })).toBeInTheDocument();
+  });
+
+  it('loads the next page of versions with Xem thêm', async () => {
+    const many: DocVersion[] = Array.from({ length: 21 }, (_, i) => ({
+      sha: (i + 1).toString(16).padStart(7, '0'),
+      n: 21 - i,
+      at: '2026-12-05T14:20:00Z',
+      message: `run ${21 - i} · design · ok`,
+    }));
+    const fetchMock = stubApi({ doc: '# A', versions: many });
+
+    renderDoc();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem thêm' }));
+
+    expect(await screen.findByRole('option', { name: /^v1 ·/ })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('skip=20'), expect.anything());
+    expect(screen.queryByRole('button', { name: 'Xem thêm' })).not.toBeInTheDocument();
+  });
+
+  it('does not ask for versions of a context doc', async () => {
+    const fetchMock = stubApi({ doc: '# Jira', versions: VERSIONS });
+
+    renderDoc('context/jira.md');
+
+    expect(await screen.findByRole('heading', { name: 'Jira' })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/doc/versions'))).toBe(false);
   });
 });

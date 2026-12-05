@@ -1,36 +1,156 @@
-import { useQuery } from '@tanstack/react-query';
-import { ApiError, getText } from '../../api/client';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { lazy, Suspense, useMemo, useState } from 'react';
+import { ApiError, getJson, getText } from '../../api/client';
 import { type DialogProps, useDrawerWide } from '../../app/dialog';
 import { Doc } from '../../app/icons';
 import { PILL } from '../../app/ui';
+import { splitDiff } from '../diff/parse';
 import { Markdown } from './Markdown';
 import { headings } from './sections';
 
+// The diff library is heavy: it loads only after "So với bản trước" is pressed.
+const FileDiff = lazy(() => import('../diff/FileDiff').then((m) => ({ default: m.FileDiff })));
+
 const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const OLD_TINT = 'bg-[#fef3c7] text-[#92400e] dark:bg-[#451a03] dark:text-[#fcd34d]';
+const TOOL = 'min-h-8 rounded-lg px-2.5 text-xs font-semibold text-muted hover:bg-chip aria-pressed:bg-accent aria-pressed:text-on-accent';
+const PAGE = 20;
+
+interface DocVersion {
+  sha: string;
+  n: number;
+  at: string;
+  message: string;
+}
+
+// One row of the picker: the runner's "run 3 · " prefix is the v, so it is dropped.
+function versionLabel(v: DocVersion): string {
+  const date = new Date(v.at);
+  const time = Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  return [`v${v.n}`, v.message.replace(/^run \d+ · /, ''), time].filter(Boolean).join(' · ');
+}
 
 // Read-only view of one agent doc. The query is owned by this dialog: closing it aborts the request.
+// A file with history gets a version picker; older versions are fetched with ?rev (docs/09 §3).
 export function DocDialog({ request }: DialogProps<'doc'>) {
   const { key, file } = request;
   const wide = useDrawerWide();
-  const doc = useQuery({
-    queryKey: ['doc', key, file],
-    queryFn: ({ signal }) => getText(`/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}`, signal),
+  const [rev, setRev] = useState<string | null>(null);
+  const [diff, setDiff] = useState(false);
+  // context/ files keep their own cache and have no history (the server answers 400).
+  const history = !file.startsWith('context/');
+  const versionsQuery = useInfiniteQuery({
+    queryKey: ['doc-versions', key, file],
+    enabled: history,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      getJson<DocVersion[]>(
+        `/api/doc/versions?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}&skip=${pageParam}`,
+        undefined,
+        signal,
+      ),
+    getNextPageParam: (last, _pages, lastParam) => (last.length === PAGE ? lastParam + PAGE : undefined),
   });
-  const toc = wide && doc.isSuccess ? headings(doc.data) : [];
+  const versions = useMemo(() => versionsQuery.data?.pages.flat() ?? [], [versionsQuery.data]);
+  const selectedAt = rev === null ? 0 : versions.findIndex((v) => v.sha === rev);
+  const selected = selectedAt >= 0 ? versions[selectedAt] : undefined;
+  const previous = selectedAt >= 0 ? versions[selectedAt + 1] : undefined;
+  const doc = useQuery({
+    queryKey: ['doc', key, file, rev],
+    queryFn: ({ signal }) =>
+      getText(
+        `/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}${rev ? `&rev=${encodeURIComponent(rev)}` : ''}`,
+        signal,
+      ),
+  });
+  const patch = useQuery({
+    queryKey: ['doc-diff', key, file, previous?.sha, selected?.sha],
+    enabled: diff && previous !== undefined && selected !== undefined,
+    queryFn: ({ signal }) =>
+      getText(
+        `/api/doc/diff?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}&from=${previous?.sha}&to=${selected?.sha}`,
+        signal,
+      ),
+  });
+  const parsed = useMemo(() => splitDiff(patch.data ?? ''), [patch.data]);
+  const toc = wide && doc.isSuccess && !diff ? headings(doc.data) : [];
   const showToc = toc.length >= 2;
+
+  const choose = (sha: string) => {
+    setRev(sha === versions[0]?.sha ? null : sha);
+    setDiff(false);
+  };
 
   return (
     <article className="p-5">
-      <h2 className="mb-4 flex items-center gap-2 break-all text-[17px] font-bold">
-        <Doc className="h-5 w-5" />
-        {`${file} · ${key} (chỉ đọc)`}
-      </h2>
+      <header className="mb-4 flex flex-wrap items-center gap-2">
+        <h2 className="flex items-center gap-2 break-all text-[17px] font-bold">
+          <Doc className="h-5 w-5" />
+          {`${file} · ${key} (chỉ đọc)`}
+        </h2>
+        {versions.length >= 2 && (
+          <select aria-label="Phiên bản" value={rev ?? versions[0]?.sha} onChange={(e) => choose(e.target.value)} className={TOOL}>
+            {versions.map((v) => (
+              <option key={v.sha} value={v.sha}>
+                {versionLabel(v)}
+              </option>
+            ))}
+          </select>
+        )}
+        {versionsQuery.hasNextPage && (
+          <button
+            type="button"
+            disabled={versionsQuery.isFetchingNextPage}
+            onClick={() => void versionsQuery.fetchNextPage()}
+            className={TOOL}
+          >
+            Xem thêm
+          </button>
+        )}
+        {previous !== undefined && (
+          <button type="button" aria-pressed={diff} onClick={() => setDiff((v) => !v)} className={TOOL}>
+            So với bản trước
+          </button>
+        )}
+      </header>
+      {rev && selected && (
+        <div role="status" className={`${PILL} ${OLD_TINT} mb-4`}>
+          {`Đang xem bản cũ v${selected.n} — `}
+          <button
+            type="button"
+            onClick={() => {
+              setRev(null);
+              setDiff(false);
+            }}
+            className="underline"
+          >
+            Về bản mới nhất
+          </button>
+        </div>
+      )}
       {doc.isPending && <p className="text-sm text-muted">Đang tải…</p>}
-      {doc.isError && (
-        <p className={`${PILL} ${ERROR_TINT}`}>{doc.error instanceof ApiError ? doc.error.reason : String(doc.error)}</p>
+      {doc.isError && <p className={`${PILL} ${ERROR_TINT}`}>{doc.error instanceof ApiError ? doc.error.reason : String(doc.error)}</p>}
+      {diff && (
+        <div className="flex flex-col gap-3">
+          {patch.isPending && <p className="text-sm text-muted">Đang tải…</p>}
+          {patch.isError && (
+            <p className={`${PILL} ${ERROR_TINT}`}>{patch.error instanceof ApiError ? patch.error.reason : String(patch.error)}</p>
+          )}
+          {patch.isSuccess && parsed.head && (
+            <pre className="whitespace-pre-wrap rounded-xl bg-bg p-3 text-xs text-muted">{parsed.head}</pre>
+          )}
+          {patch.isSuccess && parsed.files.length === 0 && !parsed.head && <p className="text-muted">Không có thay đổi</p>}
+          {patch.isSuccess && parsed.files.length > 0 && (
+            <Suspense fallback={<p className="text-sm text-muted">Đang tải…</p>}>
+              {parsed.files.map((fileDiff) => (
+                <FileDiff key={fileDiff.path} chunk={fileDiff} layout="side-by-side" />
+              ))}
+            </Suspense>
+          )}
+        </div>
       )}
       {/* One <Markdown> in a conditional layout: toggling wide must not remount the diagrams. */}
-      {doc.isSuccess && (
+      {doc.isSuccess && !diff && (
         <div className={showToc ? 'grid grid-cols-[240px_minmax(0,1fr)] gap-6' : undefined}>
           {showToc && (
             <nav aria-label="Mục lục" className="sticky top-0 max-h-[calc(100vh-10rem)] overflow-auto">
