@@ -9,6 +9,7 @@ const ROOT = path.join(__dirname, '.tmp');
 const REPO = path.join(ROOT, 'runner', 'repo');
 const WORKTREE = path.join(ROOT, 'runner', 'repo-worktrees', 'ABC-102');
 const ORIGIN = path.join(ROOT, 'origin.git');
+const TASK = path.join(REPO, '.agent-work', 'ABC-101');
 
 fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(ROOT, { recursive: true });
@@ -25,6 +26,11 @@ function git(cwd, ...args) {
 function commit(message) {
   git(REPO, 'add', '-A');
   git(REPO, 'commit', '-q', '-m', message);
+}
+
+function taskCommit(message) {
+  git(TASK, 'add', '-A');
+  git(TASK, 'commit', '-q', '-m', message);
 }
 
 // Long appendix: keeps the doc past the viewer's lazy-render threshold, so wide mode / TOC / zoom have real content.
@@ -267,6 +273,99 @@ ${'```'}
 ${appendix(18)}
 `;
 
+const designV1 = `# ABC-101 — Design: SSO login
+
+## 1. Summary
+
+The login page probes the auth service for an active provider session before it renders the form. With no active
+session it shows "Sign in with SSO" as the primary button and keeps the password form behind a disclosure.
+
+## 2. Flow
+
+1. Open the login page.
+2. Ask the auth service for the provider session.
+3. Active session: go to the main screen.
+4. Otherwise: show the SSO button; a press redirects to the provider.
+5. Callback: the auth service checks state and nonce, exchanges the code and sets the session cookie.
+
+## 3. Failure handling
+
+- Probe timeout after 5 s: show the password form and the SSO button.
+- Provider cancelled: return to the form with a retry link.
+- Token exchange error: show a generic message and log the request id.
+
+## 4. Rollout
+
+1. Ship behind the feature flag \`sso-login\` for the pilot group.
+2. Enable for all employees; keep the password form for contractors.
+`;
+
+const designV2 = `# ABC-101 — Design: SSO login
+
+## 1. Summary
+
+The login page becomes a small state machine: probe, redirect, callback, session. The auth service owns token
+exchange and cookie creation; the frontend builds the request, checks the reply shape and renders errors.
+
+## 2. Flow
+
+1. Open the login page.
+2. Ask the auth service for the provider session.
+3. Active session: go to the main screen.
+4. Otherwise: show the SSO button; a press redirects to the provider.
+5. Callback: the auth service checks state and nonce, exchanges the code and sets the session cookie.
+
+## 3. Sequence
+
+${'```'}mermaid
+sequenceDiagram
+  participant U as User
+  participant P as Login page
+  participant A as Auth service
+  participant I as Identity provider
+  U->>P: Open login page
+  P->>A: POST /sso/probe
+  A->>I: Check session
+  I-->>A: active or none
+  A-->>P: session state
+  P->>I: Authorization request (state, nonce, PKCE)
+  I-->>P: Redirect with code
+  P->>A: POST /sso/callback
+  A->>I: Exchange code
+  I-->>A: Tokens
+  A-->>P: Session cookie
+  P->>U: Main screen
+${'```'}
+
+## 4. Failure handling
+
+- Probe timeout after 5 s: show the password form and the SSO button.
+- Callback state mismatch: clear the stored state, show "Phiên đăng nhập đã hết hạn", keep the email.
+- Provider cancelled: return to the form with a retry link.
+- Locked account: show the support desk link and do not create a session.
+- Token exchange error: show a generic message and log the request id.
+
+## 5. Rollout
+
+1. Ship behind the feature flag \`sso-login\` for the pilot group.
+2. Enable for all employees; keep the password form for contractors.
+`;
+
+const plan = `# ABC-101 — PLAN
+
+1. Add the provider probe to the login page state machine.
+2. Build the authorization URL with state, nonce and PKCE.
+3. Handle the callback and map provider errors to the four messages.
+4. Keep the password form behind "Use password" for contractor accounts.
+5. Add tests for US-1…US-4 and the cancelled consent screen.
+
+## Files
+
+- src/login/LoginPage.tsx
+- src/login/sso.ts
+- src/login/sso.test.ts
+`;
+
 const reviewDesign = `# ABC-111 — Design review: Upload avatar
 
 - Target: design · Mode: peer · Reviewed at: 2026-12-02
@@ -373,9 +472,27 @@ write(path.join(WORKTREE, 'dist', 'bundle.js'), '(()=>{console.log("built output
 write(path.join(WORKTREE, 'coverage', 'lcov.info'), 'TN:\nSF:src/order-filter.ts\nDA:1,1\nend_of_record\n');
 
 // Docs the board lists as 📄 on the cards; the events point each card at this repo.
-write(path.join(REPO, '.agent-work', 'ABC-101', 'analysis.md'), analysis);
-write(path.join(REPO, '.agent-work', 'ABC-101', 'design.md'), design);
 write(path.join(REPO, '.agent-work', 'ABC-111', 'review-design.md'), reviewDesign);
+
+// ABC-101's docs are a history repo (docs/09 §2.5): design.md has three versions, and PLAN.md was built
+// on the first analysis.md, so the board marks it stale (§2.7).
+write(path.join(TASK, '.gitignore'), 'runs/\ncontext/\ndiff.patch\nchanges/\n');
+write(path.join(TASK, 'analysis.md'), analysis.replace('Confidence: medium', 'Confidence: low'));
+git(TASK, 'init', '-q');
+git(TASK, 'config', 'user.email', 'work-monitor');
+git(TASK, 'config', 'user.name', 'work-monitor');
+taskCommit('run 1 · analyze · done');
+const analysisV1 = git(TASK, 'rev-parse', 'HEAD');
+write(path.join(TASK, 'PLAN.md'), `<!-- based-on: analysis.md@${analysisV1} -->\n${plan}`);
+taskCommit('run 2 · plan · done');
+write(path.join(TASK, 'design.md'), designV1);
+taskCommit('run 3 · design · needs-fix');
+write(path.join(TASK, 'design.md'), designV2);
+taskCommit('run 4 · design · needs-fix');
+write(path.join(TASK, 'analysis.md'), analysis);
+taskCommit('run 5 · analyze · done');
+write(path.join(TASK, 'design.md'), design);
+taskCommit('run 6 · design · done');
 
 // ABC-101: the analyzer/reviewer finished, so the card sits in "Chờ bạn" with docs. ABC-111: parked in
 // "Chờ người khác" so the seed has one free WIP slot: a run on ABC-102 can start right away.

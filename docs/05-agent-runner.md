@@ -77,9 +77,18 @@ Lưu theo máy ở `~/.work-monitor/agents.json` (`RUNNER_AGENTS_FILE`), nên nh
 
 Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối code, khối ``` chưa đóng, file đã đổi từ lúc mở form (409 — chữ đang gõ vẫn giữ). Ghi thẳng vào file trong repo (giữ CRLF), lần chạy sau dùng bản mới; xem / hoàn tác bằng git. Form **không** kiểm tra tên file output trong nội dung (đổi `PLAN.md` thì board không thấy file). Thêm agent / mode mới vẫn làm bằng code (`ACTIONS` trong `monitor/lib/runner.js`).
 
+## 2c. Context gọn và lịch sử tài liệu
+
+Chi tiết ở [09 — Context gọn và lịch sử phiên bản tài liệu](09-context-and-versioning.md). Phần liên quan tới runner:
+
+- Prompt chỉ trỏ tới `SKILL.md` (`Follow the skill instructions in …`), không dán cả file; phiên tiếp tục chỉ nhận ghi chú và file thay đổi.
+- `.agent-work/<KEY>/` là **repo git riêng**: mỗi lần chạy là một phiên bản của `analysis.md`, `design.md`, `PLAN.md`…; DocDialog trên board mở lại bản cũ và so diff với bản trước.
+- Dòng đầu `<!-- based-on: analysis.md@<sha> -->` (agent chép từ prompt) cho biết tài liệu dựa trên bản nào; board so với bản mới nhất và gắn ⚠ khi lỗi thời.
+- Chạy lại bước bị lỗi thời: runner ghi diff của đầu vào vào `changes/` và nhắc agent đọc trước khi sửa.
+
 ## 3. Cách chạy
 
-- **Nội dung SKILL.md được đưa thẳng vào prompt** → không cần cài skill vào repo FE hay global; harness nào cũng chạy được.
+- **Prompt trỏ tới file SKILL.md** (`Follow the skill instructions in <thư mục skill>/SKILL.md. Read it first.`) → không cần cài skill vào repo FE hay global; harness nào đọc được file ngoài worktree cũng chạy được. Harness không đọc được thì adapter khai báo `inlineSkill` (docs/09 §2.2).
 - Prompt đi qua **stdin**; tham số dòng lệnh chỉ là hằng số → không có chèn lệnh.
   - Gemini: `gemini --approval-mode auto_edit -p "<hằng số>"`, kèm biến môi trường `GEMINI_CLI_TRUST_WORKSPACE=true` **chỉ cho tiến trình agent** (Gemini headless từ chối thư mục chưa trust — exit 55, phát hiện khi chạy thử) (+ `--allowed-tools run_shell_command(npm run verify)` cho `implement` — cờ này đã **deprecated**, chưa thử).
   - Claude: `claude -p "<hằng số>" --permission-mode acceptEdits` (+ `--session-id <uuid>` / `--resume <uuid>` — id đã kiểm tra dạng UUID, xem "Phiên" bên dưới) `--add-dir <thư mục skill>` `--disallowedTools <danh sách chặn>` `--allowedTools <theo nhóm>`.
@@ -109,7 +118,7 @@ Máy nào cần thêm quyền: `RUNNER_EXTRA_TOOLS` (cách nhau bằng dấu ph�
 - Board: hành động đã có phiên hiện **↻** (trên nút ▶ và trong menu ⋯); menu có thêm **"<hành động> · phiên mới"** để bắt đầu lại từ đầu.
 - Hành động `review` **luôn phiên mới** — để soát không thiên vị.
 - Phiên cũ không còn (Claude in `No conversation found with session ID: <id>`) → runner tự chạy lại **một lần** với phiên mới, log ghi dòng `[runner] resume failed …`. Câu báo lỗi này ứng với claude 2.1.332; nếu đổi chữ thì lượt chạy chỉ báo lỗi bình thường — chọn "· phiên mới".
-- Mỗi lần tiếp tục, toàn bộ SKILL.md lại được gửi qua stdin → phiên dùng lâu sẽ dài dần (tốn token, có thể bị nén ngữ cảnh). Muốn gọn → "· phiên mới".
+- Mỗi lần tiếp tục chỉ gửi phần mới (ghi chú, file thay đổi), không dán lại SKILL.md → phiên không phình thêm (docs/09 §2.2). Muốn bắt đầu lại hoàn toàn → "· phiên mới".
 - Gemini: chưa làm — luôn phiên mới (cờ resume của Gemini **chưa kiểm chứng**).
 
 ## 4. Sự kiện
