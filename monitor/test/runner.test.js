@@ -370,7 +370,8 @@ test('prompt: a resumed session gets the delta lines too, never the skill text',
   const p = buildPrompt({ skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.design, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, resume: true, versions: ['analysis.md@aaaaaaa'], deltas });
   assert.match(p, /^This is a re-review\. Old findings in review-design\.md\.$/m);
   assert.match(p, /^analysis\.md has changed; see changes\/analysis\.md\.diff\.$/m);
-  assert.doesNotMatch(p, /SKILL BODY|Current versions|Primary inputs/);
+  assert.match(p, /^Current versions: analysis\.md@aaaaaaa$/m, 'the resumed writer refreshes its based-on line');
+  assert.doesNotMatch(p, /SKILL BODY|Primary inputs/);
 });
 
 test('run creates a task worktree + branch, passes the skill via stdin, emits start/end with status', async () => {
@@ -429,8 +430,8 @@ test('review prompt: primary inputs per target, fallback only where the table ha
   assert.match(prompts[2], /^No fallback: the primary inputs are enough\.$/m);
 });
 
-test('re-review: the previous review commit yields changes/<doc>.diff and a re-review prompt', async () => {
-  const DOC_FAKE = `
+// Review fake: writes argv[1] (a review file) with argv[2] as its text, and saves the prompt it got.
+const DOC_FAKE = `
 const fs = require('fs');
 const path = require('path');
 const [, file, text] = process.argv;
@@ -443,6 +444,8 @@ process.stdin.on('data', (c) => d += c).on('end', () => {
   fs.writeFileSync(path.join(dir, file), text);
   fs.appendFileSync(path.join(dir, 'status.jsonl'), JSON.stringify({ skill: 'reviewer', status: 'needs-human', step: 'P4' }) + '\\n');
 });`;
+
+test('re-review: the previous review commit yields changes/<doc>.diff and a re-review prompt', async () => {
   const { repo, runner, events } = setup({ commandFor: () => ({ cmd: process.execPath, args: ['-e', DOC_FAKE, 'review-design.md', 'review v1\n'] }) });
   git(repo, 'switch', '-q', '-c', 'feature/ABC-132-x');
   const work = path.join(repo, '.agent-work', 'ABC-132');
@@ -463,6 +466,88 @@ process.stdin.on('data', (c) => d += c).on('end', () => {
   assert.match(patch, /^-design v1$/m);
   assert.match(patch, /^\+design v2$/m);
   assert.ok(git(work, 'log', '--format=%s').split('\n').includes('run 1 · review(design) · needs-human'));
+});
+
+test('re-review: a later re-review with no input change leaves no stale changes/ diff', async () => {
+  let runs = 0;
+  const { repo, runner, events } = setup({ commandFor: () => ({ cmd: process.execPath, args: ['-e', DOC_FAKE, 'review-design.md', `review ${++runs}\n`] }) });
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-135-x');
+  const work = path.join(repo, '.agent-work', 'ABC-135');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'design.md'), 'design v1\n');
+  const review = async (count) => {
+    await runner.start({ key: 'ABC-135', title: 'x', action: 'review', target: 'design' });
+    while (events.filter((e) => e.event === 'run-end').length < count) await sleep(20);
+  };
+
+  await review(1);
+  fs.writeFileSync(path.join(work, 'design.md'), 'design v2\n');
+  await review(2);
+  assert.ok(fs.existsSync(path.join(work, 'changes', 'design.md.diff')), 'review 2 sees the v1 -> v2 change');
+  await review(3);
+  assert.equal(fs.existsSync(path.join(work, 'changes', 'design.md.diff')), false, 'nothing changed since review 2');
+});
+
+test('re-review of code: diff.patch is not diffed; the prompt says to re-read the full patch', async () => {
+  let runs = 0;
+  const { repo, runner, events } = setup({ commandFor: () => ({ cmd: process.execPath, args: ['-e', DOC_FAKE, 'review-code.md', `review ${++runs}\n`] }) });
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-137-x');
+  const work = path.join(repo, '.agent-work', 'ABC-137');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'PLAN.md'), 'plan v1\n');
+  const review = async (count) => {
+    await runner.start({ key: 'ABC-137', title: 'x', action: 'review', target: 'code' });
+    while (events.filter((e) => e.event === 'run-end').length < count) await sleep(20);
+  };
+
+  await review(1);
+  fs.writeFileSync(path.join(work, 'PLAN.md'), 'plan v2\n');
+  await review(2);
+
+  const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^This is a re-review\. The old findings are in \.agent-work\/ABC-137\/review-code\.md\. diff\.patch is not versioned: re-read the whole current \.agent-work\/ABC-137\/diff\.patch and check each old finding first\. changes\/ holds only the changed PLAN\.md, if any\.$/m);
+  assert.match(fs.readFileSync(path.join(work, 'changes', 'PLAN.md.diff'), 'utf8'), /^\+plan v2$/m);
+  assert.equal(fs.existsSync(path.join(work, 'changes', 'diff.patch.diff')), false, 'the patch is never committed, so never diffed');
+});
+
+test('resume: a resumed writer gets the current versions, so its based-on line is refreshed', async () => {
+  // Saves the prompt it got on stdin as prompt-<fresh|resume>.txt.
+  const RESUME_FAKE = `
+const fs = require('fs');
+const path = require('path');
+const [, mode] = process.argv;
+let d = '';
+process.stdin.on('data', (c) => d += c).on('end', () => {
+  fs.writeFileSync(path.join('.agent-work', 'ABC-136', 'prompt-' + mode + '.txt'), d);
+});`;
+  const commandFor = (h, action, platform, s) => ({ cmd: process.execPath, args: ['-e', RESUME_FAKE, s && s.resume ? 'resume' : 'fresh'] });
+  const { repo, runner, events } = setup({ harness: 'claude', commandFor });
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-136-x');
+  const work = path.join(repo, '.agent-work', 'ABC-136');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'analysis.md'), 'analysis v1\n');
+  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+
+  await runner.start({ key: 'ABC-136', title: 'x', action: 'design' });
+  await waitEnds(1);
+  fs.writeFileSync(path.join(work, 'analysis.md'), 'analysis v2\n');
+  await runner.start({ key: 'ABC-136', title: 'x', action: 'design' });
+  await waitEnds(2);
+
+  const sha = git(work, 'log', '-1', '--format=%H', '--', 'analysis.md');
+  const resumed = fs.readFileSync(path.join(work, 'prompt-resume.txt'), 'utf8');
+  assert.match(resumed, new RegExp(`^Current versions: analysis\\.md@${sha}$`, 'm'));
+  assert.match(resumed, new RegExp(`^Write <!-- based-on: analysis\\.md@${sha} --> as the first line of every doc you write\\.$`, 'm'));
+});
+
+test('history: a first run on a new task dir logs no history warning', async () => {
+  const { repo, runner, events } = setup();
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-138-x');
+  const info = await runner.start({ key: 'ABC-138', title: 'x', action: 'analyze' });
+  while (!events.some((e) => e.event === 'run-end')) await sleep(20);
+  let log = '';
+  for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await sleep(20); } // log stream flushes after run-end
+  assert.doesNotMatch(log, /# history:/);
 });
 
 test('stale re-run: changes/<input>.diff when the doc was based on an older input', async () => {

@@ -33,7 +33,7 @@ test('ensureRepo: creates the repo, the .gitignore and the local identity; a sec
   const dir = tmp();
   assert.equal(ensureRepo(dir), true);
   assert.ok(fs.existsSync(path.join(dir, '.git')));
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl']);
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   assert.equal(git(dir, 'config', 'user.email'), 'work-monitor');
   assert.equal(ensureRepo(dir), false);
@@ -43,7 +43,27 @@ test('ensureRepo: an existing .gitignore keeps its own lines and gets only the m
   const dir = tmp();
   write(dir, '.gitignore', 'node_modules/\nruns/');
   ensureRepo(dir);
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl']);
+});
+
+test('ensureRepo: a .git file pointing to an outer repo is replaced, and the outer repo is untouched', () => {
+  const outer = tmp();
+  git(outer, 'init', '-q');
+  git(outer, 'config', 'user.name', 'outer');
+  git(outer, 'config', 'user.email', 'outer@example.invalid');
+  write(outer, 'outer.md', 'outer\n');
+  git(outer, 'add', '-A');
+  git(outer, 'commit', '-q', '-m', 'outer');
+  const outerHead = git(outer, 'rev-parse', 'HEAD');
+  const dir = path.join(outer, '.agent-work', 'ABC-1');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '.git'), `gitdir: ${path.join(outer, '.git')}\n`);
+  assert.deepEqual(ensureRepo(dir), { recreated: true });
+  write(dir, 'design.md', 'v1\n');
+  assert.match(commitAll(dir, 'manual edits'), /^[0-9a-f]{40}$/);
+  assert.equal(git(outer, 'rev-parse', 'HEAD'), outerHead, 'the outer repo got no commit');
+  assert.equal(git(outer, 'ls-files'), 'outer.md', 'the outer index is unchanged');
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('.git.broken-')).length, 1);
 });
 
 test('ensureRepo: a broken .git is renamed and replaced, and the repo commits again', () => {
@@ -91,6 +111,28 @@ test('commitAll: sha on a change, null when nothing changed, ignored files never
   assert.notEqual(second, first);
 });
 
+test('commitAll: runner bookkeeping (sessions.json, status.jsonl) is never committed', () => {
+  const dir = tmp();
+  ensureRepo(dir);
+  write(dir, 'sessions.json', '{}\n');
+  write(dir, 'status.jsonl', '{}\n');
+  write(dir, 'a.md', 'a\n');
+  commitAll(dir, 'run 1 · analyze');
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort(), ['.gitignore', 'a.md']);
+});
+
+test('commitAll: a repo that already tracked status.jsonl stops tracking it', () => {
+  const dir = tmp();
+  ensureRepo(dir);
+  write(dir, 'status.jsonl', '{}\n');
+  git(dir, 'add', '-f', 'status.jsonl');
+  git(dir, 'commit', '-q', '-m', 'old run');
+  write(dir, 'status.jsonl', '{}\n{}\n');
+  commitAll(dir, 'run 2 · design');
+  assert.ok(!git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').includes('status.jsonl'));
+  assert.ok(fs.existsSync(path.join(dir, 'status.jsonl')), 'the file stays on disk');
+});
+
 test('versions: newest first, n counted from the oldest commit touching the file', () => {
   const { dir, v1, v2, v3 } = seed();
   const list = versions(dir, 'design.md');
@@ -133,6 +175,7 @@ test('diff: unified patch between two versions, empty between the same one', () 
   assert.match(patch, /^-v1$/m);
   assert.match(patch, /^\+v3$/m);
   assert.equal(diff(dir, 'design.md', v1, v1), '');
+  assert.equal(diff(dir, 'design.md', v1, '0'.repeat(40)), null, 'a well-formed sha not in this repo is null, not a git error');
 });
 
 test('findCommit: newest commit whose message contains the literal text', () => {

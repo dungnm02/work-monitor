@@ -422,15 +422,28 @@ function baLinks(description) {
 // A doc is stale when its first line `<!-- based-on: analysis.md@<sha>, … -->` names an input
 // whose newest commit is no longer that sha (docs/09-context-and-versioning.md §2.7).
 // No such line, an unknown input, or no history -> null (never warn by guess).
+// The board rebuilds state on every event: only the first line is read, never a whole long doc.
+const BASED_ON_HEAD_BYTES = 4096;
+function firstLineOf(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(BASED_ON_HEAD_BYTES);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).toString('utf8').split(/\r?\n/, 1)[0];
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function staleOf(dir, file) {
-  let text;
+  let line;
   try {
     if (!file || file.includes('\0') || path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) return null;
-    text = fs.readFileSync(path.join(dir, file), 'utf8');
+    line = firstLineOf(path.join(dir, file));
   } catch {
     return null;
   }
-  const m = /^<!--\s*based-on:\s*(.*?)\s*-->$/.exec(text.split(/\r?\n/, 1)[0]);
+  const m = /^<!--\s*based-on:\s*(.*?)\s*-->$/.exec(line);
   if (!m) return null;
   const stale = [];
   for (const part of m[1].split(',')) {

@@ -140,6 +140,10 @@ test('doc history API + stale flag: rev, versions, diff, bad sha, context/ exclu
     assert.equal((await get(`/api/doc/diff?key=ABC-101&file=design.md&${q}`))[0], 400, q);
   }
   assert.equal((await get(`/api/doc/diff?key=ABC-101&file=nope.md&from=${a1}&to=${d1}`))[0], 404, 'unknown file');
+  // A well-formed sha that is not in the history: 404 with the reason, never git's stderr.
+  const [uc, ubody] = await get(`/api/doc/diff?key=ABC-101&file=design.md&from=${a1}&to=${'0'.repeat(40)}`);
+  assert.equal(uc, 404);
+  assert.deepEqual(JSON.parse(ubody), { ok: false, reason: 'Không có phiên bản này' });
 
   // context/ has its own cache and no history: 400 on every versioned route.
   const ctx = await waitFor((x) => x && x.docs.some((d) => d.file === 'context/jira.md'));

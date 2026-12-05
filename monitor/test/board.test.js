@@ -722,3 +722,15 @@ test('staleOf: based-on first line vs the newest commit of each input (docs/09 �
   assert.equal(staleOf(dir, 'other.md'), null);
   assert.equal(staleOf(dir, '../secret.md'), null, 'no path traversal');
 });
+
+test('staleOf: a doc longer than the head bound still gets its based-on flag', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-board-long-'));
+  ensureRepo(dir);
+  fs.writeFileSync(path.join(dir, 'analysis.md'), 'analysis v1');
+  const a1 = commitAll(dir, 'manual edits');
+  fs.writeFileSync(path.join(dir, 'design.md'), `<!-- based-on: analysis.md@${a1} -->\n# design\n${'x'.repeat(5 * 1024 * 1024)}`);
+  commitAll(dir, 'run 1 · design · needs-human');
+  fs.writeFileSync(path.join(dir, 'analysis.md'), 'analysis v2');
+  commitAll(dir, 'manual edits');
+  assert.equal(staleOf(dir, 'design.md'), 'dựa trên analysis.md cũ');
+});

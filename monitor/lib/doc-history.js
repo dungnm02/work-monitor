@@ -8,7 +8,8 @@ const { execFileSync } = require('child_process');
 
 const SHA_RE = /^[0-9a-f]{7,40}$/;
 // .git.broken-*: a repaired .git is renamed inside the task dir; never commit its old object store.
-const IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*'];
+// sessions.json holds harness session ids; status.jsonl is runner bookkeeping: neither is a version.
+const IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl'];
 
 // The task dir sits inside the FE repo's worktree: never let git walk up and commit there instead.
 const git = (dir, args, opts = {}) => execFileSync('git', args, {
@@ -29,12 +30,14 @@ function assertFile(file) {
   }
 }
 
-// An existing .git can still be broken (half-deleted, garbage file): only a .git git cannot even
-// resolve is replaced. Lock / ownership errors are not corruption: they throw and keep the history.
-function corrupt(dir) {
+// A .git this task owns is a real directory whose own git dir is that directory. A .git file or link
+// resolves to another repo (possibly the FE repo's), so it is replaced and that repo is never touched.
+// Lock / ownership errors are not corruption: they throw and keep the history.
+function corrupt(dir, stat) {
+  if (!stat.isDirectory()) return true;
   try {
-    git(dir, ['--git-dir', '.git', 'rev-parse', '--git-dir']);
-    return false;
+    const gitDir = gitText(dir, ['--git-dir', '.git', 'rev-parse', '--absolute-git-dir']).trim();
+    return fs.realpathSync.native(gitDir) !== fs.realpathSync.native(path.join(dir, '.git'));
   } catch (e) {
     const text = String((e && (e.stderr || e.message)) || '');
     if (/not a git repository|invalid gitfile format/i.test(text)) return true;
@@ -55,16 +58,26 @@ function ensureIgnore(dir) {
   fs.writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }
 
+// lstat, not existsSync: a dangling link named .git still has to be replaced.
+function lstatOrNull(file) {
+  try {
+    return fs.lstatSync(file);
+  } catch {
+    return null;
+  }
+}
+
 // Creates the repo when missing; a broken .git is renamed and a fresh repo takes its place.
 // Returns true when created, false when it was already usable, { recreated: true } after a repair.
 function ensureRepo(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const gitDir = path.join(dir, '.git');
+  const stat = lstatOrNull(gitDir);
   let created = false;
   let recreated = false;
-  if (!fs.existsSync(gitDir)) {
+  if (!stat) {
     created = true;
-  } else if (corrupt(dir)) {
+  } else if (corrupt(dir, stat)) {
     fs.renameSync(gitDir, `${gitDir}.broken-${Date.now()}`);
     created = true;
     recreated = true;
@@ -79,6 +92,8 @@ function ensureRepo(dir) {
 // Commits every change; null when the tree was already clean (no empty commits).
 function commitAll(dir, message) {
   if (!gitText(dir, ['status', '--porcelain']).trim()) return null;
+  // Repos made before these files were ignored still track them: drop them from the index once.
+  gitText(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', 'sessions.json', 'status.jsonl']);
   gitText(dir, ['add', '-A']);
   gitText(dir, ['commit', '-q', '-m', String(message)]);
   return gitText(dir, ['rev-parse', 'HEAD']).trim();
@@ -86,20 +101,21 @@ function commitAll(dir, message) {
 
 // Versions of a file, newest first. n is 1-based from the oldest commit that touched the file,
 // so n stays stable when older versions are paginated away.
+// One git call for the list and the total: a commit landing between two calls would skew n.
 function versions(dir, file, { skip = 0, limit = 20 } = {}) {
   assertFile(file);
-  const spec = `:(literal)${file}`;
   const start = Math.max(0, Math.trunc(skip) || 0);
   const count = Math.max(0, Math.trunc(limit) || 0);
-  let total;
+  let log;
   try {
-    total = Number(gitText(dir, ['rev-list', '--count', 'HEAD', '--', spec]).trim()) || 0;
+    log = gitText(dir, ['log', '--format=%H%x00%cI%x00%s', '--', `:(literal)${file}`]);
   } catch {
     return []; // no commits yet
   }
-  if (!total || !count || start >= total) return [];
-  const log = gitText(dir, ['log', `--skip=${start}`, '-n', String(count), '--format=%H%x00%cI%x00%s', '--', spec]);
-  return log.split('\n').filter(Boolean).map((line, i) => {
+  const all = log.split('\n').filter(Boolean);
+  const total = all.length;
+  if (!count || start >= total) return [];
+  return all.slice(start, start + count).map((line, i) => {
     const [sha, at, message] = line.split('\0');
     return { sha, n: total - start - i, at, message };
   });
@@ -116,11 +132,22 @@ function show(dir, sha, file) {
   }
 }
 
-// Unified patch of one file between two commits.
+// True when the sha names a commit in this repo (a well-formed sha can still be unknown).
+function hasCommit(dir, sha) {
+  try {
+    git(dir, ['cat-file', '-e', `${sha}^{commit}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Unified patch of one file between two commits; null when either commit is not in this repo.
 function diff(dir, file, from, to) {
   assertSha(from);
   assertSha(to);
   assertFile(file);
+  if (!hasCommit(dir, from) || !hasCommit(dir, to)) return null;
   return gitText(dir, ['diff', from, to, '--', `:(literal)${file}`]);
 }
 

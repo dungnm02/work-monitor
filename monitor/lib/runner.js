@@ -111,10 +111,16 @@ const HEADLESS = 'You are running headless: no human can answer questions during
 // one-line skill pointer again, so the resumed run still knows its task; never the skill text.
 // `versions` (`file@sha`) and `deltas` (re-review / changed-input lines) come from the task history repo.
 function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, jiraBase, contextAt, resume, resumeKey, versions = [], deltas = [] }) {
+  // A resumed writer must refresh its based-on line too, so the versions go on both prompts.
+  const current = versions.length ? [
+    `Current versions: ${versions.join(', ')}`,
+    `Write <!-- based-on: ${versions.join(', ')} --> as the first line of every doc you write.`,
+  ] : [];
   if (resume) {
     return [
       HEADLESS,
       resumeKey ? `Task key: ${key}` : '',
+      ...current,
       note ? `Note from the human:\n${note}` : '',
       ...deltas,
       resumeKey ? `Follow the skill instructions in ${path.join(skillDir, 'SKILL.md')}. Read it first.` : '',
@@ -125,10 +131,6 @@ function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, not
     action.fallback
       ? `Fallback: ${action.fallback}; open it only when a primary input is missing or does not answer something.`
       : 'No fallback: the primary inputs are enough.',
-  ] : [];
-  const current = versions.length ? [
-    `Current versions: ${versions.join(', ')}`,
-    `Write <!-- based-on: ${versions.join(', ')} --> as the first line of every doc you write.`,
   ] : [];
   return [
     HEADLESS,
@@ -376,11 +378,28 @@ function writeChangeDiff(work, input, from, head, warnings) {
   }
 }
 
+// True when the repo has a HEAD; a repo with no commits yet is not an error (git rev-parse -q exits 1).
+function hasCommits(work) {
+  try {
+    git(work, ['rev-parse', '--verify', '-q', 'HEAD']);
+    return true;
+  } catch (e) {
+    if (e.status === 1) return false;
+    throw e;
+  }
+}
+
 // Task history before a run (docs/09-context-and-versioning.md §2.5–2.7): commit manual edits, number
 // the run from the `run ` commits, and prepare the version / delta lines for the prompt. Never throws:
 // a broken history repo or a failed git call comes back as a warning for the run log.
 function historyBefore(work, key, actionId, action, target) {
   const warnings = [];
+  // changes/ holds this run's deltas only: an older diff left behind would read as a change since the last review.
+  try {
+    fs.rmSync(path.join(work, 'changes'), { recursive: true, force: true });
+  } catch (e) {
+    warnings.push(`changes: ${e.message}`);
+  }
   let runNo = 1;
   let head = null;
   try {
@@ -397,8 +416,10 @@ function historyBefore(work, key, actionId, action, target) {
     warnings.push(`manual edits: ${e.message}`);
   }
   try {
-    runNo = git(work, ['log', '--format=%s']).split('\n').filter((s) => s.startsWith('run ')).length + 1;
-    head = git(work, ['rev-parse', 'HEAD']);
+    if (hasCommits(work)) {
+      runNo = git(work, ['log', '--format=%s']).split('\n').filter((s) => s.startsWith('run ')).length + 1;
+      head = git(work, ['rev-parse', 'HEAD']);
+    }
   } catch (e) {
     warnings.push(`history: ${e.message}`);
   }
@@ -424,10 +445,14 @@ function historyBefore(work, key, actionId, action, target) {
       warnings.push(`previous review: ${e.message}`);
     }
     if (prev) {
-      for (const file of action.inputs || []) {
+      // diff.patch is never committed, so there is no version to diff: a code re-review reads the full patch.
+      for (const file of (action.inputs || []).filter((f) => f !== 'diff.patch')) {
         if (prev !== head) writeChangeDiff(work, file, prev, head, warnings);
       }
-      deltas.push(`This is a re-review. The old findings are in .agent-work/${key}/review-${target}.md; the changes since that review are in .agent-work/${key}/changes/. Check each old finding first, then review the changes.`);
+      const oldFindings = `.agent-work/${key}/review-${target}.md`;
+      deltas.push(target === 'code'
+        ? `This is a re-review. The old findings are in ${oldFindings}. diff.patch is not versioned: re-read the whole current .agent-work/${key}/diff.patch and check each old finding first. changes/ holds only the changed PLAN.md, if any.`
+        : `This is a re-review. The old findings are in ${oldFindings}; the changes since that review are in .agent-work/${key}/changes/. Check each old finding first, then review the changes.`);
     }
   } else {
     // Re-running a writer step whose doc was built from older input versions: diff each stale input.
@@ -547,7 +572,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const inlineSkill = !!(adapter && adapter.inlineSkill);
     const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas });
     // An adapter without sessionNotFound cannot tell a pruned session from a new one: keep the key + pointer on resume.
-    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !(adapter && adapter.sessionNotFound), deltas: history.deltas });
+    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !(adapter && adapter.sessionNotFound), versions: history.versions, deltas: history.deltas });
     // The skill folder sits outside the worktree: --add-dir lets the agent read the files bundled with the skill.
     const runAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, dirs: [skillDir], extraTools: config.extraTools || [] };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).

@@ -503,7 +503,9 @@ const server = http.createServer(async (req, res) => {
       const card = cardDoc(url.searchParams.get('key') || '', file);
       if (!card) return send(res, 404, { ok: false, reason: 'Không có file này' });
       if (file.startsWith('context/')) return send(res, 400, { ok: false, reason: CONTEXT_NO_HISTORY });
-      return send(res, 200, docHistory.diff(docsDir(card), file, from, to), 'text/plain; charset=utf-8');
+      const patch = docHistory.diff(docsDir(card), file, from, to);
+      if (patch == null) return send(res, 404, { ok: false, reason: 'Không có phiên bản này' });
+      return send(res, 200, patch, 'text/plain; charset=utf-8');
     }
 
     if (req.method === 'POST') {
