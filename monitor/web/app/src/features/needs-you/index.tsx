@@ -34,9 +34,7 @@ const RULES: Rule[] = [
       ? {
           tag: 'Chờ bạn',
           tagClass: YOU_TAG,
-          action: c.worktree
-            ? { label: 'Xem diff', request: { kind: 'diff', key: c.key } }
-            : logAction(c),
+          action: c.worktree ? { label: 'Xem diff', request: { kind: 'diff', key: c.key } } : logAction(c),
         }
       : null,
   (c) =>
@@ -117,7 +115,11 @@ export function NeedsYou({ state }: { state: BoardState }) {
 
   if (items.length === 0) {
     return (
-      <aside aria-label="Cần bạn" title="Không có gì cần bạn" className="mt-4 flex w-14 flex-none flex-col items-center gap-3 self-start rounded-[20px] bg-you/60 py-3.5">
+      <aside
+        aria-label="Cần bạn"
+        title="Không có gì cần bạn"
+        className="mt-4 flex w-14 flex-none flex-col items-center gap-3 self-start rounded-[20px] bg-you/60 py-3.5"
+      >
         <Check className="h-4 w-4 text-you-line" />
         <h2 className="text-[13px] font-bold text-you-line [writing-mode:vertical-rl]">Không có gì cần bạn</h2>
       </aside>
@@ -143,12 +145,17 @@ export function NeedsYou({ state }: { state: BoardState }) {
   return (
     <aside
       aria-label="Cần bạn"
-      className="sticky top-[calc(var(--spacing)*3_+_var(--header-h,88px)_+_var(--spacing)*4)] mt-4 flex w-[264px] flex-none flex-col gap-3 self-start rounded-[20px] bg-you/60 p-3.5"
+      className="sticky top-[calc(var(--spacing)*3_+_var(--header-h,88px)_+_var(--spacing)*4)] mt-4 flex w-[264px] flex-none flex-col gap-3 self-start rounded-[20px] bg-you/60 px-3.5 pb-3.5"
     >
       <div className="flex items-center gap-2">
         <h2 className="font-bold text-you-line">Cần bạn</h2>
         {count}
-        <button type="button" aria-label="Thu gọn Cần bạn" className={`${BTN_GHOST} ml-auto px-2`} onClick={() => setExpanded(false)}>
+        <button
+          type="button"
+          aria-label="Thu gọn Cần bạn"
+          className={`${BTN_GHOST} ml-auto !min-h-7 !px-2 !text-xs`}
+          onClick={() => setExpanded(false)}
+        >
           Thu gọn
         </button>
       </div>

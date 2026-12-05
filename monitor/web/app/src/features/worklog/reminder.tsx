@@ -2,6 +2,7 @@ import type { BoardState, Card } from '@work-monitor/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJson } from '../../api/client';
 import { useDialogActions } from '../../app/dialog';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY } from '../../app/ui';
 import { type Draft, DraftSchema } from './draft';
 import { fmtH, shouldPrompt, stepEnded } from './format';
 import { LogDayDialog } from './LogDay';
@@ -71,7 +72,7 @@ export function WorklogReminder({ state }: { state: BoardState | undefined }) {
               setPrompt(null);
               open({ kind: 'worklog', key: prompt.key });
             }}
-            className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-on-accent"
+            className={`${BTN_PRIMARY} !min-h-8`}
           >
             Log
           </button>
@@ -81,7 +82,7 @@ export function WorklogReminder({ state }: { state: BoardState | undefined }) {
               setPrompt(null);
               setLogDayOpen(true);
             }}
-            className="rounded-md bg-chip px-2 py-1 text-xs font-medium text-text"
+            className={`${BTN_SECONDARY} !min-h-8`}
           >
             Log ngày
           </button>
@@ -93,7 +94,7 @@ export function WorklogReminder({ state }: { state: BoardState | undefined }) {
               dismissed.set(`${prompt.key}|${prompt.date}`, prompt.hours);
               setPrompt(null);
             }}
-            className="rounded-md px-1.5 py-0.5 text-muted hover:bg-chip"
+            className={`${BTN_GHOST} !min-h-8 !px-2`}
           >
             ✕
           </button>

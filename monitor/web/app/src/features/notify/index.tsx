@@ -75,13 +75,14 @@ export function NotifyButton() {
   return (
     <button
       type="button"
+      aria-label={label}
       disabled={unsupported}
       title={unsupported ? 'Trình duyệt không hỗ trợ thông báo' : 'Thông báo khi có agent treo hoặc thẻ chờ bạn'}
       onClick={() => void ask()}
       className={BTN_SECONDARY}
     >
       <Bell />
-      {label}
+      <span className="hidden 2xl:inline">{label}</span>
     </button>
   );
 }

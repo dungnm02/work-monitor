@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import type { ReactNode } from 'react';
 import { Close } from '../../app/icons';
-import { BTN_GHOST } from '../../app/ui';
+import { BTN_GHOST, OVERLAY } from '../../app/ui';
 
 // The ⤢ button in the corner of a mermaid block or a table: it opens that block large in a nested dialog.
 export function ZoomButton({ onClick }: { onClick: () => void }) {
@@ -35,7 +35,7 @@ export function ZoomDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-[#2b2620]/30" />
+        <Dialog.Overlay className={`${OVERLAY} z-50`} />
         <Dialog.Content
           className="fixed inset-3 z-50 flex flex-col rounded-[20px] border border-line bg-panel text-text shadow-card"
           aria-describedby={undefined}

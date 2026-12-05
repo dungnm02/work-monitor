@@ -80,7 +80,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
   if (!draft || !form || !current) {
     return (
       <div className="flex flex-col gap-3 p-5">
-        <h2 className="text-base font-bold">{`⏱ Log giờ · ${key}`}</h2>
+        <h2 className="text-[17px] font-bold">{`⏱ Log giờ · ${key}`}</h2>
         {query.error ? (
           <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>
             {errorText(query.error, 'Không tải được nháp giờ')}
@@ -146,14 +146,10 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3 p-5">
-      <h2 className="text-base font-bold">{`⏱ Log giờ · ${key}`}</h2>
-      <label className="flex flex-col gap-1 text-xs text-muted">
+      <h2 className="text-[17px] font-bold">{`⏱ Log giờ · ${key}`}</h2>
+      <label className="flex flex-col gap-1.5 text-xs text-muted">
         Log vào
-        <select
-          value={form.target}
-          onChange={(e) => set({ target: e.target.value })}
-          className={FIELD}
-        >
+        <select value={form.target} onChange={(e) => set({ target: e.target.value })} className={FIELD}>
           {draft.targets.map((t) => (
             <option key={t.key} value={t.key}>
               {targetText(t, draft.key)}
@@ -161,56 +157,47 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           ))}
         </select>
       </label>
-      <label className="flex flex-col gap-1 text-xs text-muted">
-        Ngày
-        <select
-          value={form.date}
-          disabled={query.isFetching}
-          onChange={(e) => setDate(e.target.value)}
-          className={FIELD}
-        >
-          {draft.dates.map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-muted">
-        Số giờ
-        <input
-          type="number"
-          step="0.25"
-          min="0.25"
-          max="12"
-          required
-          value={form.hours}
-          onChange={(e) => set({ hours: e.target.value })}
-          className={FIELD}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-muted">
-        Set remaining (giờ)
-        <input
-          type="number"
-          step="0.25"
-          min="0"
-          max="999"
-          placeholder="trống = auto"
-          value={form.remaining}
-          onChange={(e) => set({ remaining: e.target.value })}
-          className={FIELD}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-muted">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
+        <label className="flex flex-col gap-1.5 text-xs text-muted">
+          Ngày
+          <select value={form.date} disabled={query.isFetching} onChange={(e) => setDate(e.target.value)} className={FIELD}>
+            {draft.dates.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs text-muted">
+          Số giờ
+          <input
+            type="number"
+            step="0.25"
+            min="0.25"
+            max="12"
+            required
+            value={form.hours}
+            onChange={(e) => set({ hours: e.target.value })}
+            className={FIELD}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5 text-xs text-muted">
+          Set remaining (giờ)
+          <input
+            type="number"
+            step="0.25"
+            min="0"
+            max="999"
+            placeholder="trống = auto"
+            value={form.remaining}
+            onChange={(e) => set({ remaining: e.target.value })}
+            className={FIELD}
+          />
+        </label>
+      </div>
+      <label className="flex flex-col gap-1.5 text-xs text-muted">
         Comment
-        <textarea
-          maxLength={4000}
-          rows={3}
-          value={form.comment}
-          onChange={(e) => set({ comment: e.target.value })}
-          className={FIELD}
-        />
+        <textarea maxLength={4000} rows={3} value={form.comment} onChange={(e) => set({ comment: e.target.value })} className={FIELD} />
       </label>
       <div className="text-xs text-muted">
         {info}
@@ -231,11 +218,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
         <button type="button" onClick={close} className={BTN_GHOST}>
           Huỷ
         </button>
-        <button
-          type="submit"
-          disabled={busy || noRetry}
-          className={BTN_PRIMARY}
-        >
+        <button type="submit" disabled={busy || noRetry} className={BTN_PRIMARY}>
           Ghi lên Jira
         </button>
       </div>

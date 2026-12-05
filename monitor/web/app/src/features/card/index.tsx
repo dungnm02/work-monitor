@@ -1,7 +1,7 @@
 import type { Card } from '@work-monitor/shared';
 import { type DialogProps, type DialogRequest, useDialogActions } from '../../app/dialog';
 import { Clock } from '../../app/icons';
-import { BTN_SECONDARY, CARD_GHOST } from '../../app/ui';
+import { BTN_SECONDARY, CARD_BTN, CARD_GHOST } from '../../app/ui';
 import { DocLinks } from '../../board/DocLinks';
 import { ago, safeHttpUrl } from '../../board/format';
 import { PhaseStrip } from '../../board/PhaseStrip';
@@ -39,7 +39,7 @@ function CardOverview({ card, open }: { card: Card; open: (request: DialogReques
       {proposals.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-accent">
           <span>{`🔄 Đề xuất Jira: ${proposals.map(labelOf).join(' · ')}`}</span>
-          <button type="button" onClick={() => open({ kind: 'transition', key })} className={BTN_SECONDARY}>
+          <button type="button" onClick={() => open({ kind: 'transition', key })} className={`${BTN_SECONDARY} ${CARD_BTN}`}>
             Xem & xác nhận
           </button>
         </div>

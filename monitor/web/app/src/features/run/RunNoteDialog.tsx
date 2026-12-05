@@ -1,8 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useState } from 'react';
 import { getJson } from '../../api/client';
+import { CloseButton } from '../../app/CloseButton';
 import { Play } from '../../app/icons';
-import { BTN_GHOST, BTN_PRIMARY } from '../../app/ui';
+import { BTN_GHOST, BTN_PRIMARY, OVERLAY } from '../../app/ui';
 
 const BRANCH_LIST_ID = 'pr-branch-options';
 
@@ -39,11 +40,11 @@ export function RunNoteDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
+        <Dialog.Overlay className={`${OVERLAY} z-50`} />
         {request && (
           <Dialog.Content
             aria-describedby={undefined}
-            className="fixed left-1/2 top-1/2 z-50 w-[min(480px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-[20px] bg-panel p-5 text-text shadow-xl"
+            className="fixed left-1/2 top-1/2 z-50 w-[min(480px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-[20px] border border-line bg-panel p-5 text-text shadow-card"
           >
             <NoteForm request={request} branchRequired={branchRequired} onClose={onClose} onSubmit={onSubmit} />
           </Dialog.Content>
@@ -99,9 +100,12 @@ function NoteForm({
         onSubmit(note, branchRequired ? branch.trim() : undefined);
       }}
     >
-      <Dialog.Title className="text-[17px] font-bold">
-        {`${request.key} · ${request.action}${request.session === 'new' ? ' · phiên mới' : ''}`}
-      </Dialog.Title>
+      <div className="flex items-center gap-3">
+        <Dialog.Title className="flex-1 text-[17px] font-bold">
+          {`${request.key} · ${request.action}${request.session === 'new' ? ' · phiên mới' : ''}`}
+        </Dialog.Title>
+        <CloseButton onClick={onClose} />
+      </div>
       {branchRequired && (
         <label className="flex flex-col gap-1.5 text-xs text-muted">
           Nhánh PR
@@ -126,13 +130,7 @@ function NoteForm({
       {branchError && <span className="-mt-2 text-[11px] text-muted">{branchError}</span>}
       <label className="flex flex-col gap-1.5 text-xs text-muted">
         Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể bỏ trống:
-        <textarea
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          maxLength={4000}
-          rows={5}
-          className="text-sm text-text"
-        />
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} rows={5} className="text-sm text-text" />
       </label>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className={BTN_GHOST}>

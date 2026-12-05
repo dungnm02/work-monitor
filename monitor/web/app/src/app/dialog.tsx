@@ -2,8 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import type { Card } from '@work-monitor/shared';
 import { Component, type ComponentType, createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from 'react';
 import { useBoardCard } from '../features/card/useBoardCard';
-import { Close } from './icons';
-import { BTN_GHOST } from './ui';
+import { CloseButton } from './CloseButton';
+import { BTN_GHOST, BTN_SECONDARY, OVERLAY } from './ui';
 
 // Every dialog the board can open. Only one is open at a time: a new request replaces the old one.
 // Requests with a `key` are card-scoped: they open in the card drawer, with its tabs. The others stay centered.
@@ -132,7 +132,7 @@ class DialogLoadBoundary extends Component<{ children: ReactNode }, { failed: bo
     return (
       <div role="alert" className="p-5">
         <p className="text-muted">Không mở được cửa sổ này — có thể board vừa được cập nhật.</p>
-        <button type="button" onClick={() => window.location.reload()} className="mt-3 rounded border border-line px-3 py-1 text-sm">
+        <button type="button" onClick={() => window.location.reload()} className={`mt-3 ${BTN_SECONDARY}`}>
           Tải lại trang
         </button>
       </div>
@@ -161,57 +161,46 @@ const TAB_SELECTED = 'bg-chip text-text';
 const TAB_IDLE = 'text-muted hover:bg-chip';
 
 // The drawer's top: the card key and title, the wide toggle, the close button, and one tab per view of the card.
-function DrawerHeader({
-  request,
-  wide,
-  onToggleWide,
-}: {
-  request: CardScopedRequest;
-  wide: boolean;
-  onToggleWide: () => void;
-}) {
+function DrawerHeader({ request, wide, onToggleWide }: { request: CardScopedRequest; wide: boolean; onToggleWide: () => void }) {
   const { key } = request;
   const card = useBoardCard(key);
-  const { open } = useDialogActions();
+  const { open, close } = useDialogActions();
+  const tabs = drawerTabs(key, card);
+  // Transition has no tab of its own: no tab is selected, so the tab strip is left out.
+  const hasTab = tabs.some((tab) => tab.kind === request.kind);
   return (
-    <div className="flex-none border-b border-line px-5 pt-4">
+    <div className="flex-none border-b border-line px-5 pb-2 pt-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-semibold text-muted">{key}</div>
           {card && <div className="truncate text-base font-bold">{card.title}</div>}
         </div>
         <div className="flex flex-none items-start gap-1">
-          <button
-            type="button"
-            aria-pressed={wide}
-            aria-label={wide ? 'Thu nhỏ' : 'Mở rộng'}
-            onClick={onToggleWide}
-            className={BTN_GHOST}
-          >
+          <button type="button" aria-pressed={wide} aria-label={wide ? 'Thu nhỏ' : 'Mở rộng'} onClick={onToggleWide} className={BTN_GHOST}>
             {wide ? '⤡' : '⤢'}
           </button>
-          <Dialog.Close aria-label="Đóng" className={BTN_GHOST}>
-            <Close />
-          </Dialog.Close>
+          <CloseButton onClick={close} />
         </div>
       </div>
-      <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto">
-        {drawerTabs(key, card).map((tab) => {
-          const selected = tab.kind === request.kind;
-          return (
-            <button
-              key={tab.kind}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => open(tab.request)}
-              className={`${TAB} ${selected ? TAB_SELECTED : TAB_IDLE}`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {hasTab && (
+        <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto">
+          {tabs.map((tab) => {
+            const selected = tab.kind === request.kind;
+            return (
+              <button
+                key={tab.kind}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => open(tab.request)}
+                className={`${TAB} ${selected ? TAB_SELECTED : TAB_IDLE}`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -243,7 +232,7 @@ function contentClass(request: DialogRequest, wide: boolean): string {
     const width = request.kind === 'diff' ? 'w-[min(1200px,96vw)]' : 'w-[min(720px,96vw)]';
     return `fixed inset-y-3 right-3 z-40 flex flex-col ${width} rounded-[20px] border border-line bg-panel text-text shadow-card`;
   }
-  return 'fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[min(960px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card';
+  return 'fixed left-1/2 top-1/2 z-40 flex max-h-[90vh] w-[min(960px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[20px] border border-line bg-panel text-text shadow-card';
 }
 
 // Renders the one dialog in `current`. Its key changes with the request, so a new request unmounts the old
@@ -269,13 +258,14 @@ export function DialogHost() {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-[#2b2620]/30" />
+        <Dialog.Overlay className={`${OVERLAY} z-40`} />
         {current && Current && (
           <Dialog.Content className={contentClass(current, wide)} aria-describedby={undefined}>
             <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
             <DrawerWideContext.Provider value={wide}>
               {'key' in current && <DrawerHeader request={current} wide={wide} onToggleWide={toggleWide} />}
-              <div className={'key' in current ? 'min-h-0 flex-1 overflow-auto' : undefined}>
+              {/* One scroller per dialog. The margins keep its scrollbar off the rounded corners. */}
+              <div className="mr-1 my-2 min-h-0 flex-1 overflow-auto">
                 <DialogLoadBoundary>
                   <Suspense fallback={<p className="p-5 text-muted">Đang tải…</p>}>
                     <Current request={current} />

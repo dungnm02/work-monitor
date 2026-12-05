@@ -1,6 +1,7 @@
 import type { BoardState, Running } from '@work-monitor/shared';
 import { type ReactNode, useEffect, useState } from 'react';
-import { Activity, Close } from '../../app/icons';
+import { CloseButton } from '../../app/CloseButton';
+import { Activity } from '../../app/icons';
 import { BTN_SECONDARY } from '../../app/ui';
 import { minutesSince } from '../../board/format';
 import { jsonEqual, useBoardSelect } from '../run/boardSelect';
@@ -32,16 +33,23 @@ export function ActivityButton() {
   const running = visibleItems(items, runKeys).filter((a) => a.status === 'running').length + work.runs.length + (work.syncing ? 1 : 0);
   const lastDone = [...items].reverse().find((a) => a.status !== 'running');
   const unseen = !seen && lastDone?.status === 'error';
+  const label = (running ? `Tiến trình (${running})` : 'Tiến trình') + (unseen ? ' ⚠' : '');
   return (
     <button
       type="button"
       aria-expanded={open}
+      aria-label={label}
       title="Lệnh đang chạy và kết quả gần đây"
       onClick={() => setActivityOpen(!open)}
       className={BTN_SECONDARY}
     >
       <Activity />
-      {(running ? `Tiến trình (${running})` : 'Tiến trình') + (unseen ? ' ⚠' : '')}
+      <span className="hidden 2xl:inline">{label}</span>
+      {(running > 0 || unseen) && (
+        <span aria-hidden="true" className="2xl:hidden">
+          {(running ? String(running) : '') + (unseen ? ' ⚠' : '')}
+        </span>
+      )}
     </button>
   );
 }
@@ -130,22 +138,19 @@ export function ActivityPanel() {
   return (
     <aside
       aria-label="Tiến trình"
-      className="fixed right-0 bottom-0 z-20 flex w-[min(420px,100vw)] flex-col bg-panel shadow-xl min-[600px]:right-3 min-[600px]:bottom-3 min-[600px]:w-[min(420px,calc(100vw-24px))] min-[600px]:rounded-[20px]"
+      className="fixed right-0 bottom-0 z-20 flex w-[min(420px,100vw)] flex-col border border-line bg-panel shadow-card min-[600px]:right-3 min-[600px]:bottom-3 min-[600px]:w-[min(420px,calc(100vw-24px))] min-[600px]:rounded-[20px]"
       style={{ top }}
     >
       <div className="flex items-center gap-2 px-5 pt-4 pb-2">
         <h2 className="flex-1 text-[17px] font-bold">Tiến trình</h2>
-        <button type="button" onClick={() => clearFinished()} className="rounded-lg bg-chip px-2.5 py-1 text-xs font-semibold text-text hover:brightness-95">
-          Xoá mục đã xong
-        </button>
         <button
           type="button"
-          aria-label="Đóng"
-          onClick={() => setActivityOpen(false)}
-          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-chip hover:text-text"
+          onClick={() => clearFinished()}
+          className="rounded-lg bg-chip px-2.5 py-1 text-xs font-semibold text-text hover:brightness-95"
         >
-          <Close />
+          Xoá mục đã xong
         </button>
+        <CloseButton onClick={() => setActivityOpen(false)} />
       </div>
       <div className="flex flex-1 flex-col gap-2 overflow-auto p-3 pt-1">
         {rows.length === 0 && <p className="px-2 py-1 text-xs text-muted">Chưa có tiến trình nào.</p>}
@@ -161,7 +166,11 @@ export function ActivityPanel() {
             </div>
             <span className="font-mono text-muted tabular-nums">{row.time}</span>
             {row.retry && (
-              <button type="button" onClick={row.retry} className="rounded-lg bg-chip px-2.5 py-1 font-semibold text-text hover:brightness-95">
+              <button
+                type="button"
+                onClick={row.retry}
+                className="rounded-lg bg-chip px-2.5 py-1 font-semibold text-text hover:brightness-95"
+              >
                 Thử lại
               </button>
             )}

@@ -298,6 +298,9 @@ function OpenCard() {
       <button type="button" onClick={() => open({ kind: 'report' })}>
         mở báo cáo
       </button>
+      <button type="button" onClick={() => open({ kind: 'transition', key: 'ABC-101' })}>
+        mở chuyển trạng thái
+      </button>
     </>
   );
 }
@@ -374,6 +377,14 @@ describe('card drawer', () => {
     fireEvent.click(screen.getByText('mở báo cáo'));
 
     expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+  });
+
+  it('a transition opened from the drawer shows no tab bar: none of the tabs is its view', async () => {
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở chuyển trạng thái'));
+
+    expect(await screen.findByText('Cập nhật trạng thái sub-task · ABC-101')).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 

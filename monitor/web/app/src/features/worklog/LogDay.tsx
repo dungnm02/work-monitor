@@ -2,8 +2,9 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
+import { CloseButton } from '../../app/CloseButton';
 import { Clock } from '../../app/icons';
-import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, PILL } from '../../app/ui';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, OVERLAY, PILL } from '../../app/ui';
 import { type DayItem, DaySchema, type WorklogReply } from './draft';
 import { fmtH } from './format';
 import { FIELD, TINT_ERR, TINT_OK, TINT_WARN } from './styles';
@@ -83,21 +84,32 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
         setRow(item.key, { checked: false, status: { tone: 'ok', text } });
       } catch (err) {
         if (err instanceof ApiError) setRow(item.key, { status: { tone: 'error', text: err.reason } });
-        else setRow(item.key, { checked: false, status: { tone: 'unsure', text: 'Lỗi mạng — có thể đã log, kiểm tra Jira trước khi log lại' } });
+        else
+          setRow(item.key, {
+            checked: false,
+            status: { tone: 'unsure', text: 'Lỗi mạng — có thể đã log, kiểm tra Jira trước khi log lại' },
+          });
       }
     }
     if (alive.current) setSending(false);
   }
 
   return (
-    <div className="flex flex-col gap-4 p-5">
-      <Dialog.Title className="text-base font-bold">Log ngày</Dialog.Title>
-      <label className="flex flex-wrap items-center gap-2 text-sm text-muted">
+    <div className="flex flex-col gap-3 p-5">
+      <div className="flex items-center gap-3">
+        <Dialog.Title className="flex-1 text-[17px] font-bold">Log ngày</Dialog.Title>
+        <CloseButton onClick={onClose} />
+      </div>
+      <label className="flex flex-col items-start gap-1.5 text-sm text-muted">
         Ngày
         <input type="date" value={date} disabled={sending} onChange={(e) => setPicked(e.target.value)} className={FIELD} />
       </label>
 
-      {query.error && <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>{errorText(query.error)}</p>}
+      {query.error && (
+        <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>
+          {errorText(query.error)}
+        </p>
+      )}
       {!data && !query.error && <p className="text-sm text-muted">Đang tải…</p>}
       {data && items.length === 0 && <p className="text-sm text-muted">Không có giờ nào để log cho ngày này</p>}
 
@@ -109,14 +121,14 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
             const locked = row.status?.tone === 'ok' || row.status?.tone === 'unsure';
             const disabled = sending || locked;
             return (
-              <li key={item.key} className="flex flex-wrap items-center gap-2 rounded-xl border border-line px-3 py-2">
+              <li key={item.key} className="flex flex-wrap items-center gap-2 rounded-xl bg-bg px-3 py-2">
                 <input
                   type="checkbox"
                   aria-label={`Chọn ${item.key}`}
                   checked={row.checked}
                   disabled={disabled}
                   onChange={(e) => setRow(item.key, { checked: e.target.checked })}
-                  className="size-4 accent-accent"
+                  className="accent-accent"
                 />
                 <div className="min-w-0 flex-1 basis-40">
                   <div className="text-sm font-semibold">{item.key}</div>
@@ -148,19 +160,19 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
         </ul>
       )}
 
-      {items.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <span className="text-sm text-muted">{`Tổng ${fmtH(total)} · ${checked.length} mục`}</span>
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className={BTN_GHOST}>
-              Đóng
-            </button>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+        {items.length > 0 && <span className="text-sm text-muted">{`Tổng ${fmtH(total)} · ${checked.length} mục`}</span>}
+        <div className="ml-auto flex gap-2">
+          <button type="button" onClick={onClose} className={BTN_GHOST}>
+            Đóng
+          </button>
+          {items.length > 0 && (
             <button type="button" onClick={sendChecked} disabled={sending || checked.length === 0} className={BTN_PRIMARY}>
               {`Ghi ${checked.length} mục lên Jira`}
             </button>
-          </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -170,7 +182,7 @@ export function LogDayDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-[#2b2620]/30" />
+        <Dialog.Overlay className={`${OVERLAY} z-40`} />
         <Dialog.Content
           className="fixed left-1/2 top-1/2 z-40 max-h-[90vh] w-[min(640px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-[20px] border border-line bg-panel text-text shadow-card"
           aria-describedby={undefined}
@@ -186,9 +198,9 @@ export function LogDayButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={BTN_SECONDARY}>
+      <button type="button" aria-label="Log ngày" onClick={() => setOpen(true)} className={BTN_SECONDARY}>
         <Clock />
-        Log ngày
+        <span className="hidden 2xl:inline">Log ngày</span>
       </button>
       <LogDayDialog open={open} onOpenChange={setOpen} />
     </>

@@ -11,3 +11,5 @@ export const CHIP = 'inline-flex h-6 items-center gap-1 rounded-lg px-2.5 text-x
 // Compact buttons of the card action row (32 px). Important modifiers: BTN's min-h-9 / px-3.5 / text-sm would win on CSS order.
 export const CARD_BTN = '!min-h-8 !px-2.5 !text-xs';
 export const CARD_GHOST = `${BTN_GHOST} !min-h-8 !px-2 !text-xs`;
+// Backdrop of every dialog and drawer. The z-index stays at the call site: nested dialogs sit above their parent.
+export const OVERLAY = 'fixed inset-0 bg-[#2b2620]/30 dark:bg-black/50';

@@ -15,7 +15,7 @@ export function FileDiff({ chunk, layout }: { chunk: DiffChunk; layout: DiffLayo
   const hunks = useMemo(() => hunksOf(chunk.text, chunk.path), [chunk.text, chunk.path]);
 
   return (
-    <section className="overflow-hidden rounded-xl bg-bg">
+    <section className="overflow-hidden rounded-xl bg-bg pb-1 [&_.diff-line-content]:pr-3">
       <button
         type="button"
         aria-expanded={open}

@@ -33,7 +33,7 @@ export function LogDialog({ request }: DialogProps<'log'>) {
   const body = query.data ?? (query.error ? query.error.message : 'Đang tải…');
 
   return (
-    <div className="flex max-h-[90vh] flex-col gap-3 p-5">
+    <div className="flex h-full flex-col gap-3 p-5">
       <h2 className="text-[17px] font-bold">{`Log · ${key}`}</h2>
       <pre
         ref={preRef}

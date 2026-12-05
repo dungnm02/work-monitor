@@ -3,6 +3,7 @@ import type { Agent, BoardState } from '@work-monitor/shared';
 import { useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
+import { CloseButton } from '../../app/CloseButton';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
 import { Editor, Gear } from '../../app/icons';
 import { useToast } from '../../app/toast';
@@ -48,7 +49,13 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
     setDraft(next);
     setPending(true);
     try {
-      await postJson('/api/agents', { name: agent.name, harness: next.harness, model: next.model.trim(), agent: next.agent.trim(), enabled: next.enabled });
+      await postJson('/api/agents', {
+        name: agent.name,
+        harness: next.harness,
+        model: next.model.trim(),
+        agent: next.agent.trim(),
+        enabled: next.enabled,
+      });
     } catch (err) {
       // Old board: the reason is toasted and the controls go back to what the server has.
       toast(err instanceof ApiError ? err.reason : 'Không lưu được agent');
@@ -65,7 +72,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
       </div>
       {agent.description && <div className="text-xs text-muted">{agent.description}</div>}
       <div>
-        <button type="button" className={BTN_GHOST} onClick={() => onEdit(agent.name)}>
+        <button type="button" className={`${BTN_GHOST} -ml-2 !px-2`} onClick={() => onEdit(agent.name)}>
           <Editor />
           Sửa skill
         </button>
@@ -179,19 +186,16 @@ export function AgentsDialog(_: DialogProps<'agents'>) {
   const runner = state?.runner?.enabled ? state.runner : null;
 
   return (
-    <div className="flex max-h-[90vh] flex-col gap-3 p-5">
+    <div className="flex flex-col gap-3 p-5">
       <div className="flex items-center gap-3">
-        <h2 className="flex items-center gap-2 text-[17px] font-bold">
+        <h2 className="flex flex-1 items-center gap-2 text-[17px] font-bold">
           <Gear className="h-5 w-5" />
           Agents
         </h2>
-        <span className="flex-1" />
-        <button type="button" className={BTN_GHOST} onClick={close}>
-          Đóng
-        </button>
+        <CloseButton onClick={close} />
       </div>
       <p className="text-xs text-muted">Lưu theo máy (~/.work-monitor/agents.json). Model để trống = mặc định của CLI.</p>
-      <div className="flex flex-col gap-3 overflow-auto">
+      <div className="flex flex-col gap-3">
         {!runner && <p className="text-sm text-muted">Runner chưa bật</p>}
         {runner &&
           ((runner.agents ?? []).length ? (

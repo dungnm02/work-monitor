@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
+import { CloseButton } from '../../app/CloseButton';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
 import { Editor } from '../../app/icons';
 import { useToast } from '../../app/toast';
@@ -86,7 +87,7 @@ function SkillForm({ skill }: { skill: SkillData }) {
   }
 
   return (
-    <div className="flex max-h-[90vh] flex-col gap-3 p-5">
+    <div className="flex flex-col gap-3 p-5">
       <div className="flex items-center gap-3">
         <h2 className="flex flex-1 items-center gap-2 text-[17px] font-bold">
           <Editor className="h-5 w-5" />
@@ -98,6 +99,7 @@ function SkillForm({ skill }: { skill: SkillData }) {
         <button type="button" className={BTN_PRIMARY} disabled={saving} onClick={() => void save()}>
           Lưu
         </button>
+        <CloseButton onClick={close} />
       </div>
       <p className="text-xs text-muted">
         Lưu thẳng vào .agents/skills/{skill.name}/SKILL.md — lần chạy sau dùng bản mới. Xem / hoàn tác bằng git.
@@ -107,11 +109,11 @@ function SkillForm({ skill }: { skill: SkillData }) {
           {error}
         </p>
       )}
-      <div className="flex max-h-[75vh] flex-col gap-3 overflow-auto">
+      <div className="flex flex-col gap-3">
         <div className="text-xs text-muted">
           Tên <code>🔒 {skill.name}</code>
         </div>
-        <div className="grid gap-1">
+        <div className="flex flex-col gap-1.5">
           <label htmlFor={`${ids}-desc`} className="text-sm">
             Description
           </label>
@@ -128,7 +130,7 @@ function SkillForm({ skill }: { skill: SkillData }) {
             Một dòng — agent dùng để biết khi nào gọi skill. Nên viết tiếng Anh.
           </span>
         </div>
-        <div className="grid gap-1">
+        <div className="flex flex-col gap-1.5">
           <label htmlFor={`${ids}-pre`} className="text-sm">
             Lời dặn chung
           </label>
@@ -147,7 +149,7 @@ function SkillForm({ skill }: { skill: SkillData }) {
               <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-panel p-2 font-mono text-xs">{sec.body}</pre>
             </details>
           ) : (
-            <div key={sec.heading} className="grid gap-1">
+            <div key={sec.heading} className="flex flex-col gap-1.5">
               <label htmlFor={`${ids}-sec-${i}`} className="font-mono text-xs text-muted">
                 {headingText(sec.heading)}
               </label>

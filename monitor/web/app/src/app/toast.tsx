@@ -37,11 +37,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
+      {/* bottom-20 keeps the toast above the worklog reminder, which sits bottom-right on the same baseline. */}
       {current && (
         <div
           key={current.id}
           role={current.ok ? 'status' : 'alert'}
-          className={`fixed bottom-4 left-1/2 z-[60] max-w-[min(90vw,520px)] -translate-x-1/2 rounded-xl px-3.5 py-2.5 text-sm shadow-card ${current.ok ? 'bg-ok text-on-accent' : 'bg-danger text-on-accent'}`}
+          className={`fixed bottom-20 left-1/2 z-[60] max-w-[min(90vw,520px)] -translate-x-1/2 rounded-xl px-3.5 py-2.5 text-sm shadow-card ${current.ok ? 'bg-ok text-on-accent' : 'bg-danger text-on-accent'}`}
         >
           {current.message}
         </div>

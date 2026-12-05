@@ -122,13 +122,13 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
     : 'Thay đổi sẽ ghi lên Jira (dữ liệu chung). Bỏ chọn mục không muốn đổi.';
 
   return (
-    <section className="p-5">
+    <section className="flex flex-col gap-3 p-5">
       <h2 className="text-[17px] font-bold">{`Cập nhật trạng thái sub-task · ${key}`}</h2>
       {snap.items.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">{`${key} không còn đề xuất nào`}</p>
+        <p className="text-sm text-muted">{`${key} không còn đề xuất nào`}</p>
       ) : (
         <>
-          <p className="mb-3 mt-1 text-sm text-muted">{note}</p>
+          <p className="text-sm text-muted">{note}</p>
           <div className="flex flex-col gap-2">
             {snap.items.map((item, i) => {
               // The parent task (its key) shows the card's own status; a sub-task shows its phase status.
@@ -152,13 +152,13 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
         </>
       )}
       {outcome && (
-        <p role="status" className="mt-3">
+        <p role="status">
           <span className={`${PILL} ${outcome.retry.length > 0 || outcome.noAnswer || outcome.results.size === 0 ? ERROR_TINT : OK_TINT}`}>
             {outcome.summary}
           </span>
         </p>
       )}
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={BTN_GHOST} onClick={close}>
           {outcome ? 'Đóng' : 'Huỷ'}
         </button>
