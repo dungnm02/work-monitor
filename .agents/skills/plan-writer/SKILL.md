@@ -8,8 +8,10 @@ description: Write PLAN.md — the detailed coding plan (files to change, approa
 Read `AGENTS.md` first. **Do not write code.**
 
 ## Input
-- Task key + approved design (`.agent-work/<TASK-KEY>/design.md` or a link) + `analysis.md`. Fast lane: when `analysis.md` rates every Complexity row S and there is no design, plan from `analysis.md` alone.
-- Mode: `write`.
+- Task key and mode: `write`.
+- **Primary inputs**: `.agent-work/<TASK-KEY>/design.md` (approved; may be a link) + `analysis.md` for the FR / AC ids. Fast lane: when `analysis.md` rates every Complexity row S and there is no design, `analysis.md` alone.
+- **Fallback**: `.agent-work/<TASK-KEY>/context/`, only when a primary input is missing or does not answer something.
+- **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. No line when the prompt has none.
 
 ## Mode `write`
 Read the relevant code, then write `.agent-work/<TASK-KEY>/PLAN.md`:
