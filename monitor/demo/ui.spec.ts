@@ -20,10 +20,8 @@ async function openCard(page: Page, key: string): Promise<Locator> {
 
 test('doc wide + TOC', async ({ page }) => {
   await page.goto('/');
-  await openCard(page, 'ABC-101');
-  await page.getByRole('tab', { name: 'Tài liệu' }).click();
-
-  const drawer = page.getByRole('dialog', { name: 'Tài liệu' });
+  const drawer = await openCard(page, 'ABC-101');
+  await drawer.getByRole('button', { name: 'Tài liệu', exact: true }).click();
   await expect(drawer).toBeVisible();
   await drawer.getByRole('button', { name: 'Mở rộng' }).click();
   await expect(drawer.getByRole('button', { name: 'Thu nhỏ' })).toHaveAttribute('aria-pressed', 'true');
@@ -41,8 +39,8 @@ test('doc wide + TOC', async ({ page }) => {
   const card = page.locator('article[data-key="ABC-101"]');
   await expect(card).toBeVisible();
   await card.locator('button').first().click();
-  await page.getByRole('tab', { name: 'Tài liệu' }).click();
-  const reopened = page.getByRole('dialog', { name: 'Tài liệu' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Tài liệu', exact: true }).click();
+  const reopened = page.getByRole('dialog');
   await expect(reopened.getByRole('button', { name: 'Thu nhỏ' })).toHaveAttribute('aria-pressed', 'true');
   await expect(reopened.getByRole('navigation', { name: 'Mục lục' })).toBeVisible();
 
@@ -55,12 +53,12 @@ test('zoom', async ({ page }) => {
   // The Tài liệu tab shows only the first doc; design.md opens from the doc chip in the overview.
   await drawer.locator('[title="design.md"]').click();
 
-  const doc = page.getByRole('dialog', { name: 'Tài liệu' });
+  const doc = page.getByRole('dialog', { name: /^ABC-101 · / });
   await expect(doc.getByRole('heading', { name: /design\.md · ABC-101/ })).toBeVisible();
   const mermaidBlock = doc.locator('div.relative.my-3').filter({ has: page.locator('svg') }).first();
   await expect(mermaidBlock.locator('svg')).toBeVisible({ timeout: 30_000 });
 
-  await mermaidBlock.getByRole('button', { name: 'Phóng to' }).click();
+  await mermaidBlock.getByRole('button', { name: 'Phóng to sơ đồ' }).click();
   const zoom = page.getByRole('dialog', { name: 'Sơ đồ' });
   await expect(zoom).toBeVisible();
   const content = zoom.locator('[data-testid="zoom-content"]');
@@ -75,7 +73,7 @@ test('zoom', async ({ page }) => {
 
   // The same block for a table: its header stays sticky inside the zoom dialog.
   const tableBlock = doc.locator('div.relative.my-3').filter({ has: page.locator('table') }).first();
-  await tableBlock.getByRole('button', { name: 'Phóng to' }).click();
+  await tableBlock.getByRole('button', { name: 'Phóng to bảng' }).click();
   const tableZoom = page.getByRole('dialog', { name: 'Bảng' });
   await expect(tableZoom).toBeVisible();
   await expect(tableZoom.locator('th').first()).toHaveCSS('position', 'sticky');
@@ -92,7 +90,7 @@ test('doc history: versions, diff and stale chip', async ({ page }) => {
   await expect(stale).toContainText('⚠ PLAN.md');
 
   await drawer.locator('[title="design.md"]').click();
-  const doc = page.getByRole('dialog', { name: 'Tài liệu' });
+  const doc = page.getByRole('dialog', { name: /^ABC-101 · / });
   await expect(doc.getByRole('heading', { name: /design\.md · ABC-101/ })).toBeVisible();
 
   // Three history commits touch design.md, newest first: v3 is selected by default.
@@ -126,9 +124,9 @@ test('doc history: versions, diff and stale chip', async ({ page }) => {
 test('diff ignore', async ({ page }) => {
   await page.goto('/');
   const drawer = await openCard(page, 'ABC-102');
-  await drawer.getByRole('tab', { name: 'Diff' }).click();
+  await drawer.getByRole('button', { name: 'Diff', exact: true }).first().click();
 
-  const diff = page.getByRole('dialog', { name: 'Diff' });
+  const diff = page.getByRole('dialog', { name: /^ABC-102 · / });
   await expect(diff.getByRole('heading', { name: /Diff · ABC-102/ })).toBeVisible();
   await expect(diff.getByRole('button', { name: /src\/app\.ts/ })).toBeVisible();
   await expect(diff.getByRole('button', { name: /src\/order-filter\.ts/ })).toBeVisible();
@@ -141,9 +139,9 @@ test('diff ignore', async ({ page }) => {
 test('review patch', async ({ page }) => {
   await page.goto('/');
   const drawer = await openCard(page, 'ABC-112');
-  await drawer.getByRole('tab', { name: 'Diff' }).click();
+  await drawer.getByRole('button', { name: 'Diff', exact: true }).first().click();
 
-  const diff = page.getByRole('dialog', { name: 'Diff' });
+  const diff = page.getByRole('dialog', { name: /^ABC-112 · / });
   await expect(diff.getByRole('heading', { name: /Diff · ABC-112/ })).toBeVisible();
   await expect(diff.getByRole('button', { name: /src\/theme\.ts/ })).toBeVisible();
   await expect(diff.getByRole('button', { name: /src\/dark-mode\.ts/ })).toBeVisible();
@@ -156,7 +154,8 @@ test('PR branch suggestions', async ({ page }) => {
   const card = page.locator('article[data-key="ABC-112"]');
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: /Chạy agent/ }).click();
-  await expect(page.getByRole('menuitem')).toHaveCount(1);
+  await expect(page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem')).toHaveCount(5);
+  await expect(page.getByRole('menuitem')).toHaveCount(6);
   await page.getByRole('menuitem').first().click();
 
   const dialog = page.getByRole('dialog');
@@ -187,7 +186,7 @@ test('agents UI', async ({ page }) => {
   const row = dialog.locator('[data-agent="code-implementer"]');
   await expect(row).toBeVisible();
 
-  const input = row.getByLabel('Agent của harness (tuỳ chọn)');
+  const input = row.getByLabel('Agent của harness · code-implementer');
   await input.fill('coder');
   const saved = page.waitForResponse((res) => res.url().endsWith('/api/agents') && res.request().method() === 'POST');
   await input.blur();
@@ -196,10 +195,10 @@ test('agents UI', async ({ page }) => {
   await page.reload();
   await page.getByRole('button', { name: 'Agents' }).click();
   dialog = page.getByRole('dialog');
-  await expect(dialog.locator('[data-agent="code-implementer"]').getByLabel('Agent của harness (tuỳ chọn)')).toHaveValue('coder');
+  await expect(dialog.locator('[data-agent="code-implementer"]').getByLabel('Agent của harness · code-implementer')).toHaveValue('coder');
 
   // Clear it back (demo agents file only).
-  const reopened = dialog.locator('[data-agent="code-implementer"]').getByLabel('Agent của harness (tuỳ chọn)');
+  const reopened = dialog.locator('[data-agent="code-implementer"]').getByLabel('Agent của harness · code-implementer');
   await reopened.fill('');
   const cleared = page.waitForResponse((res) => res.url().endsWith('/api/agents') && res.request().method() === 'POST');
   await reopened.blur();
