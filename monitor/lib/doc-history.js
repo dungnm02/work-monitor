@@ -9,8 +9,10 @@ const { execFileSync } = require('child_process');
 const SHA_RE = /^[0-9a-f]{7,40}$/;
 const IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/'];
 
+// The task dir sits inside the FE repo's worktree: never let git walk up and commit there instead.
 const git = (dir, args, opts = {}) => execFileSync('git', args, {
-  cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...opts,
+  cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024,
+  env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(dir)) }, ...opts,
 });
 const gitText = (dir, args) => git(dir, args, { encoding: 'utf8' });
 

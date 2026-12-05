@@ -160,3 +160,13 @@ test('archive: .git and tracked files move, ignored and untracked files stay beh
   assert.equal(fs.existsSync(path.join(dest, 'runs')), false);
   assert.deepEqual(show(dest, v3, 'design.md'), Buffer.from('v3\n'));
 });
+
+test('git never walks up into an outer repo when the task dir has no .git', () => {
+  const outer = tmp();
+  git(outer, 'init', '-q');
+  const dir = path.join(outer, '.agent-work', 'ABC-1');
+  write(dir, 'design.md', 'v1\n');
+  assert.throws(() => commitAll(dir, 'run 1'));
+  assert.equal(headOf(dir, 'design.md'), null);
+  assert.throws(() => git(outer, 'rev-parse', 'HEAD')); // the outer repo got no commit
+});
