@@ -10,6 +10,7 @@ const { agentSettings, readAgents, settingsOf } = require('./agents');
 const { QUERY, HARNESSES, getHarness } = require('./harnesses');
 const { childEnv } = require('./harnesses/shared');
 const { contextRoot, readIndex } = require('./task-context');
+const { ensureRepo, commitAll, diff: docDiff, findCommit, headOf } = require('./doc-history');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,21 +18,27 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const HARNESS_SESSION_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]{5,127}$/;
 
 const ACTIONS = {
-  analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true },
-  options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án', docs: true },
-  design: { skill: 'solution-designer', input: 'mode=write', label: 'Design', docs: true },
-  plan: { skill: 'plan-writer', input: 'mode=write', label: 'Plan', docs: true },
-  implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true },
+  analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true, inputs: ['context/'], fallback: 'the Jira / Confluence tools (MCP)' },
+  options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án', docs: true, inputs: ['analysis.md'], fallback: 'context/' },
+  design: { skill: 'solution-designer', input: 'mode=write', label: 'Design', docs: true, inputs: ['analysis.md'], fallback: 'context/' },
+  plan: { skill: 'plan-writer', input: 'mode=write', label: 'Plan', docs: true, inputs: ['design.md', 'analysis.md'], fallback: 'context/' },
+  implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true, inputs: ['PLAN.md'], fallback: 'design.md' },
   'test-checklist': { skill: 'test-assistant', input: 'mode=checklist', label: 'Checklist test' },
   // Input and diff depend on what is reviewed: see reviewRun().
   review: { skill: 'reviewer', label: 'Review', review: true, docs: true },
 };
 
 const REVIEW_TARGETS = ['design', 'plan', 'code'];
+// Primary inputs and fallback per review target (docs/09-context-and-versioning.md §2.3).
+const REVIEW_INPUTS = {
+  design: { inputs: ['design.md', 'analysis.md'], fallback: 'context/ (only to check the original AC)' },
+  plan: { inputs: ['PLAN.md', 'design.md'] },
+  code: { inputs: ['diff.patch', 'PLAN.md'] },
+};
 // The review input names its mode and target; the diff is read only for code (design and plan are documents).
 function reviewRun(target, mode) {
   if (!REVIEW_TARGETS.includes(target)) throw new Error(`Đối tượng review không hợp lệ: ${target}`);
-  return { input: `mode=${mode} target=${target}`, diff: target === 'code' };
+  return { input: `mode=${mode} target=${target}`, diff: target === 'code', ...REVIEW_INPUTS[target] };
 }
 
 // Nits do not count; missing / malformed counts -> not clean.
@@ -102,24 +109,39 @@ const HEADLESS = 'You are running headless: no human can answer questions during
 // A resumed session already holds the skill text: send only the new input. An adapter without
 // sessionNotFound (OpenCode silently creates a missing session) also gets the task key and the
 // one-line skill pointer again, so the resumed run still knows its task; never the skill text.
-function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, jiraBase, contextAt, resume, resumeKey }) {
+// `versions` (`file@sha`) and `deltas` (re-review / changed-input lines) come from the task history repo.
+function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, jiraBase, contextAt, resume, resumeKey, versions = [], deltas = [] }) {
   if (resume) {
     return [
       HEADLESS,
       resumeKey ? `Task key: ${key}` : '',
       note ? `Note from the human:\n${note}` : '',
+      ...deltas,
       resumeKey ? `Follow the skill instructions in ${path.join(skillDir, 'SKILL.md')}. Read it first.` : '',
     ].filter((l) => l !== '').join('\n');
   }
+  const primary = action.inputs && action.inputs.length ? [
+    `Primary inputs: ${action.inputs.join(', ')} (in .agent-work/${key}/).`,
+    action.fallback
+      ? `Fallback: ${action.fallback}; open it only when a primary input is missing or does not answer something.`
+      : 'No fallback: the primary inputs are enough.',
+  ] : [];
+  const current = versions.length ? [
+    `Current versions: ${versions.join(', ')}`,
+    `Write <!-- based-on: ${versions.join(', ')} --> as the first line of every doc you write.`,
+  ] : [];
   return [
     HEADLESS,
     `Task key: ${key}`,
     `Task title: ${title || '(unknown)'}`,
     `Skill input: ${key} ${action.input}`,
+    ...primary,
+    ...current,
     jiraLines(action, jiraBase, key),
     contextAt ? `Jira description, comments, sub-task descriptions/comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them instead of calling Jira/Confluence tools; call the tools only for something missing there.` : '',
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
     note ? `Note from the human:\n${note}` : '',
+    ...deltas,
     // inlineSkill: the adapter cannot read outside the worktree, so the prompt carries the skill text itself.
     inlineSkill
       ? `Files bundled with the skill are in: ${skillDir}\n\n=== SKILL INSTRUCTIONS ===\n${skillText}`
@@ -316,6 +338,112 @@ function readStatus(dir, key, sinceMs) {
   }
 }
 
+// Doc each action writes; its first-line `<!-- based-on: file@sha, … -->` names the inputs it was built from.
+const OUTPUT_DOC = {
+  analyze: 'analysis.md', options: 'design-options.md', design: 'design.md', plan: 'PLAN.md',
+  implement: 'implement-report.md', 'test-checklist': 'test-checklist.md',
+};
+const BASED_ON_RE = /^<!--\s*based-on:\s*(.*?)\s*-->$/;
+
+// First-line based-on pairs of a task doc. An unreadable or malformed line means "not based on anything".
+function basedOnPairs(work, file) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(work, file), 'utf8');
+  } catch {
+    return [];
+  }
+  const m = BASED_ON_RE.exec(text.split(/\r?\n/, 1)[0]);
+  if (!m) return [];
+  return m[1].split(',').map((part) => {
+    const at = part.lastIndexOf('@');
+    return at > 0 ? { file: part.slice(0, at).trim(), sha: part.slice(at + 1).trim() } : null;
+  }).filter((p) => p && p.file && p.sha);
+}
+
+// Writes changes/<input>.diff from a commit to HEAD; ignored by the history repo, so never committed.
+function writeChangeDiff(work, input, from, head, warnings) {
+  try {
+    const patch = docDiff(work, input, from, head);
+    if (!patch.trim()) return false;
+    const file = path.join(work, 'changes', `${input}.diff`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, patch);
+    return true;
+  } catch (e) {
+    warnings.push(`${input}: ${e.message}`);
+    return false;
+  }
+}
+
+// Task history before a run (docs/09-context-and-versioning.md §2.5–2.7): commit manual edits, number
+// the run from the `run ` commits, and prepare the version / delta lines for the prompt. Never throws:
+// a broken history repo or a failed git call comes back as a warning for the run log.
+function historyBefore(work, key, actionId, action, target) {
+  const warnings = [];
+  let runNo = 1;
+  let head = null;
+  try {
+    const made = ensureRepo(work);
+    if (made && made.recreated) warnings.push('history repo was broken and has been recreated');
+  } catch (e) {
+    warnings.push(`repo: ${e.message}`);
+  }
+  try {
+    commitAll(work, 'manual edits');
+  } catch (e) {
+    warnings.push(`manual edits: ${e.message}`);
+  }
+  try {
+    runNo = git(work, ['log', '--format=%s']).split('\n').filter((s) => s.startsWith('run ')).length + 1;
+    head = git(work, ['rev-parse', 'HEAD']);
+  } catch (e) {
+    warnings.push(`history: ${e.message}`);
+  }
+
+  const versions = [];
+  for (const file of action.inputs || []) {
+    try {
+      const sha = headOf(work, file);
+      if (sha) versions.push(`${file}@${sha}`);
+    } catch (e) {
+      warnings.push(`${file}: ${e.message}`);
+    }
+  }
+
+  const deltas = [];
+  if (!head) return { runNo, versions, deltas, warnings };
+  // A previous review of the same target: diff its doc inputs from that review commit to now.
+  if (actionId === 'review') {
+    let prev = null;
+    try {
+      prev = findCommit(work, `review(${target})`);
+    } catch (e) {
+      warnings.push(`previous review: ${e.message}`);
+    }
+    if (prev) {
+      for (const file of action.inputs || []) {
+        if (prev !== head) writeChangeDiff(work, file, prev, head, warnings);
+      }
+      deltas.push(`This is a re-review. The old findings are in .agent-work/${key}/review-${target}.md; the changes since that review are in .agent-work/${key}/changes/. Check each old finding first, then review the changes.`);
+    }
+  } else {
+    // Re-running a writer step whose doc was built from older input versions: diff each stale input.
+    const doc = OUTPUT_DOC[actionId];
+    for (const { file, sha } of doc ? basedOnPairs(work, doc) : []) {
+      if (!(action.inputs || []).includes(file)) continue;
+      try {
+        const current = headOf(work, file);
+        if (!current || current.startsWith(sha) || !writeChangeDiff(work, file, sha, head, warnings)) continue;
+        deltas.push(`${file} has changed since this doc was built on it; the diff is in .agent-work/${key}/changes/${file}.diff. Read it before updating the doc.`);
+      } catch (e) {
+        warnings.push(`${file}: ${e.message}`);
+      }
+    }
+  }
+  return { runNo, versions, deltas, warnings };
+}
+
 // RUNNER_EDITOR comes from .env only, never from a request. The folder is one argument, no shell on POSIX.
 // shortcut: words split on spaces (no quoted args); add a parser if an editor path contains spaces
 function editorCommand(editor, dir, platform = process.platform) {
@@ -407,14 +535,17 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       fs.writeFileSync(path.join(work, 'diff.patch'), diff);
     }
 
+    // Task history repo: commit manual edits, number the run, prepare the version / delta prompt lines.
+    const history = historyBefore(work, key, actionId, action, target);
+
     const harness = agent.harness;
     const adapter = HARNESSES[harness];
     const skillDir = path.join(config.skillsDir, action.skill);
     const skillText = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
     const inlineSkill = !!(adapter && adapter.inlineSkill);
-    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt });
+    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas });
     // An adapter without sessionNotFound cannot tell a pruned session from a new one: keep the key + pointer on resume.
-    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !(adapter && adapter.sessionNotFound) });
+    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !(adapter && adapter.sessionNotFound), deltas: history.deltas });
     // The skill folder sits outside the worktree: --add-dir lets the agent read the files bundled with the skill.
     const runAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, dirs: [skillDir], extraTools: config.extraTools || [] };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
@@ -432,6 +563,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const out = fs.createWriteStream(log);
     for (const w of localWarn) out.write(`# local files: ${w}\n`);
     if (ctx.warning) out.write(`# context: ${ctx.warning}\n`);
+    for (const w of history.warnings) out.write(`# history: ${w}\n`);
     const sessLine = (s) => (s ? `# session: ${s.id} (${s.resume ? 'resumed' : 'new'})\n` : '');
     lastLog.set(key, log);
 
@@ -545,8 +677,14 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
           if (!sess) out.write(sessLine({ id: run.sessionId, resume: false }));
         } catch (e) { out.write(`# session: not saved: ${e.message}\n`); }
       }
-      out.end(error ? `\n[runner] ${error}\n` : `\n[runner] exit ${exitCode}\n`);
       const st = readStatus(dir, key, startedAt);
+      // One version per run; a failed history commit is logged, never fatal (the run already happened).
+      try {
+        commitAll(work, `run ${history.runNo} · ${actionId}${target ? `(${target})` : ''} · ${(st.status && st.status.status) || 'no-status'}`);
+      } catch (e) {
+        out.write(`# history: ${e.message}\n`);
+      }
+      out.end(error ? `\n[runner] ${error}\n` : `\n[runner] exit ${exitCode}\n`);
       // A real status line wins over a matched limit text.
       const limit = exitCode !== 0 && !run.canceled && !run.timedOut && !st.status ? usageLimit(tail, harness) || undefined : undefined;
       addUsage(usageBuf); // the last line may not end with a newline
