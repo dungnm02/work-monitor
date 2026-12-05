@@ -89,7 +89,12 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           {`${file} · ${key} (chỉ đọc)`}
         </h2>
         {versions.length >= 2 && (
-          <select aria-label="Phiên bản" value={rev ?? versions[0]?.sha} onChange={(e) => choose(e.target.value)} className={TOOL}>
+          <select
+            aria-label="Phiên bản"
+            value={rev ?? versions[0]?.sha}
+            onChange={(e) => choose(e.target.value)}
+            className={`${TOOL} py-0`}
+          >
             {versions.map((v) => (
               <option key={v.sha} value={v.sha}>
                 {versionLabel(v)}
@@ -114,7 +119,7 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
         )}
       </header>
       {rev && selected && (
-        <div role="status" className={`${PILL} ${OLD_TINT} mb-4`}>
+        <div role="status" className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${OLD_TINT} mb-4`}>
           {`Đang xem bản cũ v${selected.n} — `}
           <button
             type="button"
@@ -153,14 +158,14 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
       {doc.isSuccess && !diff && (
         <div className={showToc ? 'grid grid-cols-[240px_minmax(0,1fr)] gap-6' : undefined}>
           {showToc && (
-            <nav aria-label="Mục lục" className="sticky top-0 max-h-[calc(100vh-10rem)] overflow-auto">
+            <nav aria-label="Mục lục" className="sticky top-0 max-h-[calc(100vh-10rem)] overflow-auto pr-3">
               <ul className="text-sm">
                 {toc.map((heading) => (
-                  <li key={heading.id} className={heading.level === 3 ? 'pl-3' : undefined}>
+                  <li key={heading.id} className={heading.level === 3 ? 'pl-4' : undefined}>
                     <button
                       type="button"
                       onClick={() => document.getElementById(heading.id)?.scrollIntoView({ block: 'start' })}
-                      className="w-full py-0.5 text-left text-muted hover:text-text"
+                      className="w-full rounded-lg px-2 py-1 text-left text-muted hover:bg-chip hover:text-text"
                     >
                       {heading.text}
                     </button>
@@ -169,7 +174,8 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
               </ul>
             </nav>
           )}
-          <div className={showToc ? 'max-w-[960px]' : undefined}>
+          {/* min-w-0: a wide table scrolls inside the grid column instead of pushing it wider. */}
+          <div className="min-w-0">
             <Markdown source={doc.data} />
           </div>
         </div>

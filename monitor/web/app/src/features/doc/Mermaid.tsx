@@ -58,24 +58,31 @@ export function Mermaid({ code }: { code: string }) {
     setScale((current) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round((current + delta) * 100) / 100)));
 
   return (
-    <div className="relative my-3">
+    // The top row is reserved for the ⤢ button so it never covers the diagram.
+    <div className="relative my-3 pt-8">
       <ZoomButton onClick={() => setZoomed(true)} />
       {/* mermaid runs with securityLevel 'strict', so its SVG output is the only markup inserted here. */}
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid output under securityLevel 'strict' */}
       <div className="overflow-auto" dangerouslySetInnerHTML={{ __html: state.svg }} />
-      <ZoomDialog open={zoomed} onOpenChange={setZoomed} title="Sơ đồ">
-        <div className="flex flex-none items-center gap-1 px-3 pb-2">
-          <button type="button" onClick={() => zoomBy(-SCALE_STEP)} className={BTN_GHOST}>
-            −
-          </button>
-          <button type="button" onClick={() => zoomBy(SCALE_STEP)} className={BTN_GHOST}>
-            +
-          </button>
-          <button type="button" onClick={() => setScale(1)} className={BTN_GHOST}>
-            100%
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto p-3">
+      <ZoomDialog
+        open={zoomed}
+        onOpenChange={setZoomed}
+        title="Sơ đồ"
+        controls={
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => zoomBy(-SCALE_STEP)} className={BTN_GHOST}>
+              −
+            </button>
+            <button type="button" onClick={() => zoomBy(SCALE_STEP)} className={BTN_GHOST}>
+              +
+            </button>
+            <button type="button" onClick={() => setScale(1)} className={BTN_GHOST}>
+              100%
+            </button>
+          </div>
+        }
+      >
+        <div className="min-h-0 flex-1 overflow-auto p-5">
           <div
             data-testid="zoom-content"
             style={{ transform: `scale(${scale})`, transformOrigin: 'top left' }}

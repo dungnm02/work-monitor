@@ -8,6 +8,12 @@ import { ZoomButton, ZoomDialog } from './Zoom';
 
 type CodeProps = ComponentPropsWithoutRef<'code'> & ExtraProps;
 
+// Prose is capped to a readable measure; tables, code and diagrams keep the full width.
+const PROSE_MAX = '[&_p]:max-w-[80ch] [&_li]:max-w-[80ch] [&_h1]:max-w-[80ch] [&_h2]:max-w-[80ch] [&_h3]:max-w-[80ch] [&_h4]:max-w-[80ch]';
+const LIST = 'my-2 pl-5 [&>li]:my-0.5 [&_li>p]:my-0 [&_ul]:my-1 [&_ol]:my-1 [&_ul]:list-[circle]';
+// The table is full width; the first column stays on one line so a row label does not wrap.
+const TABLE = 'w-full border-collapse text-sm [&_tr>*:first-child]:whitespace-nowrap';
+
 function isMermaid(className: string | undefined): boolean {
   return /(^|\s)language-mermaid(\s|$)/.test(className ?? '');
 }
@@ -39,8 +45,12 @@ const components = {
   img: Image,
   h4: ({ children }: ComponentPropsWithoutRef<'h4'>) => <h4 className="mt-3 mb-1 text-sm font-semibold">{children}</h4>,
   p: ({ children }: ComponentPropsWithoutRef<'p'>) => <p className="my-2">{children}</p>,
-  ul: ({ children }: ComponentPropsWithoutRef<'ul'>) => <ul className="my-2 list-disc pl-5">{children}</ul>,
-  ol: ({ children }: ComponentPropsWithoutRef<'ol'>) => <ol className="my-2 list-decimal pl-5">{children}</ol>,
+  ul: ({ children }: ComponentPropsWithoutRef<'ul'>) => <ul className={`${LIST} list-disc`}>{children}</ul>,
+  ol: ({ children }: ComponentPropsWithoutRef<'ol'>) => <ol className={`${LIST} list-decimal`}>{children}</ol>,
+  blockquote: ({ children }: ComponentPropsWithoutRef<'blockquote'>) => (
+    <blockquote className="my-3 border-l-4 border-line pl-3 text-muted">{children}</blockquote>
+  ),
+  hr: () => <hr className="my-5 border-line" />,
   code({ className, children, node: _node, ...rest }: CodeProps) {
     if (isMermaid(className)) return <Mermaid code={String(children).replace(/\n$/, '')} />;
     return (
@@ -50,34 +60,39 @@ const components = {
     );
   },
   // A mermaid block is a div, so it must not sit inside the <pre> react-markdown adds around code.
+  // The <code> inside a <pre> is a block, not an inline chip: it drops the chip padding, fill and smaller font.
   pre({ node, children, ...rest }: ComponentPropsWithoutRef<'pre'> & ExtraProps) {
     const first = node?.children[0];
     if (first?.type === 'element' && isMermaidNode(first.properties?.className)) return <>{children}</>;
     return (
-      <pre className="my-3 overflow-auto rounded-xl bg-bg p-3 text-xs" {...rest}>
+      <pre
+        className="my-3 overflow-auto rounded-xl bg-bg p-3 text-xs [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[1em]"
+        {...rest}
+      >
         {children}
       </pre>
     );
   },
   table: TableBlock,
   th: ({ children }: ComponentPropsWithoutRef<'th'>) => (
-    <th className="sticky top-0 border border-line bg-panel px-2 py-1 text-left font-semibold">{children}</th>
+    <th className="sticky top-0 border border-line bg-panel px-3 py-1.5 text-left align-top font-semibold">{children}</th>
   ),
-  td: ({ children }: ComponentPropsWithoutRef<'td'>) => <td className="border border-line px-2 py-1">{children}</td>,
+  td: ({ children }: ComponentPropsWithoutRef<'td'>) => <td className="border border-line px-3 py-1.5 align-top">{children}</td>,
 };
 
 // A table with a ⤢ button; the nested dialog repeats it at full width, with the sticky header.
+// The top row is reserved for the ⤢ button so it never covers a header cell.
 function TableBlock({ children }: ComponentPropsWithoutRef<'table'>) {
   const [zoomed, setZoomed] = useState(false);
   return (
-    <div className="relative my-3">
+    <div className="relative my-3 pt-8">
       <ZoomButton onClick={() => setZoomed(true)} />
       <div className="overflow-auto">
-        <table className="border-collapse text-sm">{children}</table>
+        <table className={TABLE}>{children}</table>
       </div>
       <ZoomDialog open={zoomed} onOpenChange={setZoomed} title="Bảng">
-        <div className="min-h-0 flex-1 overflow-auto p-3">
-          <table className="w-full border-collapse text-sm">{children}</table>
+        <div className="min-h-0 flex-1 overflow-auto p-5">
+          <table className={TABLE}>{children}</table>
         </div>
       </ZoomDialog>
     </div>
@@ -185,7 +200,7 @@ export function Markdown({ source }: { source: string }) {
   }, [sections, source, firstEnd]);
 
   return (
-    <div className="doc-md text-sm leading-relaxed">
+    <div className={`doc-md text-sm leading-relaxed ${PROSE_MAX} [&>:first-child]:mt-0`}>
       {sections.slice(0, end).map((text, i) => (
         // Sections only ever append, so the index is a stable key.
         // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
