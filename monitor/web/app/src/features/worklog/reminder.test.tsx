@@ -106,7 +106,7 @@ describe('WorklogReminder', () => {
     await act(async () => rerender(withStep(state, 'done', 'T1')));
     fireEvent.click(await screen.findByRole('button', { name: 'Log' }));
 
-    expect(await screen.findByText('⏱ Log giờ · ABC-101')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Số giờ *')).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
   });
 });

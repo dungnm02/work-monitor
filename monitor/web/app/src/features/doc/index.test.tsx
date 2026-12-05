@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STATE_KEY } from '../../api/useBoardState';
 import { loadFixture } from '../../board/test-utils';
@@ -109,6 +109,33 @@ describe('DocDialog', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   });
 
+  it('marks the TOC entry of the section in view with aria-current', async () => {
+    stubApi({ doc: '# Kết quả\n\n## Chi tiết\n\nnội dung' });
+    const observe = vi.fn();
+    let onIntersect: (entries: { isIntersecting: boolean; target: Element }[]) => void = () => undefined;
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: typeof onIntersect) {
+          onIntersect = callback;
+        }
+        observe = observe;
+        disconnect() {}
+      },
+    );
+    drawer.wide = true;
+
+    renderDoc();
+    const toc = await screen.findByRole('navigation', { name: 'Mục lục' });
+    const section = within(toc).getByRole('button', { name: 'Chi tiết' });
+    expect(section).not.toHaveAttribute('aria-current');
+
+    act(() => onIntersect([{ isIntersecting: true, target: document.getElementById('chi-tiết') as Element }]));
+
+    expect(section).toHaveAttribute('aria-current', 'location');
+    expect(observe).toHaveBeenCalledWith(document.getElementById('chi-tiết'));
+  });
+
   it('shows no table of contents for a doc with fewer than two headings, even when wide', async () => {
     stubApi({ doc: '# Chỉ một\n\nnội dung' });
     drawer.wide = true;
@@ -138,6 +165,16 @@ describe('DocDialog', () => {
     expect(within(picker).getAllByRole('option')).toHaveLength(2);
     expect(picker).toHaveValue('bbbbbbb');
     expect(within(picker).getByRole('option', { name: /^v2 · review\(design\) ·/ })).toBeInTheDocument();
+  });
+
+  it('shows the day and time of each version, and runner statuses in Vietnamese', async () => {
+    const versions = [{ sha: 'ccccccc', n: 3, at: '2026-12-05T14:20:00Z', message: 'run 3 · review · needs-fix' }, ...VERSIONS.slice(1)];
+    stubApi({ doc: '# A', versions });
+
+    renderDoc();
+
+    const picker = await screen.findByRole('combobox', { name: 'Phiên bản' });
+    expect(within(picker).getByRole('option', { name: /^v3 · review · cần sửa · \d{2}\/\d{2} \d{2}:\d{2}$/ })).toBeInTheDocument();
   });
 
   it('shows an old version with a banner and returns to the latest', async () => {

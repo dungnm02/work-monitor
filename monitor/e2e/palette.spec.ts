@@ -17,5 +17,5 @@ test('Ctrl+K opens the palette, a typed card key shows it, Enter on Log giờ op
   await search.fill('log giờ ABC-101');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Tìm lệnh' })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: '⏱ Log giờ · ABC-101' })).toBeVisible();
+  await expect(page.getByLabel('Log vào')).toBeVisible();
 });

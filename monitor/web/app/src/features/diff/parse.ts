@@ -41,6 +41,11 @@ export function pathOf(headerLine: string): string {
   return m?.[1] ?? headerLine;
 }
 
+// A new or deleted file (git's header, untracked ones included) has one side only: two columns would leave half empty.
+export function isWholeFile(chunk: DiffChunk): boolean {
+  return /^(new|deleted) file mode /m.test(chunk.text);
+}
+
 export function shouldCollapse(path: string, text: string): boolean {
   return COLLAPSED_PATH.test(path) || text.length > COLLAPSE_CHARS;
 }

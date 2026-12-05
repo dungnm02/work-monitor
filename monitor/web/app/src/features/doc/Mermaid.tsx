@@ -29,7 +29,14 @@ export function Mermaid({ code }: { code: string }) {
     enqueue(async () => {
       const { default: mermaid } = await import('mermaid');
       const dark = window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
-      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' });
+      // Full-size diagrams: the wrapper scrolls instead of shrinking the labels to the drawer width.
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: dark ? 'dark' : 'default',
+        flowchart: { useMaxWidth: false },
+        sequence: { useMaxWidth: false },
+      });
       return mermaid.render(id, code);
     })
       .then(({ svg }) => {
@@ -60,10 +67,15 @@ export function Mermaid({ code }: { code: string }) {
   return (
     // The top row is reserved for the ⤢ button so it never covers the diagram.
     <div className="relative my-3 pt-8">
-      <ZoomButton onClick={() => setZoomed(true)} />
+      <ZoomButton kind="sơ đồ" onClick={() => setZoomed(true)} />
+      {/* The SVG's loose labels read out of order, so the image gets one name and the source is the text alternative. */}
       {/* mermaid runs with securityLevel 'strict', so its SVG output is the only markup inserted here. */}
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: mermaid output under securityLevel 'strict' */}
-      <div className="overflow-auto" dangerouslySetInnerHTML={{ __html: state.svg }} />
+      <div role="img" aria-label="Sơ đồ (mở ⤢ để phóng to)" className="overflow-auto" dangerouslySetInnerHTML={{ __html: state.svg }} />
+      <details className="mt-1 text-xs text-muted">
+        <summary>Mã sơ đồ</summary>
+        <pre className="whitespace-pre-wrap">{code}</pre>
+      </details>
       <ZoomDialog
         open={zoomed}
         onOpenChange={setZoomed}

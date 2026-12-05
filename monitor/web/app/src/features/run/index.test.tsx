@@ -172,10 +172,24 @@ describe('CardActions', () => {
     const menu = await screen.findByRole('menu');
     const groups = within(menu).getAllByRole('group');
     expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['analyzer', 'implementer', 'Phiên mới']);
-    expect(within(menu).getByRole('menuitem', { name: '↻ Phân tích' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: /^↻ Phân tích/ })).toHaveTextContent('• Gợi ý');
     expect(within(menu).getByRole('menuitem', { name: '↻ Code' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Phân tích · phiên mới' })).toBeInTheDocument();
     expect(within(menu).queryByText('Review code')).toBeNull();
+  });
+
+  it('names each menu group by its step and keeps the skill id as the title', async () => {
+    const runner = {
+      ...RUNNER,
+      actions: [{ id: 'analyze', label: 'Phân tích', skill: 'requirement-analyzer' }],
+      agents: [{ name: 'requirement-analyzer', actions: ['analyze'], review: false, enabled: true }],
+    };
+    renderActions(abc101({ suggest: null, resumable: [] }), stateWith(runner));
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+
+    expect(within(menu).getByRole('group', { name: 'Phân tích' })).toBeInTheDocument();
+    expect(within(menu).getByText('Phân tích', { selector: '[title="requirement-analyzer"]' })).toBeInTheDocument();
   });
 
   it('moves the card from the Chuyển sang group to a column it is not in', async () => {

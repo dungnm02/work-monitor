@@ -80,7 +80,6 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
   if (!draft || !form || !current) {
     return (
       <div className="flex flex-col gap-3 p-5">
-        <h2 className="text-[17px] font-bold">{`⏱ Log giờ · ${key}`}</h2>
         {query.error ? (
           <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>
             {errorText(query.error, 'Không tải được nháp giờ')}
@@ -144,9 +143,9 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
 
   const info = `Nháp hôm đó ${fmtH(draft.hours)} · ${current.key} đã log ${fmtH(current.logged)} · OE ${fmtH(current.oe)} · còn ${fmtH(current.remaining)}`;
 
+  // Card drawers always carry the card's key and title in their header, so the form has no heading of its own.
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 p-5">
-      <h2 className="text-[17px] font-bold">{`⏱ Log giờ · ${key}`}</h2>
+    <form onSubmit={submit} className="flex max-w-2xl flex-col gap-3 p-5">
       <label className="flex flex-col gap-1.5 text-xs text-muted">
         Log vào
         <select value={form.target} onChange={(e) => set({ target: e.target.value })} className={FIELD}>
@@ -169,7 +168,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           </select>
         </label>
         <label className="flex flex-col gap-1.5 text-xs text-muted">
-          Số giờ
+          Số giờ *
           <input
             type="number"
             step="0.25"
@@ -178,6 +177,9 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
             required
             value={form.hours}
             onChange={(e) => set({ hours: e.target.value })}
+            // The browser's own message is English; this one covers both an empty field and an out-of-range value.
+            onInvalid={(e) => e.currentTarget.setCustomValidity('Nhập số giờ từ 0.25 đến 12')}
+            onInput={(e) => e.currentTarget.setCustomValidity('')}
             className={FIELD}
           />
         </label>
@@ -194,14 +196,15 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           />
         </label>
       </div>
-      <label className="flex flex-col gap-1.5 text-xs text-muted">
-        Comment
-        <textarea maxLength={4000} rows={3} value={form.comment} onChange={(e) => set({ comment: e.target.value })} className={FIELD} />
-      </label>
+      {/* The summary sits under the hours it explains, where the user looks while typing them. */}
       <div className="text-xs text-muted">
         {info}
         {inFlight && !sending ? ' · đang gửi log trước đó…' : ''}
       </div>
+      <label className="flex flex-col gap-1.5 text-xs text-muted">
+        Comment
+        <textarea maxLength={4000} rows={3} value={form.comment} onChange={(e) => set({ comment: e.target.value })} className={FIELD} />
+      </label>
       {over && <div className={`${PILL} ${TINT_WARN} self-start`}>⚠ Vượt 1.5× OE</div>}
       {query.error && (
         <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>

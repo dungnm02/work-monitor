@@ -4,15 +4,16 @@ import { Close } from '../../app/icons';
 import { BTN_GHOST, OVERLAY } from '../../app/ui';
 
 // The ⤢ button in the corner of a mermaid block or a table: it opens that block large in a nested dialog.
-export function ZoomButton({ onClick }: { onClick: () => void }) {
+// The visible text says what it does; `kind` tells screen readers which block it zooms.
+export function ZoomButton({ kind, onClick }: { kind: string; onClick: () => void }) {
   return (
     <button
       type="button"
-      aria-label="Phóng to"
+      aria-label={`Phóng to ${kind}`}
       onClick={onClick}
-      className="absolute right-1 top-1 z-10 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-panel/90 text-muted hover:bg-chip"
+      className="absolute right-1 top-1 z-10 inline-flex h-7 items-center rounded-lg bg-panel/90 px-2 text-xs font-semibold text-muted hover:bg-chip"
     >
-      ⤢
+      ⤢ Phóng to
     </button>
   );
 }

@@ -44,9 +44,9 @@ export function ActivityButton() {
       className={BTN_SECONDARY}
     >
       <Activity />
-      <span className="hidden 2xl:inline">{label}</span>
+      <span className="hidden xl:inline">{label}</span>
       {(running > 0 || unseen) && (
-        <span aria-hidden="true" className="2xl:hidden">
+        <span aria-hidden="true" className="xl:hidden">
           {(running ? String(running) : '') + (unseen ? ' ⚠' : '')}
         </span>
       )}

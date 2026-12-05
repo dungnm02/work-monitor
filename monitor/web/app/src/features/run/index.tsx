@@ -35,6 +35,16 @@ const MENU = `${BTN_SECONDARY} ${CARD_BTN}`;
 const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-[11px] font-semibold uppercase text-muted';
 const SEPARATOR = 'my-1 h-px bg-line';
 const ITEM = 'cursor-pointer rounded-lg px-2.5 py-1.5 text-sm outline-none data-[highlighted]:bg-chip';
+// Menu group names by step; a skill without a name here shows its id.
+const SKILL_GROUP: Record<string, string> = {
+  'requirement-analyzer': 'Phân tích',
+  'solution-designer': 'Thiết kế',
+  'plan-writer': 'Kế hoạch',
+  'code-implementer': 'Code',
+  'test-assistant': 'Test',
+  reviewer: 'Review',
+};
+const groupName = (skill: string): string => SKILL_GROUP[skill] ?? skill;
 
 function Btn({ onClick, title, primary, children }: { onClick: () => void; title?: string; primary?: boolean; children: ReactNode }) {
   return (
@@ -142,11 +152,19 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
     if (menu.offAgents.includes(a.skill) || !allowed(a.id)) continue;
     groups.set(a.skill, [...(groups.get(a.skill) ?? []), a]);
   }
-  const item = (id: string, text: string, session?: 'new') => (
-    <DropdownMenu.Item key={`${id}|${session ?? 'continue'}`} onSelect={() => setRequest({ key, action: id, session })} className={ITEM}>
-      {text}
-    </DropdownMenu.Item>
-  );
+  const item = (id: string, text: string, session?: 'new') => {
+    const isSuggested = !session && id === suggest;
+    return (
+      <DropdownMenu.Item
+        key={`${id}|${session ?? 'continue'}`}
+        onSelect={() => setRequest({ key, action: id, session })}
+        className={isSuggested ? `${ITEM} font-bold` : ITEM}
+      >
+        {text}
+        {isSuggested && <span className="ml-2 font-normal text-accent">• Gợi ý</span>}
+      </DropdownMenu.Item>
+    );
+  };
 
   return (
     <>
@@ -157,6 +175,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
           <DropdownMenu.Content
             align="start"
             sideOffset={6}
+            collisionPadding={8}
             // Capped to the room Radix finds, so a long menu scrolls instead of running off the screen.
             style={{ maxHeight: 'var(--radix-dropdown-menu-content-available-height)' }}
             className="z-50 min-w-[200px] overflow-y-auto rounded-xl border border-line bg-panel p-1 shadow-card"
@@ -164,8 +183,10 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
             {[...groups].map(([skill, actions], index) => (
               <Fragment key={skill}>
                 {index > 0 && <DropdownMenu.Separator className={SEPARATOR} />}
-                <DropdownMenu.Group aria-label={skill}>
-                  <DropdownMenu.Label className={GROUP_LABEL}>{skill}</DropdownMenu.Label>
+                <DropdownMenu.Group aria-label={groupName(skill)}>
+                  <DropdownMenu.Label className={GROUP_LABEL} title={skill}>
+                    {groupName(skill)}
+                  </DropdownMenu.Label>
                   {actions.map((a) => item(a.id, `${resumable.includes(a.id) ? '↻ ' : ''}${a.label}`))}
                 </DropdownMenu.Group>
               </Fragment>

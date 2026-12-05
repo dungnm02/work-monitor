@@ -9,7 +9,7 @@ import { ZoomButton, ZoomDialog } from './Zoom';
 type CodeProps = ComponentPropsWithoutRef<'code'> & ExtraProps;
 
 // Prose is capped to a readable measure; tables, code and diagrams keep the full width.
-const PROSE_MAX = '[&_p]:max-w-[80ch] [&_li]:max-w-[80ch] [&_h1]:max-w-[80ch] [&_h2]:max-w-[80ch] [&_h3]:max-w-[80ch] [&_h4]:max-w-[80ch]';
+const PROSE_MAX = '[&_p]:max-w-[80ch] [&_li]:max-w-[80ch] [&_h3]:max-w-[80ch] [&_h4]:max-w-[80ch] [&_h5]:max-w-[80ch] [&_h6]:max-w-[80ch]';
 const LIST = 'my-2 pl-5 [&>li]:my-0.5 [&_li>p]:my-0 [&_ul]:my-1 [&_ol]:my-1 [&_ul]:list-[circle]';
 // The table is full width; the first column stays on one line so a row label does not wrap.
 const TABLE = 'w-full border-collapse text-sm [&_tr>*:first-child]:whitespace-nowrap';
@@ -43,7 +43,7 @@ function Image({ src, alt }: ComponentPropsWithoutRef<'img'> & ExtraProps) {
 const components = {
   a: Link,
   img: Image,
-  h4: ({ children }: ComponentPropsWithoutRef<'h4'>) => <h4 className="mt-3 mb-1 text-sm font-semibold">{children}</h4>,
+  h4: ({ children }: ComponentPropsWithoutRef<'h4'>) => <h6 className="mt-3 mb-1 text-sm font-semibold">{children}</h6>,
   p: ({ children }: ComponentPropsWithoutRef<'p'>) => <p className="my-2">{children}</p>,
   ul: ({ children }: ComponentPropsWithoutRef<'ul'>) => <ul className={`${LIST} list-disc`}>{children}</ul>,
   ol: ({ children }: ComponentPropsWithoutRef<'ol'>) => <ol className={`${LIST} list-decimal`}>{children}</ol>,
@@ -86,7 +86,7 @@ function TableBlock({ children }: ComponentPropsWithoutRef<'table'>) {
   const [zoomed, setZoomed] = useState(false);
   return (
     <div className="relative my-3 pt-8">
-      <ZoomButton onClick={() => setZoomed(true)} />
+      <ZoomButton kind="bảng" onClick={() => setZoomed(true)} />
       <div className="overflow-auto">
         <table className={TABLE}>{children}</table>
       </div>
@@ -101,25 +101,26 @@ function TableBlock({ children }: ComponentPropsWithoutRef<'table'>) {
 
 // h1–h3 take their ids from the full document's heading list, in order, so TOC links resolve. `headings()` sees only
 // ATX headings: a setext heading or one inside a quote/list (react-markdown still draws those) shifts the ids after it.
+// The tags sit one level lower than the markdown (h1 → h3): the dialog's h2 is above the doc, so the outline stays in order.
 function sectionComponents(ids: string[]) {
   let next = 0;
   const takeId = () => ids[next++];
   return {
     ...components,
     h1: ({ children }: ComponentPropsWithoutRef<'h1'>) => (
-      <h1 id={takeId()} className="mt-5 mb-2 text-[17px] font-bold">
-        {children}
-      </h1>
-    ),
-    h2: ({ children }: ComponentPropsWithoutRef<'h2'>) => (
-      <h2 id={takeId()} className="mt-5 mb-2 text-[15px] font-bold">
-        {children}
-      </h2>
-    ),
-    h3: ({ children }: ComponentPropsWithoutRef<'h3'>) => (
-      <h3 id={takeId()} className="mt-4 mb-1.5 text-sm font-bold">
+      <h3 id={takeId()} className="mt-5 mb-2 text-[17px] font-bold">
         {children}
       </h3>
+    ),
+    h2: ({ children }: ComponentPropsWithoutRef<'h2'>) => (
+      <h4 id={takeId()} className="mt-5 mb-2 text-[15px] font-bold">
+        {children}
+      </h4>
+    ),
+    h3: ({ children }: ComponentPropsWithoutRef<'h3'>) => (
+      <h5 id={takeId()} className="mt-4 mb-1.5 text-sm font-bold">
+        {children}
+      </h5>
     ),
   };
 }

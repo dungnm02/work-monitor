@@ -73,7 +73,7 @@ function PaletteBody({ commands, onRun }: { commands: Command[]; onRun: (command
           aria-controls={results.length ? listId : undefined}
           aria-activedescendant={activeId}
           value={query}
-          placeholder="Tìm lệnh hoặc task…"
+          placeholder="Tìm lệnh hoặc task… (Ctrl K)"
           onChange={(e) => {
             setQuery(e.target.value);
             setActive(0);
@@ -101,7 +101,7 @@ function PaletteBody({ commands, onRun }: { commands: Command[]; onRun: (command
                   aria-selected={i === index}
                   onMouseEnter={() => setActive(i)}
                   onClick={() => onRun(command)}
-                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm ${i === index ? 'bg-chip' : ''}`}
+                  className={`flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-sm ${i === index ? 'bg-accent/10 text-text ring-1 ring-accent' : ''}`}
                 >
                   <span className="truncate">{command.label}</span>
                   {command.hint && <span className="flex-none text-xs text-muted">{command.hint}</span>}

@@ -98,7 +98,7 @@ test('card: ▶ suggested action asks for a note and Huỷ starts nothing; ⋯ m
   await expect(note).toHaveCount(0);
 
   await card.getByRole('button', { name: /Chạy agent/ }).click();
-  await expect(page.getByRole('menu').getByText('test-assistant', { exact: true })).toBeVisible();
+  await expect(page.getByRole('menu').getByRole('group', { name: 'Test' })).toBeVisible();
   await page.keyboard.press('Escape');
 });
 
@@ -112,13 +112,13 @@ test('card: 🔀 Diff renders on the card with a worktree, 📝 Editor only in t
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: 'Giờ' }).click();
-  await expect(page.getByRole('heading', { name: '⏱ Log giờ · ABC-101' })).toBeVisible();
+  await expect(page.getByLabel('Log vào')).toBeVisible();
   await expect(page.getByLabel('Log vào')).toHaveValue(/^ABC-1(09|14)$/);
   await expect(page.getByLabel('Số giờ')).toBeVisible();
   await expect(page.getByLabel('Đặt lại còn lại (giờ) — để trống: tự tính')).toBeVisible();
   await expect(page.getByLabel('Comment')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: '⏱ Log giờ · ABC-101' })).toHaveCount(0);
+  await expect(page.getByLabel('Log vào')).toHaveCount(0);
 });
 
 test('transition: ABC-101 proposal opens the confirm dialog; closing it writes nothing', async ({ page }) => {

@@ -89,7 +89,7 @@ test('report, then doc while the clipboard is slow: the doc stays and the late c
     await page.waitForTimeout(1200);
     await expect(page.getByRole('heading', { name: DOC_TITLE })).toBeVisible();
     await expect(page.getByText(REPORT_COPIED)).toHaveCount(0);
-    await expect(page.locator('pre')).toHaveCount(0);
+    await expect(page.locator('pre', { hasText: 'Báo cáo estimate' })).toHaveCount(0);
     await page.keyboard.press('Escape');
   }
 });

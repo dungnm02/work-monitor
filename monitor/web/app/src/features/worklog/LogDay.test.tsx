@@ -63,13 +63,16 @@ describe('LogDay', () => {
     expect(screen.getByRole('button', { name: 'Ghi 1 mục lên Jira' })).toBeEnabled();
   });
 
-  it('an empty day says so and offers no send', async () => {
+  it('an empty day says why and how drafts appear, offers no send and one close button', async () => {
     api.getJson.mockResolvedValue({ date: DATE, items: [] });
     renderLogDay();
     await openLogDay();
-    expect(await screen.findByText('Không có giờ nào để log cho ngày này')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Chưa có giờ nháp cho ngày này. Giờ nháp được tạo khi agent chạy hoặc khi bạn bấm Giờ trên thẻ.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /lên Jira/ })).toBeNull();
     expect(screen.getByLabelText('Ngày')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Đóng' })).toHaveLength(1);
   });
 
   it('another date loads that day', async () => {

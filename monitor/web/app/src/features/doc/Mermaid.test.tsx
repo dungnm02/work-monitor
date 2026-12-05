@@ -26,6 +26,18 @@ describe('Mermaid', () => {
     expect(mermaid.render).toHaveBeenCalledWith(expect.stringMatching(/^wm-mmd-/), 'flowchart TD; A-->B');
   });
 
+  it('names the diagram as one image and keeps its source as the text alternative', async () => {
+    mermaid.render.mockResolvedValue({ svg: '<svg data-testid="diagram"></svg>' });
+
+    render(<Mermaid code="flowchart TD; A-->B" />);
+
+    expect(await screen.findByRole('img', { name: 'Sơ đồ (mở ⤢ để phóng to)' })).toContainElement(screen.getByTestId('diagram'));
+    expect(screen.getByText('flowchart TD; A-->B')).toBeInTheDocument();
+    expect(mermaid.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({ flowchart: { useMaxWidth: false }, sequence: { useMaxWidth: false } }),
+    );
+  });
+
   it('shows the error and the source when mermaid cannot render the code', async () => {
     mermaid.render.mockRejectedValue(new Error('Parse error on line 1'));
 
@@ -40,7 +52,7 @@ describe('Mermaid', () => {
     render(<Mermaid code="flowchart TD; A-->B" />);
     await screen.findByTestId('diagram');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Phóng to' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Phóng to sơ đồ' }));
     const dialog = screen.getByRole('dialog');
     const content = within(dialog).getByTestId('zoom-content');
     expect(content.style.transform).toBe('scale(1)');

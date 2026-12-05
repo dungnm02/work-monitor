@@ -1,9 +1,9 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, getJson, getText } from '../../api/client';
 import { type DialogProps, useDrawerWide } from '../../app/dialog';
 import { Doc } from '../../app/icons';
-import { PILL } from '../../app/ui';
+import { BTN_SECONDARY, CARD_BTN, PILL } from '../../app/ui';
 import { useBoardCard } from '../card/useBoardCard';
 import { splitDiff } from '../diff/parse';
 import { Markdown } from './Markdown';
@@ -24,11 +24,20 @@ interface DocVersion {
   message: string;
 }
 
-// One row of the picker: the runner's "run 3 · " prefix is the v, so it is dropped.
+// Runner statuses are written in English in the version message; the picker shows them in Vietnamese.
+const STATUS_VI: Record<string, string> = { done: 'xong', 'needs-fix': 'cần sửa' };
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+// One row of the picker: the runner's "run 3 · " prefix is the v, so it is dropped. Day and time (dd/MM HH:mm) tell versions apart;
+// they are written out by hand because the locale formats differ between browsers.
 function versionLabel(v: DocVersion): string {
   const date = new Date(v.at);
-  const time = Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-  return [`v${v.n}`, v.message.replace(/^run \d+ · /, ''), time].filter(Boolean).join(' · ');
+  const when = Number.isNaN(date.getTime())
+    ? ''
+    : `${two(date.getDate())}/${two(date.getMonth() + 1)} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  const message = v.message.replace(/^run \d+ · /, '').replace(/\b(done|needs-fix)\b/g, (status) => STATUS_VI[status] ?? status);
+  return [`v${v.n}`, message, when].filter(Boolean).join(' · ');
 }
 
 // Read-only view of one agent doc. The query is owned by this dialog: closing it aborts the request.
@@ -76,8 +85,36 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
       ),
   });
   const parsed = useMemo(() => splitDiff(patch.data ?? ''), [patch.data]);
-  const toc = wide && doc.isSuccess && !diff ? headings(doc.data) : [];
+  const toc = useMemo(() => (wide && doc.isSuccess && !diff ? headings(doc.data) : []), [wide, doc.isSuccess, doc.data, diff]);
   const showToc = toc.length >= 2;
+  const docRef = useRef<HTMLDivElement>(null);
+  const [activeHeadingId, setActiveHeadingId] = useState<string>();
+
+  // The TOC marks the section whose heading is in the top 30% of the view. Markdown draws long docs in idle batches,
+  // so a MutationObserver watches for headings that mount later.
+  useEffect(() => {
+    const root = docRef.current;
+    if (!root || toc.length === 0 || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) if (entry.isIntersecting) setActiveHeadingId(entry.target.id);
+      },
+      { rootMargin: '0px 0px -70% 0px' },
+    );
+    const observeHeadings = () => {
+      for (const heading of toc) {
+        const element = document.getElementById(heading.id);
+        if (element) observer.observe(element);
+      }
+    };
+    observeHeadings();
+    const mutations = new MutationObserver(observeHeadings);
+    mutations.observe(root, { childList: true, subtree: true });
+    return () => {
+      mutations.disconnect();
+      observer.disconnect();
+    };
+  }, [toc]);
 
   const choose = (sha: string) => {
     setRev(sha === versions[0]?.sha ? null : sha);
@@ -116,7 +153,12 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           </button>
         )}
         {previous !== undefined && (
-          <button type="button" aria-pressed={diff} onClick={() => setDiff((v) => !v)} className={TOOL}>
+          <button
+            type="button"
+            aria-pressed={diff}
+            onClick={() => setDiff((v) => !v)}
+            className={`${BTN_SECONDARY} ${CARD_BTN} aria-pressed:bg-accent aria-pressed:text-on-accent`}
+          >
             So với bản trước
           </button>
         )}
@@ -164,22 +206,26 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           {showToc && (
             <nav aria-label="Mục lục" className="sticky top-0 max-h-[calc(100vh-10rem)] overflow-auto pr-3">
               <ul className="text-sm">
-                {toc.map((heading) => (
-                  <li key={heading.id} className={heading.level === 3 ? 'pl-4' : undefined}>
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById(heading.id)?.scrollIntoView({ block: 'start' })}
-                      className="w-full rounded-lg px-2 py-1 text-left text-muted hover:bg-chip hover:text-text"
-                    >
-                      {heading.text}
-                    </button>
-                  </li>
-                ))}
+                {toc.map((heading) => {
+                  const isActive = heading.id === activeHeadingId;
+                  return (
+                    <li key={heading.id} className={heading.level === 3 ? 'pl-4' : undefined}>
+                      <button
+                        type="button"
+                        aria-current={isActive ? 'location' : undefined}
+                        onClick={() => document.getElementById(heading.id)?.scrollIntoView({ block: 'start' })}
+                        className={`w-full rounded-lg px-2 py-1 text-left hover:bg-chip hover:text-text ${isActive ? 'bg-chip font-semibold text-text' : 'text-muted'}`}
+                      >
+                        {heading.text}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </nav>
           )}
           {/* min-w-0: a wide table scrolls inside the grid column instead of pushing it wider. */}
-          <div className="min-w-0">
+          <div className="min-w-0" ref={docRef}>
             <Markdown source={doc.data} />
           </div>
         </div>

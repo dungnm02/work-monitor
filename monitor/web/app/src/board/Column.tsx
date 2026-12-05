@@ -26,13 +26,14 @@ export function Column({
       <section
         ref={setNodeRef}
         data-col={col}
+        title={meta.hint}
         className={`flex min-h-[60vh] flex-col items-center gap-3 rounded-2xl bg-panel/60 pb-3 pt-2 ${outline}`}
       >
         <h2 className="text-[13px] font-bold [writing-mode:vertical-rl]">{meta.name}</h2>
         <span className="text-xs font-semibold text-muted">{cards.length}</span>
         {done && (
           <button type="button" aria-label={`Mở cột ${meta.name}`} className={`${BTN_GHOST} px-1.5 text-xs`} onClick={() => done.setOpen(true)}>
-            Mở
+            ⟩
           </button>
         )}
       </section>

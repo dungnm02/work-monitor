@@ -72,7 +72,10 @@ export function DiffDialog({ request }: DialogProps<'diff'>) {
       {query.isError && <p className={`rounded-xl px-3 py-2 text-sm ${ERROR_TINT}`}>{query.error.message}</p>}
       {query.isSuccess && (
         <>
-          {parsed.head && <pre className="whitespace-pre-wrap rounded-xl bg-bg p-3 text-xs text-muted">{parsed.head}</pre>}
+          {/* The git stat counts tracked files only: with untracked ones in the list it would contradict the list. */}
+          {parsed.head && !parsed.files.some((file) => file.untracked) && (
+            <pre className="whitespace-pre-wrap rounded-xl bg-bg p-3 text-xs text-muted">{parsed.head}</pre>
+          )}
           {parsed.files.length === 0 && !parsed.head && <p className="text-muted">Không có thay đổi</p>}
           {parsed.files.map((file) => (
             <FileDiff key={file.path} chunk={file} layout={layout} />

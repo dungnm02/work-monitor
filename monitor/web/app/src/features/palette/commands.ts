@@ -63,7 +63,8 @@ export function buildCommands(state: BoardState | undefined, deps: CommandDeps):
       focusCard(key);
       open({ kind: 'card', key });
     };
-    task.push({ id: `task:${key}:focus`, label: `${key} · ${card.title}`, hint: key, group: 'Task', run: openCard });
+    // No hint: the label already starts with the key, so the row would show it twice.
+    task.push({ id: `task:${key}:focus`, label: `${key} · ${card.title}`, group: 'Task', run: openCard });
     task.push({ id: `task:${key}:worklog`, label: `Log giờ ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'worklog', key }) });
     if (card.worktree) {
       task.push({ id: `task:${key}:diff`, label: `Xem diff ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'diff', key }) });

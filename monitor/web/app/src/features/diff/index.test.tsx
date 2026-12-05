@@ -102,4 +102,13 @@ describe('DiffDialog', () => {
     renderDialog({ kind: 'diff', key: 'ABC-1' });
     await waitFor(() => expect(screen.getByTestId('diff-view')).toHaveAttribute('data-mode', '4'));
   });
+
+  it('shows a new file in one column even in two-column mode, and hides the stat head beside untracked files', async () => {
+    const untracked = 'diff --git a/new.txt b/new.txt\nnew file mode 100644 (untracked)\n@@ -0,0 +1 @@\n+x\n';
+    mocks.getText.mockResolvedValue(`1 file changed, 1 insertion(+)\n\n${untracked}`);
+    renderDialog({ kind: 'diff', key: 'ABC-1' });
+
+    await waitFor(() => expect(screen.getByTestId('diff-view')).toHaveAttribute('data-mode', '4'));
+    expect(screen.queryByText('1 file changed, 1 insertion(+)')).not.toBeInTheDocument();
+  });
 });

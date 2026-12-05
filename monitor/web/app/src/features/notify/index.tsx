@@ -82,7 +82,7 @@ export function NotifyButton() {
       className={BTN_SECONDARY}
     >
       <Bell />
-      <span className="hidden 2xl:inline">{label}</span>
+      <span className="hidden xl:inline">{label}</span>
     </button>
   );
 }

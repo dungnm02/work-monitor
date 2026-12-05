@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { CloseButton } from '../../app/CloseButton';
 import { Clock } from '../../app/icons';
-import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, OVERLAY, PILL } from '../../app/ui';
+import { BTN_PRIMARY, BTN_SECONDARY, OVERLAY, PILL } from '../../app/ui';
 import { type DayItem, DaySchema, type WorklogReply } from './draft';
 import { fmtH } from './format';
 import { FIELD, TINT_ERR, TINT_OK, TINT_WARN } from './styles';
@@ -27,6 +27,12 @@ function seedRows(items: DayItem[]): Record<string, Row> {
 
 function errorText(err: unknown): string {
   return err instanceof Error && err.message ? err.message : 'Không tải được giờ trong ngày';
+}
+
+// The native date input follows the browser's locale order (12/06/2026 in US), so the day is also spelled out in Vietnamese.
+function dayText(isoDate: string): string {
+  if (!isoDate) return '';
+  return new Date(`${isoDate}T00:00:00`).toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 // The day's drafts, one row per card; checked rows are logged one after another, each to the card itself.
@@ -100,10 +106,13 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
         <Dialog.Title className="flex-1 text-[17px] font-bold">Log ngày</Dialog.Title>
         <CloseButton onClick={onClose} />
       </div>
-      <label className="flex flex-col items-start gap-1.5 text-sm text-muted">
-        Ngày
-        <input type="date" value={date} disabled={sending} onChange={(e) => setPicked(e.target.value)} className={FIELD} />
-      </label>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col items-start gap-1.5 text-sm text-muted">
+          Ngày
+          <input type="date" value={date} disabled={sending} onChange={(e) => setPicked(e.target.value)} className={FIELD} />
+        </label>
+        <span className="pb-2 text-sm text-muted">{dayText(date)}</span>
+      </div>
 
       {query.error && (
         <p role="alert" className={`${PILL} ${TINT_ERR} self-start`}>
@@ -111,7 +120,9 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
         </p>
       )}
       {!data && !query.error && <p className="text-sm text-muted">Đang tải…</p>}
-      {data && items.length === 0 && <p className="text-sm text-muted">Không có giờ nào để log cho ngày này</p>}
+      {data && items.length === 0 && (
+        <p className="text-sm text-muted">Chưa có giờ nháp cho ngày này. Giờ nháp được tạo khi agent chạy hoặc khi bạn bấm Giờ trên thẻ.</p>
+      )}
 
       {items.length > 0 && (
         <ul className="flex flex-col gap-2">
@@ -160,19 +171,15 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
         </ul>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-        {items.length > 0 && <span className="text-sm text-muted">{`Tổng ${fmtH(total)} · ${checked.length} mục`}</span>}
-        <div className="ml-auto flex gap-2">
-          <button type="button" onClick={onClose} className={BTN_GHOST}>
-            Đóng
+      {/* The × in the title is the only close button: the footer only carries the send action. */}
+      {items.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <span className="text-sm text-muted">{`Tổng ${fmtH(total)} · ${checked.length} mục`}</span>
+          <button type="button" onClick={sendChecked} disabled={sending || checked.length === 0} className={BTN_PRIMARY}>
+            {`Ghi ${checked.length} mục lên Jira`}
           </button>
-          {items.length > 0 && (
-            <button type="button" onClick={sendChecked} disabled={sending || checked.length === 0} className={BTN_PRIMARY}>
-              {`Ghi ${checked.length} mục lên Jira`}
-            </button>
-          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -198,9 +205,9 @@ export function LogDayButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" aria-label="Log ngày" onClick={() => setOpen(true)} className={BTN_SECONDARY}>
+      <button type="button" aria-label="Log ngày" title="Log giờ cả ngày" onClick={() => setOpen(true)} className={BTN_SECONDARY}>
         <Clock />
-        <span className="hidden 2xl:inline">Log ngày</span>
+        <span className="hidden xl:inline">Log ngày</span>
       </button>
       <LogDayDialog open={open} onOpenChange={setOpen} />
     </>

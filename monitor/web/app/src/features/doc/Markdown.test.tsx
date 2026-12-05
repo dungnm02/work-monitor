@@ -42,7 +42,7 @@ describe('Markdown', () => {
   it('opens a table in a full-width zoom dialog with a sticky header', async () => {
     render(<Markdown source={'| Mục | Trạng thái |\n| --- | --- |\n| Login | ok |'} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Phóng to' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Phóng to bảng' }));
 
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('table')).toHaveClass('w-full');
@@ -55,9 +55,10 @@ describe('Markdown', () => {
   it('gives headings the same de-duplicated ids across sections', () => {
     render(<Markdown source={'# A\n\ntext\n## A\n\n### A\n'} />);
 
-    expect(screen.getByRole('heading', { name: 'A', level: 1 })).toHaveAttribute('id', 'a');
-    expect(screen.getByRole('heading', { name: 'A', level: 2 })).toHaveAttribute('id', 'a-2');
-    expect(screen.getByRole('heading', { name: 'A', level: 3 })).toHaveAttribute('id', 'a-3');
+    // The markdown h1/h2/h3 render one level lower (h3/h4/h5), see Markdown.tsx.
+    expect(screen.getByRole('heading', { name: 'A', level: 3 })).toHaveAttribute('id', 'a');
+    expect(screen.getByRole('heading', { name: 'A', level: 4 })).toHaveAttribute('id', 'a-2');
+    expect(screen.getByRole('heading', { name: 'A', level: 5 })).toHaveAttribute('id', 'a-3');
   });
 
   it('shows raw HTML as text and never creates a script element', () => {

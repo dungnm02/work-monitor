@@ -1,9 +1,19 @@
 import { DiffFile } from '@git-diff-view/core';
 import { describe, expect, it } from 'vitest';
-import { COLLAPSE_CHARS, countChanges, hunksOf, pathOf, shouldCollapse, splitDiff } from './parse';
+import { COLLAPSE_CHARS, countChanges, hunksOf, isWholeFile, pathOf, shouldCollapse, splitDiff } from './parse';
 
 const file = (path: string, body = '@@ -1 +1 @@\n-a\n+b\n') =>
   `diff --git a/${path} b/${path}\nindex 111..222 100644\n--- a/${path}\n+++ b/${path}\n${body}`;
+
+describe('isWholeFile', () => {
+  const chunk = (text: string) => ({ path: 'a.ts', text, untracked: false });
+
+  it('is true for a new or deleted file, and false for a changed one', () => {
+    expect(isWholeFile(chunk('diff --git a/a.ts b/a.ts\nnew file mode 100644\n@@ -0,0 +1 @@\n+x\n'))).toBe(true);
+    expect(isWholeFile(chunk('diff --git a/a.ts b/a.ts\ndeleted file mode 100644\n@@ -1 +0,0 @@\n-x\n'))).toBe(true);
+    expect(isWholeFile(chunk(file('a.ts')))).toBe(false);
+  });
+});
 
 describe('splitDiff', () => {
   it('keeps text before the first diff --git as head notes', () => {
