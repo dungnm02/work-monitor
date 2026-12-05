@@ -3,6 +3,8 @@
 const path = require('path');
 const { shim } = require('./shared');
 
+const token = (n) => (Number.isFinite(n) ? n : 0);
+
 // Read-only Atlassian MCP tools so analyze / design / plan agents can open the Jira issue, its comments (BA answers) and Confluence pages headless.
 const DOC_TOOLS = ['mcp__atlassian__getJiraIssue', 'mcp__atlassian__getConfluenceContent', 'mcp__atlassian__searchConfluence', 'mcp__atlassian__getAccessibleAtlassianResources', 'mcp__atlassian__listJiraIssueComments', 'mcp__atlassian__searchJiraIssuesUsingJql', 'mcp__atlassian__search'];
 // Read-only git and listing, for every run: an agent that cannot see its own diff wastes turns working around it.
@@ -21,7 +23,8 @@ module.exports = {
   permissions: { scoped: true },
   sessions: true,
   command(run, platform) {
-    const args = ['-p', run.query, '--permission-mode', 'acceptEdits'];
+    // --output-format json: one result object at the end, so the runner can read the run's token usage.
+    const args = ['-p', run.query, '--permission-mode', 'acceptEdits', '--output-format', 'json'];
     // Before --allowedTools: that flag is variadic.
     if (run.model) args.push('--model', run.model);
     if (run.session) args.push(run.session.resume ? '--resume' : '--session-id', run.session.id);
@@ -39,6 +42,27 @@ module.exports = {
     return shim('claude', args, platform);
   },
   sessionNotFound: (text, id) => notFound(id).test(text),
+  // The log keeps the agent's text instead of the result JSON; anything that is not JSON passes through.
+  logLine(line) {
+    if (!line.trim()) return null;
+    try {
+      const ev = JSON.parse(line);
+      return typeof ev.result === 'string' && ev.result ? ev.result : null;
+    } catch {
+      return line;
+    }
+  },
+  // Last `result` object of --output-format json (field names from the CLI docs, not yet checked on a real run).
+  usage(text) {
+    const lines = String(text || '').split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let ev;
+      try { ev = JSON.parse(lines[i]); } catch { continue; }
+      if (!ev || ev.type !== 'result' || !ev.usage) continue;
+      return { input: token(ev.usage.input_tokens), output: token(ev.usage.output_tokens), cacheRead: token(ev.usage.cache_read_input_tokens) };
+    }
+    return null;
+  },
   // Claude Code prints e.g. "You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)" (apostrophe may be ' or ’).
   usageLimit(text) {
     const m = /hit your [^\n]*?limit\b([^\n]*)/i.exec(text);

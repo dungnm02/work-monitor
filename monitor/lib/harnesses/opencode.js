@@ -41,6 +41,23 @@ module.exports = {
       return line;
     }
   },
+  // Sums every step's tokens; the shape is OpenCode's step-finish part (input excludes cache), not yet checked on a real run.
+  usage(text) {
+    const token = (n) => (Number.isFinite(n) ? n : 0);
+    let found = false;
+    const sum = { input: 0, output: 0, cacheRead: 0 };
+    for (const line of String(text || '').split('\n')) {
+      let ev;
+      try { ev = JSON.parse(line); } catch { continue; }
+      const t = ev && ev.part && ev.part.tokens;
+      if (!t) continue;
+      found = true;
+      sum.input += token(t.input);
+      sum.output += token(t.output);
+      sum.cacheRead += token(t.cache && t.cache.read);
+    }
+    return found ? sum : null;
+  },
   // Observed on 2.4.2: "Error: Free usage limit reached. Connect a provider ...", exit 1. No reset time is printed.
   usageLimit: (text) => (/Free usage limit reached|usage limit/i.test(text) ? { resets: null } : null),
   // No hook: OpenCode has no command hooks, only JS plugins (event names not in the docs yet).

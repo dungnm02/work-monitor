@@ -43,6 +43,7 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | `sessionId(output)` | | với `sessions: 'harness'`: id phiên đọc từ output (chuỗi `ses…`), hoặc `null` |
 | `sessionNotFound(text, id)` | | `true` khi resume thất bại vì phiên không còn → runner chạy lại một lần với phiên mới |
 | `usageLimit(text)` | | `{ resets }` khi output là thông báo hết quota, ngược lại `null` |
+| `usage(text)` | | `{ input, output, cacheRead }` token của lượt chạy, hoặc `null`. Claude: chạy `--output-format json`, đọc dòng `result` cuối (`input_tokens` / `output_tokens` / `cache_read_input_tokens`). OpenCode: cộng dồn `part.tokens` của mọi step event trong `--format json` (`cache.read`). Tên trường **chưa kiểm chứng** bằng lượt chạy thật |
 | `hook` | | Harness có hệ thống hook dạng lệnh. Không có → doctor cảnh báo "board chỉ thấy lần chạy từ runner". Các trường ở mục 4 |
 
 `run` là yêu cầu **trung tính**, adapter tự dịch sang cờ của CLI mình:

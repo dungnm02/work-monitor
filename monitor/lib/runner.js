@@ -427,6 +427,33 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     let sessScan = '';
     // `--format json` prints one JSON event per line: the log keeps the agent text (adapter.logLine), other output passes through.
     let lineBuf = '';
+    // Token usage sits on JSON lines anywhere in the output: claude's final result line can be long, and OpenCode sums
+    // every step event, so the 4000-char tail is not enough. Scan complete lines as they arrive.
+    let usageBuf = '';
+    const usage = { input: 0, output: 0, cacheRead: 0, found: false };
+    const addUsage = (line) => {
+      if (!adapter || !adapter.usage || !line.trim()) return;
+      const u = adapter.usage(line);
+      if (!u) return;
+      usage.found = true;
+      usage.input += u.input || 0;
+      usage.output += u.output || 0;
+      usage.cacheRead += u.cacheRead || 0;
+    };
+    const scanUsage = (chunk) => {
+      if (!adapter || !adapter.usage) return;
+      usageBuf += chunk;
+      const lines = usageBuf.split('\n');
+      usageBuf = lines.pop();
+      for (const line of lines) addUsage(line);
+    };
+    const resetUsage = () => {
+      usageBuf = '';
+      usage.found = false;
+      usage.input = 0;
+      usage.output = 0;
+      usage.cacheRead = 0;
+    };
     const writeLog = (chunk) => {
       if (!adapter || !adapter.logLine) return out.write(chunk);
       lineBuf += chunk;
@@ -450,6 +477,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       try { spawnOnce(s, note); } catch (e) { finish(-1, e.message); }
     };
     const spawnOnce = (s, note) => {
+      resetUsage();
       const cmd = commandFor(harness, runAction, process.platform, s);
       out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
@@ -459,6 +487,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       const keep = (chunk) => {
         run.lastOutputAt = now();
         tail = (tail + chunk).slice(-4000);
+        scanUsage(chunk);
         if (sessionMode === 'harness' && !run.sessionId && adapter.sessionId) {
           if (sessScan.length < 65536) sessScan += chunk;
           run.sessionId = adapter.sessionId(sessScan);
@@ -498,7 +527,9 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       const st = readStatus(dir, key, startedAt);
       // A real status line wins over a matched limit text.
       const limit = exitCode !== 0 && !run.canceled && !run.timedOut && !st.status ? usageLimit(tail, harness) || undefined : undefined;
-      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, timedOut: run.timedOut, error: error || undefined, limit, ...st });
+      addUsage(usageBuf); // the last line may not end with a newline
+      const used = usage.found ? { input: usage.input, output: usage.output, cacheRead: usage.cacheRead } : null;
+      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, timedOut: run.timedOut, error: error || undefined, limit, promptChars: prompt.length, ...(used ? { usage: used } : {}), ...st });
       onChange();
     };
     // Hard timeout: kill the whole run after timeoutMin. Cleared in finish(), so a finished run never fires it.

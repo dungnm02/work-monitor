@@ -79,6 +79,30 @@ test('opencode usageLimit matches the free-limit text, not an unrelated error', 
   assert.equal(HARNESSES.opencode.usageLimit('TypeError: Cannot read properties of undefined'), null);
 });
 
+test('claude usage: the last result JSON object, direct token fields (fixture shape unverified)', () => {
+  const text = [
+    '{"type":"system","subtype":"init","session_id":"x"}',
+    '{"type":"assistant","message":{"usage":{"input_tokens":999,"output_tokens":999}}}',
+    '{"type":"result","subtype":"success","usage":{"input_tokens":12,"output_tokens":34,"cache_read_input_tokens":56,"cache_creation_input_tokens":7}}',
+  ].join('\n');
+  assert.deepEqual(HARNESSES.claude.usage(text), { input: 12, output: 34, cacheRead: 56 });
+  assert.equal(HARNESSES.claude.usage('plain text\n'), null);
+  assert.equal(HARNESSES.claude.usage('{"type":"result"}'), null, 'no usage object');
+  assert.equal(HARNESSES.claude.usage(''), null);
+});
+
+test('opencode usage: sums part.tokens over every step event (fixture shape unverified)', () => {
+  const text = [
+    '{"type":"step_start","sessionID":"ses_x"}',
+    '{"type":"step_finish","sessionID":"ses_x","part":{"type":"step-finish","tokens":{"input":10,"output":2,"reasoning":1,"cache":{"write":3,"read":4}}}}',
+    '{"type":"text","sessionID":"ses_x","part":{"type":"text","text":"hi"}}',
+    '{"type":"step_finish","sessionID":"ses_x","part":{"type":"step-finish","tokens":{"input":5,"output":1,"reasoning":0,"cache":{"write":0,"read":6}}}}',
+  ].join('\n');
+  assert.deepEqual(HARNESSES.opencode.usage(text), { input: 15, output: 3, cacheRead: 10 });
+  assert.equal(HARNESSES.opencode.usage('{"type":"text","part":{"type":"text","text":"hi"}}'), null);
+  assert.equal(HARNESSES.opencode.usage('Error: Free usage limit reached.'), null);
+});
+
 test('harnessCommand passes the model through for opencode', () => {
   const c = harnessCommand('opencode', { model: 'p/m#high', docs: false }, 'linux');
   assert.deepEqual(c.args, ['run', '--archived', '--format', 'json', '-m', 'p/m#high', QUERY]);
