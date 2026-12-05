@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { headOf } = require('./doc-history');
+const { taskKeyFromBranch } = require('./task-key');
 
 const COLUMNS = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
 const WIP_COLUMNS = new Set(['ai', 'you', 'doing']);
@@ -457,12 +458,6 @@ function staleOf(dir, file) {
     if (head && !head.startsWith(sha) && !stale.includes(input)) stale.push(input);
   }
   return stale.length ? `dựa trên ${stale.join(', ')} cũ` : null;
-}
-
-// Task key from a git branch name, e.g. feature/ABC-123-login -> ABC-123.
-function taskKeyFromBranch(branch) {
-  const m = /([A-Za-z][A-Za-z0-9]+-\d+)/.exec(branch || '');
-  return m ? m[1].toUpperCase() : null;
 }
 
 module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks, confluenceUrls, staleOf };

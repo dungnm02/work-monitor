@@ -1,10 +1,12 @@
 #!/usr/bin/env node
+// @ts-check
 // Shared hook for every harness with a hook system: `node harness-hook.js <harness>`.
 // Maps the harness's own event name to a neutral event via its adapter, then records it. Must be fast and never break the harness:
 // every failure is swallowed, the configured stdout is always printed and the exit code is always 0.
 'use strict';
 const fs = require('fs');
 
+/** @param {string} name harness name, e.g. 'claude' */
 function runHook(name) {
   let adapter = null;
   try { adapter = require('../lib/harnesses').HARNESSES[name] || null; } catch { /* keep null */ }
@@ -28,4 +30,4 @@ function runHook(name) {
 }
 
 module.exports = { runHook };
-if (require.main === module) runHook(process.argv[2]);
+if (require.main === module) runHook(process.argv[2] ?? '');

@@ -1,3 +1,4 @@
+// @ts-check
 // Append-only JSONL event log shared by hooks, skills and the board.
 'use strict';
 const fs = require('fs');
@@ -8,11 +9,19 @@ function eventsPath() {
   return process.env.WORK_MONITOR_EVENTS || path.join(os.homedir(), '.work-monitor', 'events.jsonl');
 }
 
+/**
+ * @param {Record<string, unknown>} ev
+ * @param {string} [file]
+ */
 function appendEvent(ev, file = eventsPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), ...ev }) + '\n');
 }
 
+/**
+ * @param {string} [file]
+ * @returns {Record<string, any>[]}
+ */
 function readEvents(file = eventsPath()) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }

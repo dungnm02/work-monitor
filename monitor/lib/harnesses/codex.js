@@ -1,9 +1,11 @@
+// @ts-check
 // Codex CLI (`codex`) adapter. ALL UNVERIFIED: codex is not installed on the home machine, nothing here has run for real.
 // Contract: docs/07-harness-adapters.md section 3.
 'use strict';
 const path = require('path');
 const { shim } = require('./shared');
 
+/** @type {import('./shared.js').HarnessAdapter} */
 module.exports = {
   name: 'codex',
   bin: 'codex',

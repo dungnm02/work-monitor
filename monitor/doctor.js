@@ -1,3 +1,4 @@
+// @ts-check
 // Setup check for a new machine or a profile switch: reports what is missing. Read only.
 // Usage: npm run doctor[:home|:company]  (or node monitor/doctor.js with the env already loaded)
 'use strict';
@@ -6,12 +7,30 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+/** @typedef {{ name: string, level: 'ok' | 'warn' | 'fail', detail: string, fix: string }} Check */
+/** @typedef {{ name?: string, getSprint: () => Promise<{ sprint?: { name: string } | null, issues?: unknown[] }> }} JiraAdapterLike */
+/** @typedef {{ repo: string, base: string, skillsDir: string, harness: string, reviewHarness: string, editor: string }} RunnerConfig */
+/**
+ * Everything the checks read from the outside world; tests replace these.
+ * @typedef {object} Deps
+ * @property {string} nodeVersion
+ * @property {(p: string) => boolean} exists
+ * @property {(p: string) => string} readFile
+ * @property {(cmd: string) => { ok: boolean, out: string }} run
+ * @property {(env: NodeJS.ProcessEnv) => JiraAdapterLike} adapterFromEnv
+ * @property {string} homedir
+ * @property {(env: NodeJS.ProcessEnv) => Record<string, import('./lib/harness-decl.js').HarnessDecl>} readDecls
+ * @property {() => string} webBuild
+ */
+
+/** @type {Record<Check['level'], string>} */
 const ICON = { ok: '✅', warn: '⚠️', fail: '❌' };
 const JIRA_TIMEOUT_MS = 15000;
 const { HARNESSES, harnessNames, getHarness } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
 const { webBuildStatus, webBuildInputs } = require('./lib/web-build');
 
+/** @returns {Deps} */
 function defaultDeps() {
   return {
     nodeVersion: process.version,
@@ -28,6 +47,10 @@ function defaultDeps() {
   };
 }
 
+/**
+ * @param {Deps} deps
+ * @returns {Check}
+ */
 function nodeCheck(deps) {
   const v = deps.nodeVersion;
   const m = /^v?(\d+)\.(\d+)/.exec(v || '');
@@ -38,6 +61,10 @@ function nodeCheck(deps) {
 }
 
 // npm dependencies (npm ci) must be installed before the web build and the workspace tests work.
+/**
+ * @param {Deps} deps
+ * @returns {Check}
+ */
 function depsCheck(deps) {
   const dir = path.join(__dirname, '..', 'node_modules');
   return deps.exists(dir)
@@ -46,6 +73,10 @@ function depsCheck(deps) {
 }
 
 // The new board's build (monitor/web/dist): missing → fail; older than its sources → warn (the board still runs).
+/**
+ * @param {Deps} deps
+ * @returns {Check}
+ */
 function webBuildCheck(deps) {
   const status = deps.webBuild();
   if (status === 'ok') return { name: 'Web build', level: 'ok', detail: 'dist', fix: '' };
@@ -55,13 +86,19 @@ function webBuildCheck(deps) {
 }
 
 // Jira: build the adapter, then ask it for the active sprint (bounded by a timeout).
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Deps} deps
+ * @returns {Promise<Check>}
+ */
 async function jiraCheck(env, deps) {
   const name = env.JIRA_ADAPTER || 'mock';
+  /** @type {JiraAdapterLike} */
   let adapter;
   try {
     adapter = deps.adapterFromEnv(env);
   } catch (e) {
-    return { name: 'Jira', level: 'fail', detail: e.message, fix: 'Điền biến còn thiếu vào monitor/.env (xem monitor/.env.example)' };
+    return { name: 'Jira', level: 'fail', detail: /** @type {Error} */ (e).message, fix: 'Điền biến còn thiếu vào monitor/.env (xem monitor/.env.example)' };
   }
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -75,16 +112,23 @@ async function jiraCheck(env, deps) {
     if ((adapter.name || name) === 'mock') return { name: 'Jira', level: 'warn', detail, fix: 'Đang dùng dữ liệu giả' };
     return { name: 'Jira', level: 'ok', detail, fix: '' };
   } catch (e) {
+    const message = /** @type {Error} */ (e).message;
     // Agent adapter: no sprint file until the first sync — a warning, not a failure.
-    if (adapter.name === 'agent') return { name: 'Jira', level: 'warn', detail: e.message, fix: 'Mở board và bấm "Tải lại sprint"' };
-    if (adapter.name === 'script') return { name: 'Jira', level: 'fail', detail: e.message, fix: 'Kiểm tra JIRA_SCRIPT_SPRINT trong monitor/.env và chạy thử lệnh đó (xem docs/08-jira-scripts.md)' };
-    return { name: 'Jira', level: 'fail', detail: e.message, fix: 'Kiểm tra JIRA_BASE_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_BOARD_ID trong monitor/.env' };
+    if (adapter.name === 'agent') return { name: 'Jira', level: 'warn', detail: message, fix: 'Mở board và bấm "Tải lại sprint"' };
+    if (adapter.name === 'script') return { name: 'Jira', level: 'fail', detail: message, fix: 'Kiểm tra JIRA_SCRIPT_SPRINT trong monitor/.env và chạy thử lệnh đó (xem docs/08-jira-scripts.md)' };
+    return { name: 'Jira', level: 'fail', detail: message, fix: 'Kiểm tra JIRA_BASE_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_BOARD_ID trong monitor/.env' };
   } finally {
     clearTimeout(timer);
   }
 }
 
 // One harness CLI: a supported name that answers `<h> --version`.
+/**
+ * @param {string} name
+ * @param {string} h
+ * @param {Deps} deps
+ * @returns {Check}
+ */
 function harnessCheck(name, h, deps) {
   const names = harnessNames();
   if (!names.includes(h)) return { name, level: 'fail', detail: `chỉ hỗ trợ ${names.join(' | ')}`, fix: `Đặt harness thành ${names.join(' hoặc ')} (RUNNER_HARNESS, RUNNER_REVIEW_HARNESS hoặc JIRA_SYNC_HARNESS)` };
@@ -95,11 +139,17 @@ function harnessCheck(name, h, deps) {
 }
 
 // Runner: repo, skills, harness CLIs and editor. Only the warn line when RUNNER_REPO is unset.
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Deps} deps
+ * @returns {Check[]}
+ */
 function runnerChecks(env, deps) {
   if (!env.RUNNER_REPO) {
     return [{ name: 'Runner', level: 'warn', detail: 'tắt (không có RUNNER_REPO)', fix: 'Đặt RUNNER_REPO trong monitor/.env nếu muốn chạy agent từ board' }];
   }
-  const cfg = require('./lib/runner').runnerConfigFromEnv(env);
+  const cfg = /** @type {RunnerConfig} */ (require('./lib/runner').runnerConfigFromEnv(env));
+  /** @type {Check[]} */
   const checks = [];
   if (!deps.exists(cfg.repo)) {
     checks.push({ name: 'Runner', level: 'fail', detail: `không thấy thư mục ${cfg.repo}`, fix: 'Sửa RUNNER_REPO trong monitor/.env' });
@@ -116,7 +166,7 @@ function runnerChecks(env, deps) {
 
   for (const h of [...new Set([cfg.harness, cfg.reviewHarness])]) checks.push(harnessCheck(`Harness ${h}`, h, deps));
 
-  const editor = String(cfg.editor || 'code').trim().split(/\s+/)[0];
+  const editor = String(cfg.editor || 'code').trim().split(/\s+/)[0] ?? '';
   checks.push(deps.run(`${editor} --version`).ok
     ? { name: 'Editor', level: 'ok', detail: editor, fix: '' }
     : { name: 'Editor', level: 'warn', detail: `\`${editor}\` không chạy được`, fix: 'Đặt RUNNER_EDITOR trong monitor/.env (nút 📝 Editor)' });
@@ -124,20 +174,29 @@ function runnerChecks(env, deps) {
 }
 
 // Harnesses the current config can run: the runner's, the review one and the Jira sync one.
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string[]}
+ */
 function inUseHarnesses(env) {
-  return [
+  return /** @type {string[]} */ ([
     env.RUNNER_HARNESS || 'claude',
     env.RUNNER_REVIEW_HARNESS,
-    ['agent', 'mcp'].includes(env.JIRA_ADAPTER) ? (env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude') : null,
-  ];
+    ['agent', 'mcp'].includes(env.JIRA_ADAPTER ?? '') ? (env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude') : null,
+  ].filter(Boolean));
 }
 
 // Harness whose adapter cannot scope permissions (scoped false): warn, and show the setup agent's declaration if there is one.
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Deps} deps
+ * @returns {Check[]}
+ */
 function permissionChecks(env, deps) {
   const decls = deps.readDecls(env);
   const names = harnessNames();
   return [...new Set(inUseHarnesses(env).filter((x) => names.includes(x)))]
-    .filter((n) => HARNESSES[n].permissions && HARNESSES[n].permissions.scoped === false)
+    .filter((n) => HARNESSES[n]?.permissions?.scoped === false)
     .map((n) => {
       const d = decls[n];
       return { name: `Quyền ${n}`, level: 'warn', detail: d ? declSummary(d) : 'chưa khai báo — board không giới hạn được quyền của harness này', fix: d ? '' : 'Khai báo theo monitor/AGENT-SETUP.md (bước 5b)' };
@@ -146,12 +205,18 @@ function permissionChecks(env, deps) {
 
 // Hooks: claude is always checked (a hand-typed claude session on any machine); every harness in use is checked too.
 // A harness without an adapter hook gets a warn: the board only sees its runner runs.
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Deps} deps
+ * @returns {Check[]}
+ */
 function hookChecks(env, deps) {
   const inUse = inUseHarnesses(env);
   const names = harnessNames();
+  /** @type {Check[]} */
   const checks = [];
   for (const n of new Set([...inUse, 'claude'].filter((x) => names.includes(x)))) {
-    const hook = HARNESSES[n].hook;
+    const hook = HARNESSES[n]?.hook;
     if (!hook) {
       checks.push({ name: `Hook ${n}`, level: 'warn', detail: 'chưa có hook — board chỉ thấy lần chạy từ runner, không thấy phiên gõ tay', fix: '' });
       continue;
@@ -167,6 +232,11 @@ function hookChecks(env, deps) {
   return checks;
 }
 
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Partial<Deps>} [deps]
+ * @returns {Promise<Check[]>}
+ */
 async function runChecks(env, deps) {
   const d = { ...defaultDeps(), ...deps };
   const checks = [nodeCheck(d), depsCheck(d), webBuildCheck(d)];
@@ -174,7 +244,7 @@ async function runChecks(env, deps) {
   checks.push(await jiraCheck(env, d));
   checks.push(...runnerChecks(env, d));
   // The sync run (agent adapter) uses its own harness, which may differ from the runner's.
-  if (['agent', 'mcp'].includes(env.JIRA_ADAPTER)) {
+  if (['agent', 'mcp'].includes(env.JIRA_ADAPTER ?? '')) {
     const h = env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude';
     checks.push(harnessCheck(`Harness đồng bộ ${h}`, h, d));
   }
@@ -192,6 +262,7 @@ if (require.main === module) {
       console.log(`${ICON[c.level]} ${c.name} — ${c.detail}`);
       if (c.fix && c.level !== 'ok') console.log(`   → ${c.fix}`);
     }
+    /** @param {string} lvl */
     const count = (lvl) => checks.filter((c) => c.level === lvl).length;
     console.log(`\nTổng: ${count('ok')} ok, ${count('warn')} cảnh báo, ${count('fail')} lỗi`);
     if (count('fail')) process.exitCode = 1;

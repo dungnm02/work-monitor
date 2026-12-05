@@ -1,8 +1,10 @@
+// @ts-check
 // Claude Code (`claude`) adapter. Flags verified on claude 2.1.x. Contract: docs/07-harness-adapters.md section 3.
 'use strict';
 const path = require('path');
 const { shim } = require('./shared');
 
+/** @param {any} n JSON value: anything that is not a finite number counts as 0 */
 const token = (n) => (Number.isFinite(n) ? n : 0);
 
 // Read-only Atlassian MCP tools so analyze / design / plan agents can open the Jira issue, its comments (BA answers) and Confluence pages headless.
@@ -15,8 +17,10 @@ const DEV_TOOLS = ['Bash(npm run *)', 'Bash(npx tsc *)', 'Bash(npx vitest *)', '
 const DENY_TOOLS = ['Bash(git push)', 'Bash(git push *)', 'Bash(git reset --hard *)', 'Bash(rm *)', 'Bash(curl *)', 'Bash(wget *)', 'Bash(npm install)', 'Bash(npm install *)', 'Bash(npm i *)', 'Bash(npm publish *)'];
 
 // claude 2.1.332 prints "No conversation found with session ID: <id>" and exits 1. id is UUID-checked -> regex-safe.
+/** @param {string} id */
 const notFound = (id) => new RegExp('^No conversation found with session ID: ' + id, 'm');
 
+/** @type {import('./shared.js').HarnessAdapter} */
 module.exports = {
   name: 'claude',
   bin: 'claude',
@@ -57,7 +61,7 @@ module.exports = {
     const lines = String(text || '').split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       let ev;
-      try { ev = JSON.parse(lines[i]); } catch { continue; }
+      try { ev = JSON.parse(lines[i] ?? ''); } catch { continue; }
       if (!ev || ev.type !== 'result' || !ev.usage) continue;
       return { input: token(ev.usage.input_tokens), output: token(ev.usage.output_tokens), cacheRead: token(ev.usage.cache_read_input_tokens) };
     }
@@ -67,8 +71,8 @@ module.exports = {
   usageLimit(text) {
     const m = /hit your [^\n]*?limit\b([^\n]*)/i.exec(text);
     if (!m) return null;
-    const resets = /resets ([^\n]+)/i.exec(m[1]);
-    return { resets: resets ? resets[1].trim() : null };
+    const resets = /resets ([^\n]+)/i.exec(m[1] ?? '');
+    return { resets: resets?.[1]?.trim() ?? null };
   },
   hook: {
     file: (env, home) => env.CLAUDE_SETTINGS || path.join(home, '.claude', 'settings.json'),

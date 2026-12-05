@@ -1,3 +1,4 @@
+// @ts-check
 // OpenCode (`opencode`) adapter. Facts marked "observed" were seen on OpenCode 2.4.2/2.4.3 on the home machine; the rest is unverified.
 // Contract: docs/07-harness-adapters.md section 3.
 'use strict';
@@ -6,6 +7,7 @@ const { shim } = require('./shared');
 // `--format json` prints one JSON event per line; the session id sits on every line (observed on 2.4.3).
 const SESSION_ID = /"sessionID"\s*:\s*"(ses_[A-Za-z0-9]+)"/;
 
+/** @type {import('./shared.js').HarnessAdapter} */
 module.exports = {
   name: 'opencode',
   bin: 'opencode',
@@ -17,7 +19,7 @@ module.exports = {
   // No inlineSkill: observed on 2.4.5 that opencode reads <skillDir>/SKILL.md outside the worktree, so the prompt keeps the pointer.
   sessionId: (output) => {
     const m = SESSION_ID.exec(output || '');
-    return m ? m[1] : null;
+    return m?.[1] ?? null;
   },
   command(run, platform) {
     // --archived: keeps scripted runs out of the session list (observed in --help 2.4.2, effect not verified).
@@ -45,6 +47,7 @@ module.exports = {
   // Sums every step's tokens; output includes reasoning, so it compares with Claude's output count.
   // The shape is OpenCode's step-finish part (input excludes cache), not yet checked on a real run.
   usage(text) {
+    /** @param {any} n JSON value: anything that is not a finite number counts as 0 */
     const token = (n) => (Number.isFinite(n) ? n : 0);
     let found = false;
     const sum = { input: 0, output: 0, cacheRead: 0 };

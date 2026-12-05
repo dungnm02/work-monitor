@@ -1,8 +1,10 @@
+// @ts-check
 // Gemini CLI (`gemini`) adapter. Most flags are UNVERIFIED (not seen at home). Contract: docs/07-harness-adapters.md section 3.
 'use strict';
 const path = require('path');
 const { shim } = require('./shared');
 
+/** @type {import('./shared.js').HarnessAdapter} */
 module.exports = {
   name: 'gemini',
   bin: 'gemini',

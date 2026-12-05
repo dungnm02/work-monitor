@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // Install (or remove) the Work Monitor hooks in the settings files of harnesses with a hook system.
 // Usage: node monitor/install-hooks.js [claude|codex|gemini|opencode ...] [--uninstall]   (no name = claude)
 // Settings paths and events come from each adapter's `hook` field (CLAUDE_SETTINGS, GEMINI_SETTINGS, CODEX_HOME override them).
@@ -18,8 +19,14 @@ const uninstall = process.argv.includes('--uninstall');
 const names = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 if (!names.length) names.push('claude');
 
+/** @typedef {{ hooks?: Array<Record<string, any>> }} HookGroup a settings.json entry: { matcher?, hooks: [{ command, ... }] } */
+
 // OpenCode has no command hooks: install its JS plugin as a directory under the global
 // plugins folder. Only that directory is touched; opencode.jsonc and other plugins stay as they are.
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} home
+ */
 function installOpencode(env, home) {
   const dir = path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'plugins', 'work-monitor');
   if (uninstall) {
@@ -48,8 +55,10 @@ for (const name of names) {
   const file = hook.file(process.env, os.homedir());
   const command = `node "${HOOK}" ${name}`;
   const marks = [MARK, ...(hook.legacyMarks || [])];
+  /** @param {Record<string, any>} h */
   const isOurs = (h) => marks.some((m) => String(h.command || '').includes(m));
 
+  /** @type {Record<string, any>} the settings file is user JSON: only its hooks key is read here */
   let settings = {};
   if (fs.existsSync(file)) {
     settings = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -60,7 +69,7 @@ for (const name of names) {
   const events = Object.keys(hook.events);
   for (const event of events) {
     // Drop our previous entries (if any, including legacy ones), keep everyone else's.
-    const groups = (settings.hooks[event] || [])
+    const groups = /** @type {HookGroup[]} */ (settings.hooks[event] || [])
       .map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isOurs(h)) }))
       .filter((g) => g.hooks.length > 0);
     if (!uninstall) groups.push({ hooks: [{ ...(hook.extra || {}), type: 'command', command, timeout: hook.timeout }] });

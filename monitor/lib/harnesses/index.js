@@ -1,3 +1,4 @@
+// @ts-check
 // Harness adapters: one file per agent CLI. The rest of the monitor (runner, agents, doctor, server, web) only talks to this interface.
 //
 // Adapter contract (docs/07-harness-adapters.md section 3):
@@ -34,11 +35,16 @@
 'use strict';
 const { QUERY, shim } = require('./shared');
 
+/** @type {import('./shared.js').HarnessAdapter[]} */
 const ADAPTERS = [require('./claude'), require('./gemini'), require('./codex'), require('./opencode')];
 const HARNESSES = Object.fromEntries(ADAPTERS.map((a) => [a.name, a]));
 
 const harnessNames = () => Object.keys(HARNESSES);
 
+/**
+ * @param {string} name
+ * @returns {import('./shared.js').HarnessAdapter}
+ */
 function getHarness(name) {
   const h = HARNESSES[name];
   if (!h) throw new Error(`Harness không hỗ trợ: ${name}`);
