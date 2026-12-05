@@ -83,6 +83,46 @@ test('zoom', async ({ page }) => {
   await shot(page, 'zoom');
 });
 
+test('doc history: versions, diff and stale chip', async ({ page }) => {
+  await page.goto('/');
+  const drawer = await openCard(page, 'ABC-101');
+
+  // PLAN.md was built on the first analysis.md: same single chip, ⚠ prefix and the reason in the tooltip.
+  const stale = drawer.locator('[title="dựa trên analysis.md cũ"]');
+  await expect(stale).toContainText('⚠ PLAN.md');
+
+  await drawer.locator('[title="design.md"]').click();
+  const doc = page.getByRole('dialog', { name: 'Tài liệu' });
+  await expect(doc.getByRole('heading', { name: /design\.md · ABC-101/ })).toBeVisible();
+
+  // Three history commits touch design.md, newest first: v3 is selected by default.
+  const picker = doc.getByRole('combobox', { name: 'Phiên bản' });
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('option')).toHaveCount(3);
+  await expect(picker.locator('option').first()).toContainText('v3 · design');
+  await expect(picker.locator('option').last()).toContainText('v1 · design');
+
+  // v2 has v1 before it: the diff shows what changed between the two, not the whole doc.
+  const latest = await picker.inputValue();
+  await picker.selectOption({ index: 1 });
+  await expect(doc.getByRole('status')).toContainText('Đang xem bản cũ v2');
+  await doc.getByRole('button', { name: 'So với bản trước' }).click();
+  await expect(doc.getByRole('button', { name: /design\.md.*\+\d+/ })).toBeVisible();
+
+  // The oldest version has no earlier one: the banner stays, the diff toggle is gone.
+  await picker.selectOption({ index: 2 });
+  await expect(doc.getByRole('status')).toContainText('Đang xem bản cũ v1');
+  await expect(doc.getByRole('button', { name: 'So với bản trước' })).toHaveCount(0);
+
+  // Back to the latest: no banner, v3 selected and the full doc rendered again.
+  await doc.getByRole('button', { name: 'Về bản mới nhất' }).click();
+  await expect(doc.getByRole('status')).toBeHidden();
+  await expect(picker).toHaveValue(latest);
+  await expect(doc.getByRole('heading', { name: 'ABC-101 — Design: SSO login' })).toBeVisible();
+
+  await shot(page, 'doc-history');
+});
+
 test('diff ignore', async ({ page }) => {
   await page.goto('/');
   const drawer = await openCard(page, 'ABC-102');
