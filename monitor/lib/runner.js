@@ -389,6 +389,8 @@ function historyBefore(work, key, actionId, action, target) {
   } catch (e) {
     warnings.push(`repo: ${e.message}`);
   }
+  // Without its own .git the plain git calls below would walk up and read the FE repo's log and HEAD.
+  if (!fs.existsSync(path.join(work, '.git'))) return { runNo, versions: [], deltas: [], warnings };
   try {
     commitAll(work, 'manual edits');
   } catch (e) {
