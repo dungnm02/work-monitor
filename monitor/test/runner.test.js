@@ -311,6 +311,25 @@ test('prompt carries the Jira site + issue URL only for doc-reading actions with
   assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira/);
 });
 
+test('prompt: skill is referenced by path, inlined only when the adapter needs it', () => {
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main', jiraBase: null };
+  const pointer = buildPrompt(base);
+  assert.ok(pointer.includes(`Follow the skill instructions in ${path.join('/s', 'SKILL.md')}. Read it first.`));
+  assert.doesNotMatch(pointer, /SKILL BODY/);
+  const inline = buildPrompt({ ...base, inlineSkill: true });
+  assert.match(inline, /=== SKILL INSTRUCTIONS ===\nSKILL BODY$/);
+  assert.doesNotMatch(inline, /Follow the skill instructions/);
+});
+
+test('prompt: a resumed session gets only the headless line and the note', () => {
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main', jiraBase: 'https://site.atlassian.net', contextAt: '2026-12-01T01:00:00.000Z', resume: true };
+  const headless = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
+  assert.equal(buildPrompt(base), headless);
+  const withNote = buildPrompt({ ...base, note: 'Chỉ sửa UI' });
+  assert.equal(withNote, `${headless}\nNote from the human:\nChỉ sửa UI`);
+  assert.doesNotMatch(withNote, /SKILL|Task key|Task title|Jira|context|diff\.patch/);
+});
+
 test('run creates a task worktree + branch, passes the skill via stdin, emits start/end with status', async () => {
   const { root, repo, events, ended, runner } = setup();
   const info = await runner.start({ key: 'ABC-101', title: 'Màn hình đăng nhập', action: 'analyze', note: 'BA doc: https://wiki/x' });
@@ -323,7 +342,8 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   assert.match(prompt, /Skill input: ABC-101 mode=analyze/);
   assert.match(prompt, /BA doc: https:\/\/wiki\/x/);
   assert.match(prompt, /Jira site \(use as cloudId\): site\.atlassian\.net/, 'start threads config.jiraBase');
-  assert.match(prompt, /name: requirement-analyzer/, 'SKILL.md content is inlined');
+  assert.match(prompt, /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./, 'skill is referenced, not inlined');
+  assert.doesNotMatch(prompt, /name: requirement-analyzer/, 'SKILL.md content is not inlined');
   assert.deepEqual(events.map((e) => e.event), ['run-start', 'run-end']);
   assert.equal(events[0].harness, 'gemini');
   assert.equal(end.exitCode, 0);
@@ -495,6 +515,40 @@ test('session: new on first run, resumed on re-run (same id), "new" forces a fre
   assert.notEqual(s.calls[2].id, s.calls[0].id);
   assert.equal(s.read().analyze.id, s.calls[2].id);
   assert.equal(fs.existsSync(s.file + '.tmp'), false, 'tmp file renamed away');
+});
+
+// Saves the prompt it got on stdin; argv = [mode, key].
+const PROMPT_FAKE = `
+const fs=require('fs');const path=require('path');const [,mode,key]=process.argv;
+let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
+  const dir=path.join('.agent-work',key);fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'prompt-'+mode+'.txt'),d);
+});`;
+
+test('prompt: a fresh run references SKILL.md; a resumed run sends only the note', async () => {
+  const calls = [];
+  const commandFor = (h, action, platform, s) => {
+    calls.push(s);
+    return { cmd: process.execPath, args: ['-e', PROMPT_FAKE, s && s.resume ? 'resume' : 'fresh', 'ABC-305'] };
+  };
+  const { repo, runner, events } = setup({ harness: 'claude', commandFor });
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-305-x');
+  const work = path.join(repo, '.agent-work', 'ABC-305');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id: ID } }));
+  const read = (mode) => fs.readFileSync(path.join(work, `prompt-${mode}.txt`), 'utf8');
+  const ends = () => events.filter((e) => e.event === 'run-end').length;
+  const run = async (session) => {
+    const n = ends();
+    await runner.start({ key: 'ABC-305', title: 'x', action: 'analyze', note: 'Chỉ sửa UI', session });
+    while (ends() === n) await new Promise((r) => setTimeout(r, 20));
+  };
+  await run();
+  assert.equal(calls[0].resume, true);
+  assert.equal(read('resume'), 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.\nNote from the human:\nChỉ sửa UI');
+  await run('new');
+  assert.equal(calls[1].resume, false);
+  assert.match(read('fresh'), /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./);
 });
 
 test('session: corrupt file, bad id or another harness entry -> new session', async () => {
