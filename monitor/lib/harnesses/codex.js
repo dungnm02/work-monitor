@@ -8,6 +8,9 @@ module.exports = {
   name: 'codex',
   bin: 'codex',
   permissions: { scoped: false, inspect: 'read $CODEX_HOME/config.toml (default ~/.codex/config.toml): sandbox_mode, approval_policy; the runner passes --sandbox workspace-write' },
+  // dirs is not mapped and the workspace-write sandbox decides reads: it may deny SKILL.md outside the
+  // worktree (unverified), so the prompt carries the skill text itself (spec 2.2: skill always delivered).
+  inlineSkill: true,
   // No sessions: codex makes its own session ids, not wired up yet.
   command(run, platform) {
     const args = ['exec', '--sandbox', 'workspace-write'];

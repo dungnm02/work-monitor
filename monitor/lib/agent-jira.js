@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { harnessCommand } = require('./runner');
+const { HARNESSES } = require('./harnesses');
 const { childEnv } = require('./harnesses/shared');
 const { DATE_RE } = require('./time');
 
@@ -149,6 +150,17 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
       const log = fs.createWriteStream(logFile, { flags: 'w' });
       let timedOut = false;
       let finished = false;
+      // Harnesses that print JSON events keep the agent text in sync.log, like the runner's log.
+      const adapter = HARNESSES[harness];
+      const logLine = adapter && adapter.logLine;
+      let lineBuf = '';
+      const flushStdout = () => {
+        if (logLine && lineBuf) {
+          const text = logLine(lineBuf);
+          if (text != null && text !== '') log.write(text + '\n');
+        }
+        lineBuf = '';
+      };
       const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, SYNC_TIMEOUT_MS);
       const finish = (code, error) => {
         if (finished) return; // 'error' and 'close' can both fire
@@ -161,10 +173,22 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
         else if (code !== 0) syncError = `Agent lỗi (exit ${code}) — xem ${logFile}`;
         // Exit 0 without touching the file = the agent could not read Jira (it explains why in the log).
         else syncError = mtime() === before ? `Agent không cập nhật file sprint — xem ${logFile}` : null;
+        flushStdout();
         log.end();
         onDone();
       };
-      child.stdout.pipe(log, { end: false });
+      child.stdout.on('data', (chunk) => {
+        if (finished) return;
+        if (!logLine) return log.write(chunk);
+        lineBuf += chunk;
+        const lines = lineBuf.split('\n');
+        lineBuf = lines.pop();
+        for (const line of lines) {
+          const text = logLine(line);
+          if (text != null && text !== '') log.write(text + '\n');
+        }
+      });
+      child.stdout.on('end', flushStdout);
       child.stderr.pipe(log, { end: false });
       child.stdin.on('error', () => {}); // agent may exit before reading the prompt
       child.stdin.end(buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }));

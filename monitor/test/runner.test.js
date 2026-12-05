@@ -330,6 +330,16 @@ test('prompt: a resumed session gets only the headless line and the note', () =>
   assert.doesNotMatch(withNote, /SKILL|Task key|Task title|Jira|context|diff\.patch/);
 });
 
+test('prompt: a resume for an adapter without sessionNotFound keeps the task key and skill pointer, never the skill text', () => {
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: 'Chỉ sửa UI', base: 'main', jiraBase: null, resume: true, resumeKey: true };
+  const p = buildPrompt(base);
+  assert.match(p, /^Task key: ABC-1$/m);
+  assert.ok(p.includes(`Follow the skill instructions in ${path.join('/s', 'SKILL.md')}. Read it first.`));
+  assert.match(p, /Note from the human:\nChỉ sửa UI/);
+  assert.doesNotMatch(p, /SKILL BODY/);
+  assert.doesNotMatch(buildPrompt({ ...base, inlineSkill: true }), /SKILL BODY/, 'inlineSkill never re-sends the text on resume');
+});
+
 test('run creates a task worktree + branch, passes the skill via stdin, emits start/end with status', async () => {
   const { root, repo, events, ended, runner } = setup();
   const info = await runner.start({ key: 'ABC-101', title: 'Màn hình đăng nhập', action: 'analyze', note: 'BA doc: https://wiki/x' });
@@ -377,6 +387,19 @@ process.stdin.on('end', () => {
   const promptB = fs.readFileSync(path.join(b.dir, '.agent-work', 'ABC-602', 'prompt.txt'), 'utf8');
   assert.equal(endB.promptChars, promptB.length);
   assert.equal('usage' in endB, false);
+});
+
+test('usage: a stderr write without a newline does not corrupt the stdout JSON', async () => {
+  const MIXED = `
+let d = '';
+process.stdin.on('data', (c) => d += c).on('end', () => {
+  process.stderr.write('warning without newline');
+  console.log(JSON.stringify({ type: 'result', usage: { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 3 } }));
+});`;
+  const { runner, ended } = setup({ harness: 'claude', commandFor: () => ({ cmd: process.execPath, args: ['-e', MIXED] }) });
+  await runner.start({ key: 'ABC-603', title: 'x', action: 'analyze' });
+  const end = await ended;
+  assert.deepEqual(end.usage, { input: 1, output: 2, cacheRead: 3 });
 });
 
 test('log fallback: newest *.log on disk after a restart, read only, no traversal', () => {
@@ -552,7 +575,7 @@ let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
   fs.writeFileSync(path.join(dir,'prompt-'+mode+'.txt'),d);
 });`;
 
-test('prompt: a fresh run references SKILL.md; a resumed run sends only the note', async () => {
+test('prompt: a fresh run references SKILL.md; a resumed run sends only the note; promptChars is the length actually sent', async () => {
   const calls = [];
   const commandFor = (h, action, platform, s) => {
     calls.push(s);
@@ -565,6 +588,7 @@ test('prompt: a fresh run references SKILL.md; a resumed run sends only the note
   fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id: ID } }));
   const read = (mode) => fs.readFileSync(path.join(work, `prompt-${mode}.txt`), 'utf8');
   const ends = () => events.filter((e) => e.event === 'run-end').length;
+  const lastEnd = () => events.filter((e) => e.event === 'run-end').at(-1);
   const run = async (session) => {
     const n = ends();
     await runner.start({ key: 'ABC-305', title: 'x', action: 'analyze', note: 'Chỉ sửa UI', session });
@@ -573,9 +597,27 @@ test('prompt: a fresh run references SKILL.md; a resumed run sends only the note
   await run();
   assert.equal(calls[0].resume, true);
   assert.equal(read('resume'), 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.\nNote from the human:\nChỉ sửa UI');
+  assert.equal(lastEnd().promptChars, read('resume').length, 'the resumed prompt length, not the fresh one');
   await run('new');
   assert.equal(calls[1].resume, false);
   assert.match(read('fresh'), /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./);
+  assert.equal(lastEnd().promptChars, read('fresh').length);
+});
+
+test('opencode resume: the prompt keeps the task key and skill pointer, never the skill text', async () => {
+  const commandFor = (h, action, platform, s) => ({ cmd: process.execPath, args: ['-e', PROMPT_FAKE, s && s.resume ? 'resume' : 'fresh', 'ABC-306'] });
+  const { repo, runner, events } = setup({ harness: 'opencode', commandFor });
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-306-x');
+  const work = path.join(repo, '.agent-work', 'ABC-306');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({ analyze: { harness: 'opencode', id: SES_ID } }));
+  await runner.start({ key: 'ABC-306', title: 'x', action: 'analyze' });
+  while (!events.some((e) => e.event === 'run-end')) await new Promise((r) => setTimeout(r, 20));
+  const prompt = fs.readFileSync(path.join(work, 'prompt-resume.txt'), 'utf8');
+  assert.match(prompt, /^Task key: ABC-306$/m);
+  assert.ok(prompt.includes(`Follow the skill instructions in ${path.join(SKILLS, 'requirement-analyzer', 'SKILL.md')}. Read it first.`));
+  assert.doesNotMatch(prompt, /name: requirement-analyzer/, 'no skill text on resume');
+  assert.equal(events.find((e) => e.event === 'run-end').promptChars, prompt.length);
 });
 
 test('session: corrupt file, bad id or another harness entry -> new session', async () => {
