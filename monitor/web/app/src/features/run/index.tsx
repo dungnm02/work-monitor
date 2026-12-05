@@ -42,8 +42,9 @@ function Btn({ onClick, title, primary, children }: { onClick: () => void; title
 }
 
 // The action buttons of a card (the old board's actionsHtml): ▶ suggested action, ⋯ menu per agent, Huỷ while running,
-// 📜 Log, 🔀 Diff and 📝 Editor for a card with a worktree. Nothing when the runner is off or the card is Done.
-export function CardActions({ card }: { card: Card }) {
+// 📜 Log, 🔀 Diff and 📝 Editor for a card with a worktree (Editor only when `editor` is set: the board card leaves it to the drawer).
+// Nothing when the runner is off or the card is Done.
+export function CardActions({ card, editor = true }: { card: Card; editor?: boolean }) {
   const menu = useBoardSelect(runnerMenu, jsonEqual);
   const { open } = useDialogActions();
   const toast = useToast();
@@ -86,13 +87,15 @@ export function CardActions({ card }: { card: Card }) {
         <Diff />
         Diff
       </Btn>
-      <Btn
-        title="Mở worktree bằng RUNNER_EDITOR"
-        onClick={() => tracked(`Mở editor · ${key}`, '/api/open-editor', { key }, 'Không mở được editor')}
-      >
-        <Editor />
-        Editor
-      </Btn>
+      {editor && (
+        <Btn
+          title="Mở worktree bằng RUNNER_EDITOR"
+          onClick={() => tracked(`Mở editor · ${key}`, '/api/open-editor', { key }, 'Không mở được editor')}
+        >
+          <Editor />
+          Editor
+        </Btn>
+      )}
     </>
   ) : null;
   const note = (

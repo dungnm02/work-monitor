@@ -11,28 +11,35 @@ const YOU_TAG = 'bg-you text-you-line';
 const AI_TAG = 'bg-ai text-ai-line';
 const WIDE_SCREEN = '(min-width: 64rem)';
 
-export interface NeedItem {
-  id: string;
-  key: string;
-  title: string;
+interface NeedTag {
   tag: string;
   tagClass: string;
-  action?: { label: string; request: DialogRequest };
+}
+type NeedAction = { label: string; request: DialogRequest };
+
+// One row per card: every reason it needs the human, and the row's action.
+export interface NeedItem {
+  key: string;
+  title: string;
+  tags: NeedTag[];
+  action: NeedAction;
 }
 
-type Need = Omit<NeedItem, 'id' | 'key' | 'title'>;
+type Need = NeedTag & { action?: NeedAction };
 type Rule = (card: Card) => Need | null;
 
 const logAction = (card: Card) => (card.hasLog ? { label: 'Xem log', request: { kind: 'log' as const, key: card.key } } : undefined);
+// A row whose reasons offer no action opens the card drawer instead.
+const openCard = (card: Card): NeedAction => ({ label: 'Mở thẻ', request: { kind: 'card', key: card.key } });
 
-// Priority order: the first rule's items come first, then the next rule's, each in board order.
+// Priority order: the first rule's reasons come first, then the next rule's, each in board order.
 const RULES: Rule[] = [
   (c) => (c.urgent ? { tag: 'Agent hỏi quyền', tagClass: DANGER_TAG, action: logAction(c) } : null),
   (c) => (c.silent || c.stall ? { tag: 'Có thể treo', tagClass: DANGER_TAG, action: logAction(c) } : null),
   (c) =>
     c.column === 'you'
       ? {
-          tag: 'Chờ bạn',
+          tag: 'Đến lượt bạn',
           tagClass: YOU_TAG,
           action: c.worktree ? { label: 'Xem diff', request: { kind: 'diff', key: c.key } } : logAction(c),
         }
@@ -47,13 +54,20 @@ const RULES: Rule[] = [
       : null,
 ];
 
+// Rows come in the order of their first reason; each row keeps the first action its reasons offer.
 export function needsYouItems(cards: Card[]): NeedItem[] {
-  return RULES.flatMap((rule, rank) =>
-    cards.flatMap((card) => {
+  const rows = new Map<string, { card: Card; tags: NeedTag[]; action?: NeedAction }>();
+  for (const rule of RULES) {
+    for (const card of cards) {
       const need = rule(card);
-      return need ? [{ ...need, id: `${rank}:${card.key}`, key: card.key, title: card.title }] : [];
-    }),
-  );
+      if (!need) continue;
+      const row = rows.get(card.key) ?? { card, tags: [] };
+      row.tags.push({ tag: need.tag, tagClass: need.tagClass });
+      row.action ??= need.action;
+      rows.set(card.key, row);
+    }
+  }
+  return [...rows.values()].map(({ card, tags, action }) => ({ key: card.key, title: card.title, tags, action: action ?? openCard(card) }));
 }
 
 // Scrolls the card into view and flashes it, so the tray item points at the card it is about.
@@ -88,18 +102,26 @@ function NeedRow({ item, primary, onOpen }: { item: NeedItem; primary: boolean; 
   const { action } = item;
   return (
     <div className="flex flex-col gap-2 rounded-[14px] bg-panel p-3.5">
-      <div className="flex items-center gap-1.5">
-        <span className={`${PILL} ${item.tagClass}`}>{item.tag}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {item.tags.map((t) => (
+          <span key={t.tag} className={`${PILL} ${t.tagClass}`}>
+            {t.tag}
+          </span>
+        ))}
         <span className="text-xs font-semibold text-muted">{item.key}</span>
       </div>
       <button type="button" onClick={() => focusCard(item.key)} className="line-clamp-2 text-left font-semibold leading-snug">
         {item.title}
       </button>
-      {action && (
-        <button type="button" onClick={() => onOpen(action.request)} className={primary ? BTN_PRIMARY : BTN_SECONDARY}>
-          {action.label}
-        </button>
-      )}
+      {/* The key in the name tells the three "Xem & xác nhận" buttons of a tray apart. */}
+      <button
+        type="button"
+        onClick={() => onOpen(action.request)}
+        aria-label={`${action.label} · ${item.key}`}
+        className={primary ? BTN_PRIMARY : BTN_SECONDARY}
+      >
+        {action.label}
+      </button>
     </div>
   );
 }
@@ -159,8 +181,9 @@ export function NeedsYou({ state }: { state: BoardState }) {
           Thu gọn
         </button>
       </div>
+      {/* Every row has an action (the card drawer when it has none), so the top row, the most urgent, is the primary one. */}
       {items.map((item, i) => (
-        <NeedRow key={item.id} item={item} primary={i === 0} onOpen={open} />
+        <NeedRow key={item.key} item={item} primary={i === 0} onOpen={open} />
       ))}
     </aside>
   );

@@ -42,7 +42,7 @@ describe('DocLinks', () => {
       </WithDialogs>,
     );
     expect(screen.getByRole('button', { name: '📄 Đặc tả luồng đăng nhập' })).toBeInTheDocument();
-    const link = screen.getByRole('link', { name: 'Mở trang gốc' });
+    const link = screen.getByRole('link', { name: 'Mở trang gốc: Đặc tả luồng đăng nhập' });
     expect(link).toHaveAttribute('href', 'https://x.atlassian.net/wiki/pages/1');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
@@ -67,7 +67,19 @@ describe('DocLinks', () => {
     );
     const failed = screen.getByRole('button', { name: '⚠ Trang bị khoá' });
     expect(failed).toHaveAttribute('title', 'Không có quyền đọc');
-    expect(screen.getAllByRole('link', { name: 'Mở trang gốc' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: /^Mở trang gốc:/ })).toHaveLength(2);
+  });
+
+  it('shows the first docs and a +N chip that opens the Tài liệu tab for the rest', () => {
+    render(
+      <WithDialogs>
+        <DocLinks card={withDocs(CONTEXT_DOCS)} limit={1} />
+      </WithDialogs>,
+    );
+    expect(screen.getByRole('button', { name: '📄 Jira' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '📄 Đặc tả luồng đăng nhập' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '+2 tài liệu' }));
+    expect(open).toHaveBeenCalledWith({ kind: 'doc', key: 'ABC-101', file: 'context/jira.md' });
   });
 
   it('opens the context file in the doc dialog', () => {

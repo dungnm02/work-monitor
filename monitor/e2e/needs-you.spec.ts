@@ -6,7 +6,7 @@ test('Cần bạn lists what needs you, and an action opens its dialog', async (
   await page.goto('/');
   const tray = page.getByRole('complementary', { name: 'Cần bạn' });
   await expect(tray).toBeVisible();
-  const action = tray.getByRole('button', { name: /^(Xem log|Xem diff|Xem & xác nhận|Log giờ)$/ }).first();
+  const action = tray.getByRole('button', { name: /^(Xem log|Xem diff|Xem & xác nhận|Log giờ|Mở thẻ) · / }).first();
   await expect(action).toBeVisible();
   await action.click();
   await expect(page.getByRole('dialog')).toBeVisible();

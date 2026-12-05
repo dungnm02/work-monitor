@@ -59,7 +59,11 @@ test('📋 Báo cáo opens the report; ⏳ Tiến trình lists finished work and
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   // 📝 Editor is a tracked request: it leaves a finished item in the panel (the fake editor command is `echo`).
-  await page.locator('article[data-key="ABC-102"]').getByRole('button', { name: 'Editor' }).click();
+  // It lives in the card drawer, not on the board card.
+  await page.locator('article[data-key="ABC-102"]').getByRole('button', { name: 'Bộ lọc danh sách đơn hàng' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Editor' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: /Tiến trình/ }).click();
   const panel = page.getByRole('complementary', { name: 'Tiến trình' });
   await expect(panel.getByText('Mở editor · ABC-102')).toBeVisible();
@@ -77,9 +81,12 @@ test('card: phase strip, step label, time badge, cached context and 📄 doc ren
   }
   await expect(card.getByText('Bước: Self test (P10)')).toBeVisible();
   await expect(card.getByText(/còn 3h \/ OE 8h/)).toBeVisible();
-  // The cached context replaces the BA link: its Confluence page is a 📄 doc now.
-  await expect(card.getByRole('button', { name: /Đặc tả luồng đăng nhập/ })).toBeVisible();
-  await expect(card.getByRole('button', { name: /analysis\.md/ })).toBeVisible();
+  // The board card shows 3 doc chips; the rest, the cached context included, are listed in the drawer's overview.
+  await expect(card.getByRole('button', { name: /^\+\d+ tài liệu$/ })).toBeVisible();
+  await card.getByRole('button', { name: 'Màn hình đăng nhập bằng SSO' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByRole('button', { name: /Đặc tả luồng đăng nhập/ })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: /analysis\.md/ })).toBeVisible();
 });
 
 test('card: ▶ suggested action asks for a note and Huỷ starts nothing; ⋯ menu groups by agent', async ({ page }) => {
@@ -95,10 +102,14 @@ test('card: ▶ suggested action asks for a note and Huỷ starts nothing; ⋯ m
   await page.keyboard.press('Escape');
 });
 
-test('card: 🔀 Diff and 📝 Editor render on the card with a worktree; ⏱ Giờ opens the worklog form', async ({ page }) => {
+test('card: 🔀 Diff renders on the card with a worktree, 📝 Editor only in the drawer; ⏱ Giờ opens the worklog form', async ({ page }) => {
   const withWorktree = page.locator('article[data-key="ABC-102"]');
   await expect(withWorktree.getByRole('button', { name: 'Diff' })).toBeVisible();
-  await expect(withWorktree.getByRole('button', { name: 'Editor' })).toBeVisible();
+  await expect(withWorktree.getByRole('button', { name: 'Editor' })).toHaveCount(0);
+  await withWorktree.getByRole('button', { name: 'Bộ lọc danh sách đơn hàng' }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: 'Editor' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: 'Giờ' }).click();
   await expect(page.getByRole('heading', { name: '⏱ Log giờ · ABC-101' })).toBeVisible();

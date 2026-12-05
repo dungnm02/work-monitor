@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-// The new board (/). ABC-101 lists 📄 analysis.md (shared fixture), so the doc dialog can open here.
+// The new board (/). ABC-101 lists 📄 analysis.md (shared fixture) in its card drawer, so the doc dialog can open here.
 const REPORT_TITLE_COPIED = 'Báo cáo estimate (đã copy)';
 const DOC_TITLE = 'analysis.md · ABC-101 (chỉ đọc)';
 
@@ -9,7 +9,8 @@ async function openReport(page: Page) {
 }
 
 async function openDoc(page: Page) {
-  await page.getByRole('button', { name: /analysis\.md/ }).click();
+  await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: 'Màn hình đăng nhập bằng SSO' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /analysis\.md/ }).click();
   await expect(page.getByRole('heading', { name: DOC_TITLE })).toBeVisible();
 }
 

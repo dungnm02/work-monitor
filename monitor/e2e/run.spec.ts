@@ -58,7 +58,10 @@ test.describe('run actions', () => {
   test('📝 Editor opens the worktree and the panel records it', async ({ page }) => {
     await page.goto('/');
     const card = page.locator('article[data-key="ABC-102"]');
-    await card.getByRole('button', { name: 'Editor' }).click();
+    await card.getByRole('button', { name: 'Bộ lọc danh sách đơn hàng' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Editor' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 
     await page.getByRole('button', { name: /Tiến trình/ }).click();
     const panel = page.getByRole('complementary', { name: 'Tiến trình' });

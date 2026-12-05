@@ -15,25 +15,37 @@ const card = (key: string, extra: Partial<Card> = {}): Card => ({ ...base, key, 
 const stateWith = (cards: Card[]): BoardState => ({ ...loadFixture(), cards });
 
 describe('needsYouItems', () => {
-  it('lists the reasons in priority order, each card once per reason', () => {
+  it('lists each card once, its reasons in priority order, rows in order of their first reason', () => {
     const cards = [
       card('A-1', { column: 'you', worktree: true, proposals: [{ issue: 'A-2', label: 'Implement', to: 'done' }] }),
-      card('A-2', { urgent: true, hasLog: true, column: 'you', time: { text: '', label: '', level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: '' }] } as Card['time'] & object }),
+      card('A-2', {
+        urgent: true,
+        hasLog: true,
+        column: 'you',
+        time: { text: '', label: '', level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: '' }] } as Card['time'] & object,
+      }),
     ];
-    const items = needsYouItems(cards).map((i) => `${i.tag}:${i.key}`);
-    expect(items).toEqual(['Agent hỏi quyền:A-2', 'Chờ bạn:A-1', 'Chờ bạn:A-2', 'Đề xuất Jira:A-1', 'Done chưa log giờ:A-2']);
+    const rows = needsYouItems(cards).map((i) => `${i.key}:${i.tags.map((t) => t.tag).join('+')}`);
+    expect(rows).toEqual(['A-2:Agent hỏi quyền+Đến lượt bạn+Done chưa log giờ', 'A-1:Đến lượt bạn+Đề xuất Jira']);
   });
 
-  it('picks the action per reason', () => {
+  it('picks the action per row, opening the card when its reasons offer none', () => {
     const cards = [
       card('W-1', { column: 'you', worktree: true, hasLog: true }),
       card('L-1', { column: 'you', hasLog: true }),
       card('N-1', { column: 'you' }),
       card('S-1', { silent: true }),
     ];
-    const actions = needsYouItems(cards).map((i) => i.action?.label ?? null);
-    // Rule order: the silent card (Có thể treo) comes before the two Chờ bạn cards.
-    expect(actions).toEqual([null, 'Xem diff', 'Xem log', null]);
+    const actions = needsYouItems(cards).map((i) => i.action.label);
+    // Rule order: the silent card (Có thể treo) comes before the Đến lượt bạn cards.
+    expect(actions).toEqual(['Mở thẻ', 'Xem diff', 'Xem log', 'Mở thẻ']);
+  });
+
+  it('keeps the action of the first reason that has one', () => {
+    const rows = needsYouItems([card('U-1', { urgent: true, hasLog: true, column: 'you', worktree: true })]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.action.label).toBe('Xem log');
+    expect(rows[0]?.tags).toHaveLength(2);
   });
 
   it('gives no item for a card that needs nothing', () => {
@@ -55,8 +67,8 @@ describe('NeedsYou', () => {
   it('shows the items and opens the matching dialog from the action button', () => {
     render(<NeedsYou state={stateWith([card('W-1', { column: 'you', worktree: true })])} />);
     const tray = screen.getByRole('complementary', { name: 'Cần bạn' });
-    expect(within(tray).getByText('Chờ bạn')).toBeInTheDocument();
-    fireEvent.click(within(tray).getByRole('button', { name: 'Xem diff' }));
+    expect(within(tray).getByText('Đến lượt bạn')).toBeInTheDocument();
+    fireEvent.click(within(tray).getByRole('button', { name: 'Xem diff · W-1' }));
     expect(openMock).toHaveBeenCalledWith({ kind: 'diff', key: 'W-1' });
   });
 

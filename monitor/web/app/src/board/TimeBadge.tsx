@@ -13,7 +13,8 @@ const LEVEL: Record<string, string> = {
 export function TimeBadge({ time }: { time: Time }) {
   const title = time.flags.map((f) => f.text).join('\n');
   return (
-    <span className={`${CHIP} max-w-full truncate whitespace-nowrap ${LEVEL[time.level] ?? 'bg-chip'}`} title={title}>
+    // The label wraps instead of truncating: a cut "quá hạn" hides the one word that says why the chip is red.
+    <span className={`${CHIP} max-w-full whitespace-normal !h-auto py-0.5 text-left ${LEVEL[time.level] ?? 'bg-chip'}`} title={title}>
       {time.label}
     </span>
   );
