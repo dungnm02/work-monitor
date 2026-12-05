@@ -18,15 +18,17 @@ export function DocLinks({ card }: { card: Card }) {
         const file = typeof d.file === 'string' ? d.file : null;
         if (file) {
           if (d.source !== 'context') {
+            // A stale doc keeps its single chip; ⚠ and the tooltip carry the reason (docs/09 §3).
+            const stale = typeof d.stale === 'string' ? d.stale : null;
             return (
               <button
                 key={`f:${file}`}
                 type="button"
                 className={DOC_BUTTON}
-                title={file}
+                title={stale ?? file}
                 onClick={() => open({ kind: 'doc', key: card.key, file })}
               >
-                <span className="truncate">{`📄 ${d.label || file}`}</span>
+                <span className="truncate">{`${stale !== null ? '⚠' : '📄'} ${d.label || file}`}</span>
               </button>
             );
           }

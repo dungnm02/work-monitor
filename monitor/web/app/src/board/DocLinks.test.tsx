@@ -80,6 +80,18 @@ describe('DocLinks', () => {
     expect(open).toHaveBeenCalledWith({ kind: 'doc', key: 'ABC-101', file: 'context/dac-ta.md' });
   });
 
+  it('marks a stale agent doc with ⚠ and shows the reason as tooltip', () => {
+    render(
+      <WithDialogs>
+        <DocLinks card={withDocs([{ label: 'PLAN.md', file: 'PLAN.md', stale: 'dựa trên analysis.md cũ' }])} />
+      </WithDialogs>,
+    );
+    const chip = screen.getByRole('button', { name: '⚠ PLAN.md' });
+    expect(chip).toHaveAttribute('title', 'dựa trên analysis.md cũ');
+    fireEvent.click(chip);
+    expect(open).toHaveBeenCalledWith({ kind: 'doc', key: 'ABC-101', file: 'PLAN.md' });
+  });
+
   it('does not link a context doc whose href is not http(s)', () => {
     const { container } = render(
       <WithDialogs>
