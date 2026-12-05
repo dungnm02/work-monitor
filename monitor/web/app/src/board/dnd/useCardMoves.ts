@@ -1,8 +1,17 @@
 import type { DragEndEvent } from '@dnd-kit/core';
 import type { Card } from '@work-monitor/shared';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, postJson } from '../../api/client';
 import { useToast } from '../../app/toast';
+
+export type CardMove = (key: string, column: string) => Promise<void>;
+// The board provides its move to the cards, so a card's ⋯ menu can move it without a drag. Outside the board: null.
+const CardMoveContext = createContext<CardMove | null>(null);
+export const CardMoveProvider = CardMoveContext.Provider;
+
+export function useCardMove(): CardMove | null {
+  return useContext(CardMoveContext);
+}
 
 // A move the user made that the server state does not show yet. `settled` = the server accepted it.
 interface Override {

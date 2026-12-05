@@ -4,6 +4,7 @@ import { ApiError, getJson, getText } from '../../api/client';
 import { type DialogProps, useDrawerWide } from '../../app/dialog';
 import { Doc } from '../../app/icons';
 import { PILL } from '../../app/ui';
+import { useBoardCard } from '../card/useBoardCard';
 import { splitDiff } from '../diff/parse';
 import { Markdown } from './Markdown';
 import { headings } from './sections';
@@ -35,6 +36,8 @@ function versionLabel(v: DocVersion): string {
 export function DocDialog({ request }: DialogProps<'doc'>) {
   const { key, file } = request;
   const wide = useDrawerWide();
+  // Why the doc is stale: the doc chip shows only ⚠ and a tooltip, which the keyboard cannot reach.
+  const staleReason = useBoardCard(key)?.docs.find((d) => d.file === file)?.stale;
   const [rev, setRev] = useState<string | null>(null);
   const [diff, setDiff] = useState(false);
   // context/ files keep their own cache and have no history (the server answers 400).
@@ -118,6 +121,7 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           </button>
         )}
       </header>
+      {staleReason && <p className="mb-4 text-sm font-semibold text-warn">{`⚠ ${staleReason}`}</p>}
       {rev && selected && (
         <div role="status" className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm ${OLD_TINT} mb-4`}>
           {`Đang xem bản cũ v${selected.n} — `}

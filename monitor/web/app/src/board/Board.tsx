@@ -2,7 +2,7 @@ import { type CollisionDetection, DndContext, PointerSensor, pointerWithin, rect
 import type { BoardState, Card } from '@work-monitor/shared';
 import { useMemo, useRef, useState } from 'react';
 import { Column } from './Column';
-import { useCardMoves } from './dnd/useCardMoves';
+import { CardMoveProvider, useCardMoves } from './dnd/useCardMoves';
 
 const DONE_KEY = 'wm.doneOpen';
 
@@ -47,7 +47,7 @@ const collide: CollisionDetection = (args) => {
 };
 
 export function Board({ state }: { state: BoardState }) {
-  const { cards, onDragEnd } = useCardMoves(useStableCards(state.cards));
+  const { cards, move, onDragEnd } = useCardMoves(useStableCards(state.cards));
   // A 5 px pull starts a drag, so a plain click on a button in the card still works.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const [doneOpen, setDoneOpenState] = useState(readDoneOpen);
@@ -64,20 +64,22 @@ export function Board({ state }: { state: BoardState }) {
   // 180px keeps four open columns plus two rails next to the 264px "Cần bạn" tray inside a 1280px window.
   const template = columns.map((c) => (c.rail ? '56px' : 'minmax(180px, 1fr)')).join(' ');
   return (
-    // No auto-scroll: a wide card dragged right overflows <main>, which then scrolled and slid the next rail under the pointer.
-    // The board fits the window and any point of a column takes the drop, so there is nothing to scroll to.
-    <DndContext sensors={sensors} collisionDetection={collide} autoScroll={false} onDragEnd={onDragEnd}>
-      <main className="grid gap-4 overflow-x-auto px-5 py-4" style={{ gridTemplateColumns: template }}>
-        {columns.map(({ col, colCards, rail }) => (
-          <Column
-            key={col}
-            col={col}
-            cards={colCards}
-            rail={rail}
-            done={col === 'done' ? { open: doneOpen, setOpen: setDoneOpen } : undefined}
-          />
-        ))}
-      </main>
-    </DndContext>
+    <CardMoveProvider value={move}>
+      {/* No auto-scroll: a wide card dragged right overflows <main>, which then scrolled and slid the next rail under the pointer.
+          The board fits the window and any point of a column takes the drop, so there is nothing to scroll to. */}
+      <DndContext sensors={sensors} collisionDetection={collide} autoScroll={false} onDragEnd={onDragEnd}>
+        <main className="grid gap-4 overflow-x-auto px-5 py-4" style={{ gridTemplateColumns: template }}>
+          {columns.map(({ col, colCards, rail }) => (
+            <Column
+              key={col}
+              col={col}
+              cards={colCards}
+              rail={rail}
+              done={col === 'done' ? { open: doneOpen, setOpen: setDoneOpen } : undefined}
+            />
+          ))}
+        </main>
+      </DndContext>
+    </CardMoveProvider>
   );
 }

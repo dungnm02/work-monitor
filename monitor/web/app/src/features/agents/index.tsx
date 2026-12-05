@@ -7,7 +7,7 @@ import { CloseButton } from '../../app/CloseButton';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
 import { Editor, Gear } from '../../app/icons';
 import { useToast } from '../../app/toast';
-import { BTN_GHOST, PILL } from '../../app/ui';
+import { BTN_SECONDARY, CARD_BTN, DIALOG_HEAD, PILL } from '../../app/ui';
 
 type Runner = Extract<NonNullable<BoardState['runner']>, { enabled: true }>;
 type HarnessInfo = { scoped?: boolean; summary?: string | null };
@@ -27,6 +27,15 @@ function draftOf(a: Agent): Draft {
     agent: a.agent ?? '',
     enabled: a.enabled ?? false,
   };
+}
+
+// The harnesses an enabled agent uses whose permissions the board cannot restrict, with the setup agent's declaration.
+function unscopedHarnesses(runner: Runner): { harness: string; info: HarnessInfo }[] {
+  const names = new Set((runner.agents ?? []).filter((a) => a.enabled).map((a) => a.harness ?? ''));
+  return [...names].flatMap((harness) => {
+    const info = runner.harnessInfo?.[harness] as HarnessInfo | undefined;
+    return info && !info.scoped ? [{ harness, info }] : [];
+  });
 }
 
 // One row: the controls keep what the user typed. The server state (SSE) does not overwrite them; only a refused save does.
@@ -71,8 +80,9 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
         <b>{agent.name}</b>
       </div>
       {agent.description && <div className="text-xs text-muted">{agent.description}</div>}
+      {info && !info.scoped && <div className="text-xs font-semibold text-you-line">⚠ quyền do harness</div>}
       <div>
-        <button type="button" className={`${BTN_GHOST} -ml-2 !px-2`} onClick={() => onEdit(agent.name)}>
+        <button type="button" className={`${BTN_SECONDARY} ${CARD_BTN}`} onClick={() => onEdit(agent.name)}>
           <Editor />
           Sửa skill
         </button>
@@ -104,6 +114,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
           Harness
           <select
             className="min-h-8"
+            aria-label={`Harness · ${agent.name}`}
             value={draft.harness}
             disabled={pending}
             onChange={(e) => void save({ ...draft, harness: e.target.value })}
@@ -122,6 +133,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
             className="w-[150px] max-w-full"
             placeholder="mặc định"
             maxLength={80}
+            aria-label={`Model · ${agent.name}`}
             value={draft.model}
             disabled={pending}
             onChange={(e) => setDraft({ ...draft, model: e.target.value })}
@@ -141,6 +153,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
             className="w-[150px] max-w-full"
             placeholder="mặc định"
             maxLength={64}
+            aria-label={`Agent của harness · ${agent.name}`}
             value={draft.agent}
             disabled={pending}
             onChange={(e) => setDraft({ ...draft, agent: e.target.value })}
@@ -163,13 +176,6 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
           Bật
         </label>
       </div>
-      {info && !info.scoped && (
-        <div className="rounded-xl bg-you px-3 py-2 text-xs font-semibold text-you-line">
-          ⚠️ Quyền do {agent.harness} tự quyết — board không giới hạn được (verify / đọc Jira / lệnh shell theo config của {agent.harness})
-          <br />
-          {info.summary ?? 'Chưa khai báo — chạy setup theo monitor/AGENT-SETUP.md'}
-        </div>
-      )}
     </div>
   );
 }
@@ -184,16 +190,25 @@ export function AgentsDialog(_: DialogProps<'agents'>) {
     refetchOnWindowFocus: false,
   });
   const runner = state?.runner?.enabled ? state.runner : null;
+  // The warning for a harness that cannot restrict its permissions is shown once here, for the enabled agents that use it.
+  const unscoped = runner ? unscopedHarnesses(runner) : [];
 
   return (
     <div className="flex flex-col gap-3 p-5">
-      <div className="flex items-center gap-3">
-        <h2 className="flex flex-1 items-center gap-2 text-[17px] font-bold">
+      <div className={DIALOG_HEAD}>
+        <div className="flex flex-1 items-center gap-2 text-[17px] font-bold">
           <Gear className="h-5 w-5" />
           Agents
-        </h2>
+        </div>
         <CloseButton onClick={close} />
       </div>
+      {unscoped.map(({ harness, info }) => (
+        <div key={harness} className="rounded-xl bg-you px-3 py-2 text-xs font-semibold text-you-line">
+          ⚠️ Quyền do {harness} tự quyết — board không giới hạn được (verify / đọc Jira / lệnh shell theo config của {harness})
+          <br />
+          {info.summary ?? 'Chưa khai báo — chạy setup theo monitor/AGENT-SETUP.md'}
+        </div>
+      ))}
       <p className="text-xs text-muted">Lưu theo máy (~/.work-monitor/agents.json). Model để trống = mặc định của CLI.</p>
       <div className="flex flex-col gap-3">
         {!runner && <p className="text-sm text-muted">Runner chưa bật</p>}

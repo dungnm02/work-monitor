@@ -11,7 +11,9 @@ test.describe('review card', () => {
     await expect(card.locator('span', { hasText: /^Review code$/ })).toBeVisible();
 
     await card.getByRole('button', { name: /Chạy agent/ }).click();
-    await expect(page.getByRole('menuitem')).toHaveCount(1);
+    // One agent action, then the Chuyển sang group with the five other columns.
+    await expect(page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem')).toHaveCount(5);
+    await expect(page.getByRole('menuitem')).toHaveCount(6);
     await page.getByRole('menuitem').first().click();
 
     const note = page.getByRole('dialog');
@@ -33,7 +35,7 @@ test.describe('review card', () => {
     await card.getByRole('button', { name: /Review Implement/ }).click();
 
     const drawer = page.getByRole('dialog');
-    await drawer.getByRole('tab', { name: 'Diff' }).click();
+    await drawer.getByRole('button', { name: 'Diff', exact: true }).first().click();
     await expect(drawer.getByRole('heading', { name: /Diff · ABC-112/ })).toBeVisible();
     await expect(drawer.getByText("theme = 'dark'", { exact: false })).toBeVisible();
   });

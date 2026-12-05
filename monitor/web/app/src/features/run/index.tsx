@@ -5,6 +5,8 @@ import { useDialogActions } from '../../app/dialog';
 import { Diff, Editor, Log, Play, Stop } from '../../app/icons';
 import { useToast } from '../../app/toast';
 import { BTN_PRIMARY, BTN_SECONDARY, CARD_BTN } from '../../app/ui';
+import { COLS } from '../../board/columns';
+import { useCardMove } from '../../board/dnd/useCardMoves';
 import { postTracked } from '../activity/store';
 import { jsonEqual, useBoardSelect } from './boardSelect';
 import { RunNoteDialog, type RunRequest } from './RunNoteDialog';
@@ -32,6 +34,7 @@ const runnerMenu = (state: BoardState): RunnerMenu | undefined =>
 const MENU = `${BTN_SECONDARY} ${CARD_BTN}`;
 const GROUP_LABEL = 'px-2.5 pt-2 pb-1 text-[11px] font-semibold uppercase text-muted';
 const SEPARATOR = 'my-1 h-px bg-line';
+const ITEM = 'cursor-pointer rounded-lg px-2.5 py-1.5 text-sm outline-none data-[highlighted]:bg-chip';
 
 function Btn({ onClick, title, primary, children }: { onClick: () => void; title?: string; primary?: boolean; children: ReactNode }) {
   return (
@@ -48,6 +51,8 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   const menu = useBoardSelect(runnerMenu, jsonEqual);
   const { open } = useDialogActions();
   const toast = useToast();
+  // Only on the board: the drawer is outside it and has no move (the card can still be dragged there).
+  const move = useCardMove();
   const [request, setRequest] = useState<RunRequest | null>(null);
   // A refused request stays on the activity row (⚠) and is toasted with the same reason (old board's toast).
   const tracked = (...args: Parameters<typeof postTracked>) =>
@@ -138,11 +143,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
     groups.set(a.skill, [...(groups.get(a.skill) ?? []), a]);
   }
   const item = (id: string, text: string, session?: 'new') => (
-    <DropdownMenu.Item
-      key={`${id}|${session ?? 'continue'}`}
-      onSelect={() => setRequest({ key, action: id, session })}
-      className="cursor-pointer rounded-lg px-2.5 py-1.5 text-sm outline-none data-[highlighted]:bg-chip"
-    >
+    <DropdownMenu.Item key={`${id}|${session ?? 'continue'}`} onSelect={() => setRequest({ key, action: id, session })} className={ITEM}>
       {text}
     </DropdownMenu.Item>
   );
@@ -175,6 +176,21 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
                 <DropdownMenu.Group aria-label="Phiên mới">
                   <DropdownMenu.Label className={GROUP_LABEL}>Phiên mới</DropdownMenu.Label>
                   {resumable.map((id) => item(id, `${label(id)} · phiên mới`, 'new'))}
+                </DropdownMenu.Group>
+              </>
+            )}
+            {move && (
+              <>
+                {(groups.size > 0 || resumable.length > 0) && <DropdownMenu.Separator className={SEPARATOR} />}
+                <DropdownMenu.Group aria-label="Chuyển sang">
+                  <DropdownMenu.Label className={GROUP_LABEL}>Chuyển sang</DropdownMenu.Label>
+                  {Object.entries(COLS)
+                    .filter(([col]) => col !== card.column)
+                    .map(([col, meta]) => (
+                      <DropdownMenu.Item key={col} onSelect={() => void move(key, col)} className={ITEM}>
+                        {meta.name}
+                      </DropdownMenu.Item>
+                    ))}
                 </DropdownMenu.Group>
               </>
             )}

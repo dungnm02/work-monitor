@@ -13,10 +13,11 @@ test('a card title opens the drawer on Tổng quan; Giờ shows the worklog form
   await page.locator(CARD).getByRole('button', { name: TITLE }).click();
 
   const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'true');
+  // The tabs are buttons; the selected one carries aria-current. The overview's own Giờ button comes after the tab row.
+  await expect(drawer.locator('[aria-current="page"]')).toHaveText('Tổng quan');
 
-  await drawer.getByRole('tab', { name: 'Giờ' }).click();
-  await expect(drawer.getByRole('tab', { name: 'Giờ' })).toHaveAttribute('aria-selected', 'true');
+  await drawer.getByRole('button', { name: 'Giờ', exact: true }).first().click();
+  await expect(drawer.locator('[aria-current="page"]')).toHaveText('Giờ');
   await expect(page.getByLabel('Số giờ')).toBeVisible();
 
   await drawer.getByRole('button', { name: 'Đóng' }).click();

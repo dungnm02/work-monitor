@@ -118,7 +118,7 @@ describe('WorklogDialog', () => {
   it('sends a typed remaining value as a number', async () => {
     await openDialog();
     fill('Số giờ', '1');
-    fill('Set remaining (giờ)', '0.5');
+    fill('Đặt lại còn lại (giờ) — để trống: tự tính', '0.5');
     fireEvent.click(screen.getByRole('button', { name: 'Ghi lên Jira' }));
     await vi.waitFor(() => expect(api.postJson).toHaveBeenCalled());
     expect(api.postJson.mock.calls[0]?.[1]).toMatchObject({ remaining: 0.5 });
@@ -185,14 +185,14 @@ describe('WorklogDialog', () => {
 
   it('a date change reloads the draft and keeps remaining and comment', async () => {
     await openDialog();
-    fill('Set remaining (giờ)', '2');
+    fill('Đặt lại còn lại (giờ) — để trống: tự tính', '2');
     fill('Comment', 'giữ nguyên');
     api.getJson.mockResolvedValue(draft({ date: '2026-11-30', hours: 3 }));
     fireEvent.change(screen.getByLabelText('Ngày'), { target: { value: '2026-11-30' } });
 
     await vi.waitFor(() => expect(screen.getByLabelText('Số giờ')).toHaveValue(3));
     expect(api.getJson).toHaveBeenLastCalledWith('/api/worklog-draft?key=ABC-101&date=2026-11-30', expect.anything(), expect.anything());
-    expect(screen.getByLabelText('Set remaining (giờ)')).toHaveValue(2);
+    expect(screen.getByLabelText('Đặt lại còn lại (giờ) — để trống: tự tính')).toHaveValue(2);
     expect(screen.getByLabelText('Comment')).toHaveValue('giữ nguyên');
   });
 });

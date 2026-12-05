@@ -13,3 +13,5 @@ export const CARD_BTN = '!min-h-8 !px-2.5 !text-xs';
 export const CARD_GHOST = `${BTN_GHOST} !min-h-8 !px-2 !text-xs`;
 // Backdrop of every dialog and drawer. The z-index stays at the call site: nested dialogs sit above their parent.
 export const OVERLAY = 'fixed inset-0 bg-[#2b2620]/30 dark:bg-black/50';
+// Header of a centred dialog: it stays at the top of the scroller while the body scrolls. The dialog root has p-5, hence the -m-5.
+export const DIALOG_HEAD = 'sticky top-0 z-10 -mx-5 -mt-5 flex items-center gap-3 bg-panel px-5 pb-2 pt-5';

@@ -4,6 +4,7 @@ import type { BoardState } from '@work-monitor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
+import { type CardMove, CardMoveProvider } from '../../board/dnd/useCardMoves';
 import { loadFixture, WithDialogs } from '../../board/test-utils';
 import { clearFinished, getActivityState, setActivityOpen } from '../activity/store';
 
@@ -53,13 +54,15 @@ function reviewCard(patch: Partial<CardData>): CardData {
   return abc101({ type: 'review', column: 'doing', actions: ['review'], suggest: 'review', resumable: [], ...patch });
 }
 
-function renderActions(card: CardData, state: BoardState | undefined = stateWith()) {
+function renderActions(card: CardData, state: BoardState | undefined = stateWith(), move: CardMove | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (state) client.setQueryData(STATE_KEY, state);
   return render(
     <QueryClientProvider client={client}>
       <WithDialogs>
-        <CardActions card={card} />
+        <CardMoveProvider value={move}>
+          <CardActions card={card} />
+        </CardMoveProvider>
       </WithDialogs>
     </QueryClientProvider>,
   );
@@ -173,6 +176,31 @@ describe('CardActions', () => {
     expect(within(menu).getByRole('menuitem', { name: '↻ Code' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Phân tích · phiên mới' })).toBeInTheDocument();
     expect(within(menu).queryByText('Review code')).toBeNull();
+  });
+
+  it('moves the card from the Chuyển sang group to a column it is not in', async () => {
+    const move = vi.fn(() => Promise.resolve());
+    renderActions(abc101({ column: 'todo' }), stateWith(), move);
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    const group = within(await screen.findByRole('menu')).getByRole('group', { name: 'Chuyển sang' });
+    expect(within(group).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'AI đang chạy',
+      'Chờ bạn',
+      'Bạn đang làm',
+      'Chờ người khác',
+      'Xong',
+    ]);
+
+    fireEvent.click(within(group).getByRole('menuitem', { name: 'Chờ bạn' }));
+
+    expect(move).toHaveBeenCalledWith('ABC-101', 'you');
+  });
+
+  it('has no Chuyển sang group where the card cannot be moved (outside the board)', async () => {
+    renderActions(abc101());
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).queryByRole('group', { name: 'Chuyển sang' })).toBeNull();
   });
 
   it('asks for a note before ▶ and posts the run once', async () => {

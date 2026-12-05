@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
 test('header: sprint, WIP, connection and 🔔 are there; ↻ reloads and answers with a toast', async ({ page }) => {
   await expect(page.getByTestId('sprint')).toContainText('Sprint 48 (mock)');
   await expect(page.getByText('Slot 2/2 · Review 1/1', { exact: true })).toBeVisible();
-  await expect(page.getByText('Đang kết nối')).toBeVisible();
+  await expect(page.getByText('Chưa đồng bộ Jira')).toBeVisible();
   // Permission is up to the browser: the bell only has to render and not raise a page error (see run.spec).
   await expect(page.getByRole('button', { name: /Bật thông báo|Đã bật|Bị chặn/ })).toBeVisible();
 
@@ -115,7 +115,7 @@ test('card: 🔀 Diff renders on the card with a worktree, 📝 Editor only in t
   await expect(page.getByRole('heading', { name: '⏱ Log giờ · ABC-101' })).toBeVisible();
   await expect(page.getByLabel('Log vào')).toHaveValue(/^ABC-1(09|14)$/);
   await expect(page.getByLabel('Số giờ')).toBeVisible();
-  await expect(page.getByLabel('Set remaining (giờ)')).toBeVisible();
+  await expect(page.getByLabel('Đặt lại còn lại (giờ) — để trống: tự tính')).toBeVisible();
   await expect(page.getByLabel('Comment')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: '⏱ Log giờ · ABC-101' })).toHaveCount(0);
@@ -134,7 +134,7 @@ test('transition: ABC-101 proposal opens the confirm dialog; closing it writes n
 
 test('days off: five Mon–Fri boxes of the week', async ({ page }) => {
   // The boxes live in the Capacity popover, closed until the trigger is clicked.
-  await page.getByRole('button', { name: 'Capacity tuần' }).click();
+  await page.getByRole('button', { name: /tuần này/ }).click();
   const boxes = page.locator('input[data-act="day-off"]');
   await expect(boxes).toHaveCount(5);
   for (const wd of ['T2', 'T3', 'T4', 'T5', 'T6']) {

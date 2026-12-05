@@ -1,6 +1,18 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import type { Card } from '@work-monitor/shared';
-import { Component, type ComponentType, createContext, lazy, type ReactNode, Suspense, useContext, useMemo, useState } from 'react';
+import {
+  Component,
+  type ComponentType,
+  createContext,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useBoardCard } from '../features/card/useBoardCard';
 import { CloseButton } from './CloseButton';
 import { BTN_GHOST, BTN_SECONDARY, OVERLAY } from './ui';
@@ -88,11 +100,33 @@ export function useDrawerWide(): boolean {
   return useContext(DrawerWideContext);
 }
 
+// Where focus goes when the dialog stack closes: back to the element that opened the first dialog. `tabSwitch`: the
+// last open came from inside a dialog (a drawer tab), so the selected tab keeps focus.
+interface FocusMemory {
+  trigger: HTMLElement | null;
+  tabSwitch: boolean;
+}
+const FocusMemoryContext = createContext<{ current: FocusMemory }>({ current: { trigger: null, tabSwitch: false } });
+
+// The element a dialog opens from. A menu item is about to unmount, so its ⋯ button (which owns the menu) is used instead.
+function triggerOf(active: Element | null): HTMLElement | null {
+  if (!(active instanceof HTMLElement)) return null;
+  const menuId = active.closest('[role="menu"]')?.id;
+  if (!menuId) return active;
+  return document.querySelector<HTMLElement>(`[aria-controls="${menuId}"]`) ?? active;
+}
+
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<DialogRequest | null>(null);
+  const focus = useRef<FocusMemory>({ trigger: null, tabSwitch: false });
   const actions = useMemo<DialogActions>(
     () => ({
-      open: (request) => setCurrent(request),
+      open: (request) => {
+        const active = document.activeElement;
+        const insideDialog = active instanceof HTMLElement && active.closest('[role="dialog"]') !== null;
+        focus.current = { trigger: insideDialog ? focus.current.trigger : triggerOf(active), tabSwitch: insideDialog };
+        setCurrent(request);
+      },
       // Closing shows the request the dialog was opened from, if any.
       close: () => setCurrent((prev) => (prev && 'back' in prev ? (prev.back ?? null) : null)),
     }),
@@ -100,7 +134,9 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   );
   return (
     <DialogActionsContext.Provider value={actions}>
-      <DialogStateContext.Provider value={current}>{children}</DialogStateContext.Provider>
+      <DialogStateContext.Provider value={current}>
+        <FocusMemoryContext.Provider value={focus}>{children}</FocusMemoryContext.Provider>
+      </DialogStateContext.Provider>
     </DialogActionsContext.Provider>
   );
 }
@@ -160,7 +196,8 @@ const TAB = 'min-h-9 flex-none whitespace-nowrap rounded-xl px-3 text-sm font-se
 const TAB_SELECTED = 'bg-chip text-text';
 const TAB_IDLE = 'text-muted hover:bg-chip';
 
-// The drawer's top: the card key and title, the wide toggle, the close button, and one tab per view of the card.
+// The drawer's top: the card's key and title (the dialog's name), the wide toggle, the close button, and one button per
+// view of the card. The selected view is marked with aria-current: a plain button row needs no tablist.
 function DrawerHeader({ request, wide, onToggleWide }: { request: CardScopedRequest; wide: boolean; onToggleWide: () => void }) {
   const { key } = request;
   const card = useBoardCard(key);
@@ -171,10 +208,7 @@ function DrawerHeader({ request, wide, onToggleWide }: { request: CardScopedRequ
   return (
     <div className="flex-none border-b border-line px-5 pb-2 pt-4">
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs font-semibold text-muted">{key}</div>
-          {card && <div className="truncate text-base font-bold">{card.title}</div>}
-        </div>
+        <Dialog.Title className="min-w-0 truncate text-base font-bold">{card ? `${key} · ${card.title}` : key}</Dialog.Title>
         <div className="flex flex-none items-start gap-1">
           <button type="button" aria-pressed={wide} aria-label={wide ? 'Thu nhỏ' : 'Mở rộng'} onClick={onToggleWide} className={BTN_GHOST}>
             {wide ? '⤡' : '⤢'}
@@ -183,15 +217,14 @@ function DrawerHeader({ request, wide, onToggleWide }: { request: CardScopedRequ
         </div>
       </div>
       {hasTab && (
-        <div role="tablist" className="mt-3 flex gap-1 overflow-x-auto">
+        <div className="mt-3 flex gap-1 overflow-x-auto">
           {tabs.map((tab) => {
             const selected = tab.kind === request.kind;
             return (
               <button
                 key={tab.kind}
                 type="button"
-                role="tab"
-                aria-selected={selected}
+                aria-current={selected ? 'page' : undefined}
                 onClick={() => open(tab.request)}
                 className={`${TAB} ${selected ? TAB_SELECTED : TAB_IDLE}`}
               >
@@ -239,9 +272,22 @@ function contentClass(request: DialogRequest, wide: boolean): string {
 // dialog and its queries abort. Closing unmounts it the same way.
 export function DialogHost() {
   const { current, close } = useDialog();
+  const focus = useContext(FocusMemoryContext);
   const [wide, setWide] = useState(readWide);
   const key = current ? JSON.stringify(current) : 'closed';
   const Current = current ? (DIALOGS[current.kind] as ComponentType<{ request: DialogRequest }>) : null;
+
+  // Radix leaves focus on <body> when the stack closes; the frame wait lets Radix finish its own focus move first.
+  useEffect(() => {
+    if (current) return;
+    const { trigger } = focus.current;
+    focus.current = { trigger: null, tabSwitch: false };
+    if (!trigger) return;
+    const frame = requestAnimationFrame(() => {
+      if (trigger.isConnected) trigger.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [current, focus]);
 
   const toggleWide = () => {
     const next = !wide;
@@ -260,8 +306,19 @@ export function DialogHost() {
       <Dialog.Portal>
         <Dialog.Overlay className={`${OVERLAY} z-40`} />
         {current && Current && (
-          <Dialog.Content className={contentClass(current, wide)} aria-describedby={undefined}>
-            <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>
+          <Dialog.Content
+            className={contentClass(current, wide)}
+            aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              // A tab switch remounts the dialog: the selected tab takes focus instead of the first control.
+              const tab = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[aria-current="page"]');
+              if (!focus.current.tabSwitch || !tab) return;
+              event.preventDefault();
+              tab.focus();
+            }}
+          >
+            {/* Card drawers name themselves with the card (DrawerHeader); the other dialogs are named by their kind. */}
+            {!('key' in current) && <Dialog.Title className="sr-only">{TITLES[current.kind]}</Dialog.Title>}
             <DrawerWideContext.Provider value={wide}>
               {'key' in current && <DrawerHeader request={current} wide={wide} onToggleWide={toggleWide} />}
               {/* One scroller per dialog. The margins keep its scrollbar off the rounded corners. */}

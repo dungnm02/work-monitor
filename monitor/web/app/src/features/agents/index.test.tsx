@@ -105,25 +105,25 @@ describe('AgentsDialog', () => {
   });
   afterEach(() => cleanup());
 
-  it('shows one row per skill with its actions and the harness warning', () => {
+  it('shows one row per skill with its actions, and the harness warning once at the top', () => {
     renderAgents();
 
     const reviewer = rowOf('reviewer');
     expect(within(reviewer).getByText('Review code', { selector: 'span' })).toBeInTheDocument();
-    expect(within(reviewer).getByText(/Quyền do claude tự quyết/)).toBeInTheDocument();
-    expect(within(reviewer).getByText(/Chưa khai báo — chạy setup theo monitor\/AGENT-SETUP.md/)).toBeInTheDocument();
+    expect(screen.getByText(/Quyền do claude tự quyết/)).toBeInTheDocument();
+    expect(screen.getByText(/Chưa khai báo — chạy setup theo monitor\/AGENT-SETUP.md/)).toBeInTheDocument();
+    expect(within(reviewer).getByText('⚠ quyền do harness')).toBeInTheDocument();
 
     // codex is scoped: no warning on its row.
-    expect(within(rowOf('requirement-analyzer')).queryByText(/Quyền do/)).toBeNull();
+    expect(within(rowOf('requirement-analyzer')).queryByText(/quyền do harness/)).toBeNull();
   });
-
   it('shows the no-action line and no controls for a skill without actions', () => {
     renderAgents();
 
     const planner = rowOf('plan-writer');
     expect(within(planner).getByText('Chưa có nút trên board')).toBeInTheDocument();
-    expect(within(planner).queryByLabelText('Harness')).toBeNull();
-    expect(within(planner).queryByLabelText('Model')).toBeNull();
+    expect(within(planner).queryByLabelText('Harness · plan-writer')).toBeNull();
+    expect(within(planner).queryByLabelText('Model · plan-writer')).toBeNull();
   });
 
   it('says so when there are no skills', () => {
@@ -135,7 +135,7 @@ describe('AgentsDialog', () => {
   it('saves the model on blur with the same body as the old board', async () => {
     renderAgents();
 
-    const model = within(rowOf('reviewer')).getByLabelText('Model');
+    const model = within(rowOf('reviewer')).getByLabelText('Model · reviewer');
     fireEvent.change(model, { target: { value: '  sonnet ' } });
     fireEvent.blur(model);
 
@@ -159,7 +159,7 @@ describe('AgentsDialog', () => {
     renderAgents();
 
     const row = rowOf('requirement-analyzer');
-    fireEvent.change(within(row).getByLabelText('Harness'), { target: { value: 'claude' } });
+    fireEvent.change(within(row).getByLabelText('Harness · requirement-analyzer'), { target: { value: 'claude' } });
     await waitFor(() =>
       expect(postMock).toHaveBeenLastCalledWith('/api/agents', {
         name: 'requirement-analyzer',
@@ -186,12 +186,12 @@ describe('AgentsDialog', () => {
     postMock.mockRejectedValueOnce(new ApiError(400, 'Model không hợp lệ: x y'));
     renderAgents();
 
-    const model = within(rowOf('requirement-analyzer')).getByLabelText('Model');
+    const model = within(rowOf('requirement-analyzer')).getByLabelText('Model · requirement-analyzer');
     fireEvent.change(model, { target: { value: 'x y' } });
     fireEvent.blur(model);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Model không hợp lệ: x y');
-    await waitFor(() => expect(within(rowOf('requirement-analyzer')).getByLabelText('Model')).toHaveValue('o3'));
+    await waitFor(() => expect(within(rowOf('requirement-analyzer')).getByLabelText('Model · requirement-analyzer')).toHaveValue('o3'));
   });
 
   it('opens the skill editor for the row with Sửa skill', async () => {

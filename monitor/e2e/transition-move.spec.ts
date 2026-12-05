@@ -5,7 +5,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 // The days-off boxes sit in the Capacity popover of the header.
 async function openCapacity(page: Page) {
-  await page.getByRole('button', { name: 'Capacity tuần' }).click();
+  await page.getByRole('button', { name: /tuần này/ }).click();
   // The popover is placed after it mounts: wait until its first day chip is on screen before a click.
   await expect(page.getByTitle('Ngày nghỉ', { exact: true }).first()).toBeInViewport();
 }

@@ -58,7 +58,7 @@ describe('ReportDialog', () => {
 
     await act(async () => screen.getByText('mở báo cáo').click());
 
-    expect(await screen.findByText('Báo cáo estimate (đã copy)')).toBeInTheDocument();
+    expect(await screen.findByText('Đã copy vào clipboard')).toBeInTheDocument();
     expect(screen.getByText(/ABC-101: 3h/)).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith('Báo cáo mẫu\nABC-101: 3h');
     expect(api.getText).toHaveBeenCalledWith('/api/report', expect.anything());
@@ -70,7 +70,7 @@ describe('ReportDialog', () => {
 
     await act(async () => screen.getByText('mở báo cáo').click());
 
-    expect(await screen.findByText('Báo cáo estimate (chưa copy được — chọn và copy tay)')).toBeInTheDocument();
+    expect(await screen.findByText('Chưa copy được — chọn và copy tay')).toBeInTheDocument();
     expect(screen.getByText(/ABC-101: 3h/).tagName).toBe('PRE');
   });
 
@@ -80,7 +80,21 @@ describe('ReportDialog', () => {
 
     await act(async () => screen.getByText('mở báo cáo').click());
 
-    expect(await screen.findByText('Báo cáo estimate (chưa copy được — chọn và copy tay)')).toBeInTheDocument();
+    expect(await screen.findByText('Chưa copy được — chọn và copy tay')).toBeInTheDocument();
+  });
+
+  it('the Copy button copies the report again and shows the new result', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockRejectedValueOnce(new Error('blocked')).mockResolvedValue(undefined);
+    setClipboard(writeText);
+    renderReport();
+
+    await act(async () => screen.getByText('mở báo cáo').click());
+    expect(await screen.findByText('Chưa copy được — chọn và copy tay')).toBeInTheDocument();
+
+    await act(async () => screen.getByRole('button', { name: 'Copy' }).click());
+
+    expect(await screen.findByText('Đã copy vào clipboard')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledTimes(2);
   });
 
   it('ignores a clipboard result that arrives after the dialog closed', async () => {
@@ -116,7 +130,7 @@ describe('ReportDialog', () => {
     await act(async () => screen.getByText('mở báo cáo').click());
 
     expect(await screen.findByText('Không tải được')).toBeInTheDocument();
-    expect(screen.queryByText('Báo cáo estimate (đã copy)')).not.toBeInTheDocument();
+    expect(screen.queryByText('Đã copy vào clipboard')).not.toBeInTheDocument();
   });
 });
 

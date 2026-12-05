@@ -10,10 +10,7 @@ export function CapacityBar({ cap }: { cap: Capacity }) {
   const warn = cap.warnings.length > 0;
   return (
     <Popover.Root>
-      <Popover.Trigger
-        aria-label="Capacity tuần"
-        className="relative inline-flex cursor-pointer items-center gap-2.5 rounded-2xl bg-bg px-3.5 py-2 text-left text-xs hover:brightness-95"
-      >
+      <Popover.Trigger className="relative inline-flex cursor-pointer items-center gap-2.5 rounded-2xl bg-bg px-3.5 py-2 text-left text-xs hover:brightness-95">
         <span
           className="grid h-9 w-9 flex-none place-content-center rounded-full"
           aria-hidden="true"
@@ -34,6 +31,7 @@ export function CapacityBar({ cap }: { cap: Capacity }) {
           <span
             role="img"
             aria-label={`${cap.warnings.length} cảnh báo capacity`}
+            title="Cảnh báo capacity"
             className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-content-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-on-accent"
           >
             {cap.warnings.length}

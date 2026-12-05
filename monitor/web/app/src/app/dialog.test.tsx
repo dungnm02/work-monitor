@@ -307,6 +307,12 @@ function OpenCard() {
 
 const TABS_OF_CARD = { docs: [{ label: 'analysis.md', file: 'analysis.md' }], hasLog: true, worktree: true };
 const PLAIN_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: false };
+
+// The drawer's tabs are plain buttons labelled by the view they open; the selected one has aria-current="page".
+const TAB_LABELS = ['Tổng quan', 'Tài liệu', 'Log', 'Diff', 'Giờ'];
+function tabButtons(): HTMLElement[] {
+  return screen.queryAllByRole('button').filter((button) => TAB_LABELS.includes(button.textContent ?? ''));
+}
 // A peer-review card: its patch lives in the runner repo, so it has no worktree.
 const PATCH_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: true };
 
@@ -320,9 +326,9 @@ describe('card drawer', () => {
     renderDrawer([TABS_OF_CARD]);
     fireEvent.click(screen.getByText('mở thẻ'));
 
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Tài liệu', 'Log', 'Diff', 'Giờ']);
-    expect(screen.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'true');
+    await screen.findByRole('button', { name: 'Giờ' });
+    expect(tabButtons().map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Tài liệu', 'Log', 'Diff', 'Giờ']);
+    expect(screen.getByRole('button', { name: 'Tổng quan' })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText('tổng quan ABC-101')).toBeInTheDocument();
   });
 
@@ -330,32 +336,56 @@ describe('card drawer', () => {
     renderDrawer([PLAIN_CARD]);
     fireEvent.click(screen.getByText('mở thẻ'));
 
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Giờ']);
+    await screen.findByRole('button', { name: 'Giờ' });
+    expect(tabButtons().map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Giờ']);
   });
 
   it('a review card with a patch shows Diff without a worktree', async () => {
     renderDrawer([PATCH_CARD]);
     fireEvent.click(screen.getByText('mở thẻ'));
 
-    const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Diff', 'Giờ']);
+    await screen.findByRole('button', { name: 'Giờ' });
+    expect(tabButtons().map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Diff', 'Giờ']);
   });
 
   it('the header shows the card key and title', async () => {
     renderDrawer([PLAIN_CARD]);
     fireEvent.click(screen.getByText('mở thẻ'));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: 'ABC-101 · Màn hình đăng nhập bằng SSO' });
     expect(dialog).toHaveTextContent('ABC-101');
     expect(dialog).toHaveTextContent('Màn hình đăng nhập bằng SSO');
+  });
+
+  it('closing the drawer gives focus back to the control that opened it', async () => {
+    renderDrawer([PLAIN_CARD]);
+    const opener = screen.getByText('mở thẻ');
+    opener.focus();
+    fireEvent.click(opener);
+    await screen.findByText('tổng quan ABC-101');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it('switching tabs keeps focus on the selected tab', async () => {
+    renderDrawer([PLAIN_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+    await screen.findByText('tổng quan ABC-101');
+
+    screen.getByRole('button', { name: 'Giờ' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Giờ' }));
+
+    expect(await screen.findByText('giờ ABC-101')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Giờ' })).toHaveFocus());
   });
 
   it('a card that left the board keeps its key and the tabs that need no card', async () => {
     renderDrawer([]);
     fireEvent.click(screen.getByText('mở thẻ'));
 
-    expect(await screen.findByRole('tab', { name: 'Giờ' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Giờ' })).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toHaveTextContent('ABC-101');
     expect(screen.queryByText('Màn hình đăng nhập bằng SSO')).not.toBeInTheDocument();
   });
@@ -365,11 +395,12 @@ describe('card drawer', () => {
     fireEvent.click(screen.getByText('mở thẻ'));
     await screen.findByText('tổng quan ABC-101');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Giờ' }));
+    screen.getByRole('button', { name: 'Giờ' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Giờ' }));
     expect(await screen.findByText('giờ ABC-101')).toBeInTheDocument();
     expect(screen.queryByText('tổng quan ABC-101')).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Giờ' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Tổng quan' })).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('button', { name: 'Giờ' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Tổng quan' })).not.toHaveAttribute('aria-current');
   });
 
   it('a global dialog stays a centered modal: no tab bar', async () => {
@@ -377,7 +408,7 @@ describe('card drawer', () => {
     fireEvent.click(screen.getByText('mở báo cáo'));
 
     expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(tabButtons()).toEqual([]);
   });
 
   it('a transition opened from the drawer shows no tab bar: none of the tabs is its view', async () => {
@@ -385,7 +416,7 @@ describe('card drawer', () => {
     fireEvent.click(screen.getByText('mở chuyển trạng thái'));
 
     expect(await screen.findByText('Cập nhật trạng thái sub-task · ABC-101')).toBeInTheDocument();
-    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(tabButtons()).toEqual([]);
   });
 
   it('the wide toggle fills the window and persists to localStorage', async () => {

@@ -1,10 +1,11 @@
+import * as Popover from '@radix-ui/react-popover';
 import type { BoardState } from '@work-monitor/shared';
 import { useEffect, useRef, useState } from 'react';
 import { postJson } from '../api/client';
 import { useDialogActions } from '../app/dialog';
 import { Gear, Refresh, Report } from '../app/icons';
 import { useToast } from '../app/toast';
-import { BTN_PRIMARY, BTN_SECONDARY } from '../app/ui';
+import { BTN_SECONDARY } from '../app/ui';
 import { ActivityButton } from '../features/activity';
 import { track } from '../features/activity/store';
 import { NotifyButton } from '../features/notify';
@@ -31,8 +32,8 @@ function WipChip({ wip }: { wip: BoardState['wip'] }) {
   );
 }
 
-// Which harness cannot restrict its own permissions gets a warning mark and a tooltip (as on the old board).
-// The full runner line is the tooltip, so the header stays on one row.
+// Which harness cannot restrict its own permissions gets a warning mark. The details open in a popover from a button,
+// so keyboard and touch users reach them too (a title tooltip on a span is not focusable).
 function RunnerPill({ runner }: { runner: Runner }) {
   const info = (runner.harnessInfo ?? {}) as Record<string, HarnessInfo | undefined>;
   const unscoped = [runner.harness, runner.reviewHarness].filter((h): h is string => !!h && !!info[h] && !info[h]?.scoped);
@@ -40,9 +41,23 @@ function RunnerPill({ runner }: { runner: Runner }) {
   const full = `▶ Runner: ${runner.harness}${mark(runner.harness)} · review: ${runner.reviewHarness}${mark(runner.reviewHarness)}`;
   const details = unscoped.map((h) => `${h}: quyền do harness tự quyết — ${info[h]?.summary || 'chưa khai báo (monitor/AGENT-SETUP.md bước 5b)'}`);
   return (
-    <span className={`${HEADER_CHIP} bg-chip text-muted`} title={[full, ...details].join('\n')}>
-      {`▶ ${runner.harness}${mark(runner.harness)}`}
-    </span>
+    <Popover.Root>
+      <Popover.Trigger className={`${HEADER_CHIP} bg-chip text-muted`}>{`▶ ${runner.harness}${mark(runner.harness)}`}</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          className="z-50 flex w-[min(420px,94vw)] flex-col gap-2 rounded-2xl border border-line bg-panel p-4 text-xs shadow-card"
+        >
+          <span className="font-semibold">{full}</span>
+          {details.map((line) => (
+            <span key={line} className="font-semibold text-warn">
+              {`⚠ ${line}`}
+            </span>
+          ))}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -54,7 +69,8 @@ function SyncChip({ state, connected }: { state: BoardState | undefined; connect
   const lastSync = lastDate && !Number.isNaN(lastDate.getTime()) ? lastDate : null;
   const pending = typeof jira.pending === 'number' ? jira.pending : 0;
 
-  const dot = !connected ? 'bg-danger' : syncing || !lastSync ? 'bg-warn' : 'bg-ok';
+  // Grey, not amber, when Jira never synced: amber reads as a connection still in progress.
+  const dot = !connected ? 'bg-danger' : syncing ? 'bg-warn' : lastSync ? 'bg-ok' : 'bg-line-strong';
   const hhmm = lastSync ? `${String(lastSync.getHours()).padStart(2, '0')}:${String(lastSync.getMinutes()).padStart(2, '0')}` : '';
   const text = !connected
     ? 'Mất kết nối — đang thử lại'
@@ -62,7 +78,7 @@ function SyncChip({ state, connected }: { state: BoardState | undefined; connect
       ? 'Đang đồng bộ…'
       : lastSync
         ? `Đồng bộ ${hhmm}${pending > 0 ? ` · ${pending} chờ gửi` : ''}`
-        : 'Đang kết nối';
+        : 'Chưa đồng bộ Jira';
   return (
     <span className={`${HEADER_CHIP} bg-chip text-muted`}>
       <span className={`inline-block h-2 w-2 rounded-full ${dot}`} aria-hidden="true" />
@@ -113,12 +129,12 @@ function RefreshButton({ state }: { state: BoardState | undefined }) {
   return (
     <button
       type="button"
-      className={BTN_PRIMARY}
+      className={BTN_SECONDARY}
       disabled={busy}
       title={pending ? `${pending} log giờ chờ gửi` : 'Tải lại sprint từ Jira'}
       onClick={() => void click()}
     >
-      <Refresh />
+      <Refresh className="h-4 w-4 text-accent" />
       {text}
     </button>
   );
@@ -173,7 +189,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
               onClick={() => open({ kind: 'agents' })}
             >
               <Gear />
-              <span className="hidden 2xl:inline">Agents</span>
+              <span className="hidden xl:inline">Agents</span>
             </button>
           )}
           <button
@@ -184,7 +200,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
             onClick={() => open({ kind: 'report' })}
           >
             <Report />
-            <span className="hidden 2xl:inline">Báo cáo</span>
+            <span className="hidden xl:inline">Báo cáo</span>
           </button>
           <ActivityButton />
           <LogDayButton />

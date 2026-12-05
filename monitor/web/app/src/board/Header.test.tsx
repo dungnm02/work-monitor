@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { BoardState } from '@work-monitor/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Header } from './Header';
 import { JiraBanner } from './JiraBanner';
@@ -41,7 +42,7 @@ describe('Header and banners', () => {
         <Header state={loadFixture()} connected />
       </WithDialogs>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Capacity tuần' }));
+    fireEvent.click(screen.getByRole('button', { name: /tuần này/ }));
     expect(screen.getByText('⚠ OE đã nhận vượt capacity')).toBeInTheDocument();
   });
 
@@ -64,9 +65,9 @@ describe('Header and banners', () => {
     expect(screen.getByRole('progressbar', { name: 'Đang đồng bộ' })).toBeInTheDocument();
   });
 
-  it('shows Đang kết nối when connected with no sync info yet', () => {
+  it('shows Chưa đồng bộ Jira when connected with no sync info yet', () => {
     render(<WithDialogs><Header state={loadFixture()} connected /></WithDialogs>);
-    expect(screen.getByText('Đang kết nối')).toBeInTheDocument();
+    expect(screen.getByText('Chưa đồng bộ Jira')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
@@ -111,5 +112,26 @@ describe('Header and banners', () => {
   it('renders nothing for the Jira banner when there is no error', () => {
     const { container } = render(<JiraBanner state={loadFixture()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the unscoped harness warning in a popover that the runner button opens', () => {
+    const runner = {
+      enabled: true,
+      repo: '/repo',
+      harness: 'opencode',
+      reviewHarness: 'claude',
+      harnesses: ['opencode', 'claude'],
+      harnessInfo: { opencode: { scoped: false, summary: null }, claude: { scoped: true, summary: null } },
+      actions: [],
+      agents: [],
+      running: [],
+    };
+    render(
+      <WithDialogs>
+        <Header state={{ ...loadFixture(), runner } as BoardState} connected />
+      </WithDialogs>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '▶ opencode ⚠️' }));
+    expect(screen.getByText(/opencode: quyền do harness tự quyết/)).toBeInTheDocument();
   });
 });

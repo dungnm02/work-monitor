@@ -182,13 +182,12 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
           />
         </label>
         <label className="flex flex-col gap-1.5 text-xs text-muted">
-          Set remaining (giờ)
+          Đặt lại còn lại (giờ) — để trống: tự tính
           <input
             type="number"
             step="0.25"
             min="0"
             max="999"
-            placeholder="trống = auto"
             value={form.remaining}
             onChange={(e) => set({ remaining: e.target.value })}
             className={FIELD}

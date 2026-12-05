@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STATE_KEY } from '../../api/useBoardState';
+import { loadFixture } from '../../board/test-utils';
 import { DocDialog } from './index';
 
 vi.mock('mermaid', () => ({ default: { initialize: vi.fn(), render: vi.fn() } }));
@@ -199,5 +201,19 @@ describe('DocDialog', () => {
 
     expect(await screen.findByRole('heading', { name: 'Jira' })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/doc/versions'))).toBe(false);
+  });
+  it('shows why a stale doc is stale as text, not only in the chip tooltip', async () => {
+    stubApi({ doc: '# Kết quả' });
+    const state = loadFixture();
+    const stale = { label: 'Kết quả', file: 'review-findings.md', stale: 'dựa trên analysis.md cũ' };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(STATE_KEY, { ...state, cards: state.cards.map((c) => (c.key === 'ABC-101' ? { ...c, docs: [stale] } : c)) });
+    render(
+      <QueryClientProvider client={client}>
+        <DocDialog request={{ kind: 'doc', key: 'ABC-101', file: 'review-findings.md' }} />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('⚠ dựa trên analysis.md cũ')).toBeInTheDocument();
   });
 });
