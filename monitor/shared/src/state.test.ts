@@ -52,6 +52,14 @@ describe('BoardStateSchema', () => {
     expect(BoardStateSchema.safeParse(state).success).toBe(true);
   });
 
+  it('keeps the stale reason of an agent doc (docs/09 §2.7)', () => {
+    const state = cloneFixture();
+    state.cards[0] = { ...state.cards[0], docs: [{ label: 'design.md', file: 'design.md', stale: 'dựa trên analysis.md cũ' }] };
+    const result = BoardStateSchema.safeParse(state);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.cards[0].docs[0]).toHaveProperty('stale', 'dựa trên analysis.md cũ');
+  });
+
   it('rejects an unknown doc source, card context status, or a non-boolean jira.context', () => {
     const doc = cloneFixture();
     doc.cards[0] = { ...doc.cards[0], docs: [{ label: 'x', file: 'context/x.md', source: 'other' }] };

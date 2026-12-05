@@ -5,8 +5,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { buildBoard, canMove, parsePhases, stallInfo, WIP_COLUMNS } = require('./lib/board');
+const { buildBoard, canMove, parsePhases, stallInfo, WIP_COLUMNS, staleOf } = require('./lib/board');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
+const docHistory = require('./lib/doc-history');
 const { adapterFromEnv } = require('./lib/jira');
 const { listAgents, saveAgent } = require('./lib/agents');
 const { parseSkill, applyEdits } = require('./lib/skill-form');
@@ -72,6 +73,8 @@ const DOC_ORDER = ['analysis.md', 'design.md', 'PLAN.md', 'implement-report.md',
 const DOC_FILE_RE = /^[\w-][\w.-]*\.md$/;
 const DOC_MAX = 200000;
 const DIFF_MAX = 1000000;
+const DOC_SHA_RE = /^[0-9a-f]{7,40}$/;
+const CONTEXT_NO_HISTORY = 'Tài liệu context không có lịch sử phiên bản';
 // Vendored third-party files (no CDN: the page holds the POST token). Fixed list, so no path from the URL reaches the disk.
 const VENDOR = { '/vendor/diff2html.min.js': 'text/javascript; charset=utf-8', '/vendor/diff2html.min.css': 'text/css; charset=utf-8' };
 function docsDir(card) {
@@ -82,20 +85,37 @@ function agentDocs(card) {
   let files = [];
   try { files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile() && DOC_FILE_RE.test(d.name)).map((d) => d.name); } catch { return []; }
   const rank = (f) => (DOC_ORDER.includes(f) ? DOC_ORDER.indexOf(f) : DOC_ORDER.length);
-  return files.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((f) => ({ label: f, file: f }));
+  return files.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((f) => {
+    const stale = staleOf(dir, f);
+    return { label: f, file: f, ...(stale && { stale }) };
+  });
 }
-// Returns the file text, or null when (key, file) is not one of the card's listed docs (blocks ../, absolute paths, other keys).
-function readDoc(key, file) {
+// The card when (key, file) is one of its listed docs: blocks ../, absolute paths and other keys.
+function cardDoc(key, file) {
   const card = cardFor(key);
-  if (!card || !card.docs.some((d) => d.file === file)) return null;
+  return card && card.docs.some((d) => d.file === file) ? card : null;
+}
+function docText(buf) {
+  const text = buf.subarray(0, DOC_MAX).toString('utf8');
+  return buf.length > DOC_MAX ? `${text}\n\n… (cắt bớt, file dài ${buf.length} byte)` : text;
+}
+// Returns the file text, or null when (key, file) is not one of the card's listed docs.
+// With `rev`: the file at that commit in the task's doc-history repo (docs/09 §3); context/ has no history.
+function readDoc(key, file, rev) {
+  const card = cardDoc(key, file);
+  if (!card) return null;
+  if (rev != null) {
+    if (!DOC_SHA_RE.test(rev)) throw new Error(`sha không hợp lệ: ${rev}`);
+    if (file.startsWith('context/')) throw new Error(CONTEXT_NO_HISTORY);
+    const buf = docHistory.show(docsDir(card), rev, file);
+    return buf ? docText(buf) : null;
+  }
   let buf;
   if (file.startsWith('context/')) buf = readContextFile(CONTEXT_ROOT, key, file.slice('context/'.length));
   else {
     try { buf = fs.readFileSync(path.join(docsDir(card), file)); } catch { return null; } // deleted or locked since listing
   }
-  if (!buf) return null;
-  const text = buf.subarray(0, DOC_MAX).toString('utf8');
-  return buf.length > DOC_MAX ? `${text}\n\n… (cắt bớt, file dài ${buf.length} byte)` : text;
+  return buf ? docText(buf) : null;
 }
 
 // Per harness: whether the board can restrict its permissions, and what the setup agent declared about its own config.
@@ -463,8 +483,27 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, name, ...skill });
     }
     if (req.method === 'GET' && url.pathname === '/api/doc') {
-      const text = readDoc(url.searchParams.get('key') || '', url.searchParams.get('file') || '');
+      const text = readDoc(url.searchParams.get('key') || '', url.searchParams.get('file') || '', url.searchParams.get('rev'));
       return send(res, text == null ? 404 : 200, text == null ? 'Không có file này' : text, 'text/plain; charset=utf-8');
+    }
+    // Version list of one agent doc, newest first, 20 per page (docs/09 §3). Not for context/ (own cache).
+    if (req.method === 'GET' && url.pathname === '/api/doc/versions') {
+      const file = url.searchParams.get('file') || '';
+      const card = cardDoc(url.searchParams.get('key') || '', file);
+      if (!card) return send(res, 404, { ok: false, reason: 'Không có file này' });
+      if (file.startsWith('context/')) return send(res, 400, { ok: false, reason: CONTEXT_NO_HISTORY });
+      return send(res, 200, docHistory.versions(docsDir(card), file, { skip: Number(url.searchParams.get('skip') || 0) }));
+    }
+    // Unified patch of one agent doc between two versions.
+    if (req.method === 'GET' && url.pathname === '/api/doc/diff') {
+      const file = url.searchParams.get('file') || '';
+      const from = url.searchParams.get('from') || '';
+      const to = url.searchParams.get('to') || '';
+      if (!DOC_SHA_RE.test(from) || !DOC_SHA_RE.test(to)) return send(res, 400, { ok: false, reason: 'sha không hợp lệ' });
+      const card = cardDoc(url.searchParams.get('key') || '', file);
+      if (!card) return send(res, 404, { ok: false, reason: 'Không có file này' });
+      if (file.startsWith('context/')) return send(res, 400, { ok: false, reason: CONTEXT_NO_HISTORY });
+      return send(res, 200, docHistory.diff(docsDir(card), file, from, to), 'text/plain; charset=utf-8');
     }
 
     if (req.method === 'POST') {

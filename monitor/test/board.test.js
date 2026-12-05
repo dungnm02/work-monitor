@@ -3,7 +3,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const fs = require('fs');
-const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo } = require('../lib/board');
+const os = require('os');
+const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } = require('../lib/board');
+const { ensureRepo, commitAll } = require('../lib/doc-history');
 const { suggestAction } = require('../lib/runner');
 
 const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));
@@ -693,4 +695,30 @@ test('confluenceUrls: Confluence URLs from a wiki string or ADF, deduped', () =>
   const adf = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a https://x.atlassian.net/wiki/x/AbC and https://x.atlassian.net/wiki/x/AbC' }] }] };
   assert.deepEqual(confluenceUrls(adf), ['https://x.atlassian.net/wiki/x/AbC']);
   assert.deepEqual(confluenceUrls('see https://x.atlassian.net/wiki/spaces/S/pages/2/B'), ['https://x.atlassian.net/wiki/spaces/S/pages/2/B']);
+});
+
+test('staleOf: based-on first line vs the newest commit of each input (docs/09 §2.7)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-board-stale-'));
+  ensureRepo(dir);
+  fs.writeFileSync(path.join(dir, 'analysis.md'), 'analysis v1');
+  const a1 = commitAll(dir, 'manual edits');
+  fs.writeFileSync(path.join(dir, 'PLAN.md'), 'plan v1');
+  const p1 = commitAll(dir, 'manual edits');
+  fs.writeFileSync(path.join(dir, 'design.md'), `<!-- based-on: analysis.md@${a1}, PLAN.md@${p1} -->\n# design`);
+  commitAll(dir, 'run 1 · design · needs-human');
+  assert.equal(staleOf(dir, 'design.md'), null, 'both inputs still at their recorded sha');
+
+  fs.writeFileSync(path.join(dir, 'analysis.md'), 'analysis v2');
+  commitAll(dir, 'manual edits');
+  assert.equal(staleOf(dir, 'design.md'), 'dựa trên analysis.md cũ');
+
+  // No based-on line, a missing doc, or an input with no history: never a flag.
+  fs.writeFileSync(path.join(dir, 'notes.md'), '# notes');
+  commitAll(dir, 'manual edits');
+  assert.equal(staleOf(dir, 'notes.md'), null);
+  assert.equal(staleOf(dir, 'missing.md'), null);
+  fs.writeFileSync(path.join(dir, 'other.md'), '<!-- based-on: gone.md@abc1234 -->\n');
+  commitAll(dir, 'manual edits');
+  assert.equal(staleOf(dir, 'other.md'), null);
+  assert.equal(staleOf(dir, '../secret.md'), null, 'no path traversal');
 });

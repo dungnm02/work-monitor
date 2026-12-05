@@ -24,9 +24,10 @@ export type Proposal = z.infer<typeof ProposalSchema>;
 
 // Agent docs are files (open in the doc dialog); Jira/Confluence links are external (http(s) only, checked by the UI).
 // source 'context' marks a cached task-context file (file under context/); its href is the original page, or null.
+// stale (agent docs only, server.js): the reason a based-on input changed since this doc was written (docs/09 §2.7).
 export const DocLinkSchema = z.union([
-  z.object({ label: z.string(), file: z.string(), href: z.string().nullish(), source: z.literal('context').optional(), error: z.string().optional() }).passthrough(),
-  z.object({ label: z.string(), href: z.string(), source: z.literal('context').optional(), error: z.string().optional() }).passthrough(),
+  z.object({ label: z.string(), file: z.string(), href: z.string().nullish(), source: z.literal('context').optional(), error: z.string().optional(), stale: z.string().optional() }).passthrough(),
+  z.object({ label: z.string(), href: z.string(), source: z.literal('context').optional(), error: z.string().optional(), stale: z.string().optional() }).passthrough(),
 ]);
 export type DocLink = z.infer<typeof DocLinkSchema>;
 

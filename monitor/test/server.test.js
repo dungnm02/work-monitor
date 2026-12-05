@@ -80,6 +80,81 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   assert.equal(await status('GET', `localhost:${port}`), 200);
 });
 
+test('doc history API + stale flag: rev, versions, diff, bad sha, context/ excluded, unknown file (docs/09 §3)', async (t) => {
+  const { ensureRepo, commitAll } = require('../lib/doc-history');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-doc-'));
+  const repo = path.join(tmp, 'repo');
+  const work = path.join(repo, '.agent-work', 'ABC-101');
+  ensureRepo(work);
+  const write = (f, text) => fs.writeFileSync(path.join(work, f), text);
+  write('analysis.md', '# analysis v1\n');
+  const a1 = commitAll(work, 'manual edits');
+  write('design.md', `<!-- based-on: analysis.md@${a1} -->\n# design v1\n`);
+  const d1 = commitAll(work, 'run 1 · design · needs-human');
+  write('analysis.md', '# analysis v2\n');
+  commitAll(work, 'manual edits');
+
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
+  const { base, card } = await startMock(t, events, { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const get = async (p) => {
+    const res = await fetch(base + p);
+    return [res.status, await res.text()];
+  };
+  const waitFor = async (check) => {
+    for (let i = 0; i < 100; i++) {
+      const c = await card('ABC-101');
+      const out = check(c);
+      if (out) return out;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.fail('condition not met');
+  };
+
+  // The doc chip carries the stale reason: design.md is based on analysis v1, the newest analysis commit is v2.
+  await waitFor((c) => c && c.docs.some((d) => d.file === 'design.md'));
+  let c = await card('ABC-101');
+  assert.equal(c.docs.find((d) => d.file === 'design.md').stale, 'dựa trên analysis.md cũ');
+  assert.equal(c.docs.find((d) => d.file === 'analysis.md').stale, undefined, 'no based-on line -> no flag');
+
+  // One old revision of an agent doc.
+  assert.deepEqual(await get(`/api/doc?key=ABC-101&file=design.md&rev=${d1}`), [200, '<!-- based-on: analysis.md@' + a1 + ' -->\n# design v1\n']);
+  assert.equal((await get('/api/doc?key=ABC-101&file=design.md&rev=not-a-sha'))[0], 400, 'bad sha');
+  assert.equal((await get(`/api/doc?key=ABC-101&file=design.md&rev=${'0'.repeat(40)}`))[0], 404, 'unknown commit');
+  assert.equal((await get(`/api/doc?key=ABC-101&file=nope.md&rev=${d1}`))[0], 404, 'unknown file');
+
+  // Version list, newest first, n from the oldest; skip pages.
+  const [vc, vtext] = await get('/api/doc/versions?key=ABC-101&file=design.md');
+  assert.equal(vc, 200);
+  const versions = JSON.parse(vtext);
+  assert.deepEqual(versions.map(({ sha, n, message }) => ({ sha, n, message })), [{ sha: d1, n: 1, message: 'run 1 · design · needs-human' }]);
+  assert.ok(versions[0].at, 'commit date');
+  assert.deepEqual(JSON.parse((await get('/api/doc/versions?key=ABC-101&file=design.md&skip=1'))[1]), []);
+  assert.equal((await get('/api/doc/versions?key=ABC-101&file=nope.md'))[0], 404, 'unknown file');
+
+  // Unified patch between two versions.
+  const [dc, patch] = await get(`/api/doc/diff?key=ABC-101&file=design.md&from=${a1}&to=${d1}`);
+  assert.equal(dc, 200);
+  assert.match(patch, /^\+<!-- based-on: analysis\.md@/m);
+  for (const q of [`from=not-a-sha&to=${d1}`, `from=${a1}&to=not-a-sha`, `from=${a1}`]) {
+    assert.equal((await get(`/api/doc/diff?key=ABC-101&file=design.md&${q}`))[0], 400, q);
+  }
+  assert.equal((await get(`/api/doc/diff?key=ABC-101&file=nope.md&from=${a1}&to=${d1}`))[0], 404, 'unknown file');
+
+  // context/ has its own cache and no history: 400 on every versioned route.
+  const ctx = await waitFor((x) => x && x.docs.some((d) => d.file === 'context/jira.md'));
+  assert.ok(ctx);
+  for (const p of [
+    `/api/doc?key=ABC-101&file=context/jira.md&rev=${d1}`,
+    '/api/doc/versions?key=ABC-101&file=context/jira.md',
+    `/api/doc/diff?key=ABC-101&file=context/jira.md&from=${a1}&to=${d1}`,
+  ]) {
+    assert.equal((await get(p))[0], 400, p);
+  }
+  c = await card('ABC-101');
+  assert.equal(c.docs.find((d) => d.file === 'context/jira.md').stale, undefined, 'context docs carry no stale flag');
+});
+
 test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');

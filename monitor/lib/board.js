@@ -1,5 +1,8 @@
 // Pure board logic: Jira issues + local events -> kanban columns, WIP rules, priority.
 'use strict';
+const fs = require('fs');
+const path = require('path');
+const { headOf } = require('./doc-history');
 
 const COLUMNS = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
 const WIP_COLUMNS = new Set(['ai', 'you', 'doing']);
@@ -416,10 +419,37 @@ function baLinks(description) {
   return urls.map((href, i) => ({ label: urls.length > 1 ? `BA ${i + 1}` : 'BA', href }));
 }
 
+// A doc is stale when its first line `<!-- based-on: analysis.md@<sha>, … -->` names an input
+// whose newest commit is no longer that sha (docs/09-context-and-versioning.md §2.7).
+// No such line, an unknown input, or no history -> null (never warn by guess).
+function staleOf(dir, file) {
+  let text;
+  try {
+    if (!file || file.includes('\0') || path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) return null;
+    text = fs.readFileSync(path.join(dir, file), 'utf8');
+  } catch {
+    return null;
+  }
+  const m = /^<!--\s*based-on:\s*(.*?)\s*-->$/.exec(text.split(/\r?\n/, 1)[0]);
+  if (!m) return null;
+  const stale = [];
+  for (const part of m[1].split(',')) {
+    const at = part.lastIndexOf('@');
+    if (at < 1) continue;
+    const input = part.slice(0, at).trim();
+    const sha = part.slice(at + 1).trim();
+    if (!input || !sha) continue;
+    let head;
+    try { head = headOf(dir, input); } catch { continue; }
+    if (head && !head.startsWith(sha) && !stale.includes(input)) stale.push(input);
+  }
+  return stale.length ? `dựa trên ${stale.join(', ')} cũ` : null;
+}
+
 // Task key from a git branch name, e.g. feature/ABC-123-login -> ABC-123.
 function taskKeyFromBranch(branch) {
   const m = /([A-Za-z][A-Za-z0-9]+-\d+)/.exec(branch || '');
   return m ? m[1].toUpperCase() : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks, confluenceUrls };
+module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks, confluenceUrls, staleOf };
