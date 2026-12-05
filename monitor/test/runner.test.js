@@ -11,6 +11,7 @@ const { writeContext } = require('../lib/task-context');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function tempRepo() {
   // realpath: Windows os.tmpdir() may be an 8.3 short path (MANH~1.DUN); git reports the long one.
@@ -139,6 +140,15 @@ test('actions: exactly the seven lean actions, review runs on the review harness
   assert.equal(ACTIONS.review.skill, 'reviewer');
   assert.equal(ACTIONS.review.review, true);
   assert.ok(!ACTIONS.implement.review);
+});
+
+test('inputs: the hand-off chain of docs/09 §2.3, review per target', () => {
+  assert.deepEqual(ACTIONS.analyze.inputs, ['context/']);
+  assert.deepEqual(ACTIONS.options.inputs, ['analysis.md']);
+  assert.deepEqual(ACTIONS.design.inputs, ['analysis.md']);
+  assert.deepEqual(ACTIONS.plan.inputs, ['design.md', 'analysis.md']);
+  assert.deepEqual(ACTIONS.implement.inputs, ['PLAN.md']);
+  assert.equal(ACTIONS['test-checklist'].inputs, undefined, 'not in the §2.3 table');
 });
 
 test('reviewTarget: the reviewer target, else the writer skill, else the phase', () => {
@@ -305,10 +315,10 @@ test('prompt carries the Jira site + issue URL only for doc-reading actions with
   const analyze = p(ACTIONS.analyze, 'https://site.atlassian.net/');
   assert.match(analyze, /^Jira site \(use as cloudId\): site\.atlassian\.net$/m);
   assert.match(analyze, /^Jira issue: https:\/\/site\.atlassian\.net\/browse\/ABC-1$/m);
-  assert.doesNotMatch(p(ACTIONS.analyze, null), /Jira site/);
+  assert.doesNotMatch(p(ACTIONS.analyze, null), /Jira site|Jira issue/);
   assert.doesNotMatch(p(ACTIONS.implement, 'https://site.atlassian.net'), /Jira site/);
   assert.match(p(ACTIONS.plan, 'https://site.atlassian.net'), /^Jira issue: /m,'plan agents get the issue link too (WM-23)');
-  assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira/);
+  assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira site|Jira issue/);
 });
 
 test('prompt: skill is referenced by path, inlined only when the adapter needs it', () => {
@@ -340,6 +350,29 @@ test('prompt: a resume for an adapter without sessionNotFound keeps the task key
   assert.doesNotMatch(buildPrompt({ ...base, inlineSkill: true }), /SKILL BODY/, 'inlineSkill never re-sends the text on resume');
 });
 
+test('prompt: primary inputs, fallback and the based-on line copied from Current versions', () => {
+  const versions = ['analysis.md@aaaaaaa', 'design.md@bbbbbbb'];
+  const p = (action, extra = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, ...extra });
+  const plan = p(ACTIONS.plan, { versions });
+  assert.match(plan, /^Primary inputs: design\.md, analysis\.md \(in \.agent-work\/ABC-1\/\)\.$/m);
+  assert.match(plan, /^Fallback: context\/; open it only when a primary input is missing or does not answer something\.$/m);
+  assert.match(plan, /^Current versions: analysis\.md@aaaaaaa, design\.md@bbbbbbb$/m);
+  assert.ok(plan.includes('Write <!-- based-on: analysis.md@aaaaaaa, design.md@bbbbbbb --> as the first line of every doc you write.'));
+  assert.match(p(ACTIONS.analyze), /^Fallback: the Jira \/ Confluence tools \(MCP\)/m);
+  assert.match(p(ACTIONS.implement), /^Fallback: design\.md/m);
+  assert.match(p(ACTIONS['test-checklist']), /^Skill input: ABC-1 mode=checklist$/m);
+  assert.doesNotMatch(p(ACTIONS['test-checklist']), /Primary inputs|Current versions|based-on/, 'not in the §2.3 table');
+  assert.doesNotMatch(p(ACTIONS.plan), /Current versions|based-on/, 'no history yet -> no version line');
+});
+
+test('prompt: a resumed session gets the delta lines too, never the skill text', () => {
+  const deltas = ['This is a re-review. Old findings in review-design.md.', 'analysis.md has changed; see changes/analysis.md.diff.'];
+  const p = buildPrompt({ skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.design, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, resume: true, versions: ['analysis.md@aaaaaaa'], deltas });
+  assert.match(p, /^This is a re-review\. Old findings in review-design\.md\.$/m);
+  assert.match(p, /^analysis\.md has changed; see changes\/analysis\.md\.diff\.$/m);
+  assert.doesNotMatch(p, /SKILL BODY|Current versions|Primary inputs/);
+});
+
 test('run creates a task worktree + branch, passes the skill via stdin, emits start/end with status', async () => {
   const { root, repo, events, ended, runner } = setup();
   const info = await runner.start({ key: 'ABC-101', title: 'Màn hình đăng nhập', action: 'analyze', note: 'BA doc: https://wiki/x' });
@@ -360,6 +393,117 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   assert.equal(end.status.step, 'P5');
   assert.match(runner.logTail('ABC-101'), /fake agent done/);
   assert.equal(runner.isRunning('ABC-101'), false);
+});
+
+test('history: manual edits and numbered run commits with action, target and status', async () => {
+  const { repo, runner, events } = setup();
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-130-x');
+  const work = path.join(repo, '.agent-work', 'ABC-130');
+  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const subjects = () => git(work, 'log', '--format=%s').split('\n');
+  await runner.start({ key: 'ABC-130', title: 'x', action: 'analyze' });
+  await waitEnds(1);
+  assert.ok(subjects().includes('manual edits'), 'pre-run state committed');
+  assert.ok(subjects().includes('run 1 · analyze · needs-human'));
+  await runner.start({ key: 'ABC-130', title: 'x', action: 'review', target: 'design' });
+  await waitEnds(2);
+  assert.ok(subjects().includes('run 2 · review(design) · needs-human'), 'target in the message');
+});
+
+test('review prompt: primary inputs per target, fallback only where the table has one', async () => {
+  const { repo, runner, events } = setup();
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-131-x');
+  const work = path.join(repo, '.agent-work', 'ABC-131');
+  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const prompts = [];
+  for (const [i, target] of ['design', 'plan', 'code'].entries()) {
+    await runner.start({ key: 'ABC-131', title: 'x', action: 'review', target });
+    await waitEnds(i + 1);
+    prompts.push(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'));
+  }
+  assert.match(prompts[0], /^Primary inputs: design\.md, analysis\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
+  assert.match(prompts[0], /^Fallback: context\/ \(only to check the original AC\);/m);
+  assert.match(prompts[1], /^Primary inputs: PLAN\.md, design\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
+  assert.match(prompts[1], /^No fallback: the primary inputs are enough\.$/m);
+  assert.match(prompts[2], /^Primary inputs: diff\.patch, PLAN\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
+  assert.match(prompts[2], /^No fallback: the primary inputs are enough\.$/m);
+});
+
+test('re-review: the previous review commit yields changes/<doc>.diff and a re-review prompt', async () => {
+  const DOC_FAKE = `
+const fs = require('fs');
+const path = require('path');
+const [, file, text] = process.argv;
+let d = '';
+process.stdin.on('data', (c) => d += c).on('end', () => {
+  const key = /Task key: (\\S+)/.exec(d)[1];
+  const dir = path.join('.agent-work', key);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'prompt.txt'), d);
+  fs.writeFileSync(path.join(dir, file), text);
+  fs.appendFileSync(path.join(dir, 'status.jsonl'), JSON.stringify({ skill: 'reviewer', status: 'needs-human', step: 'P4' }) + '\\n');
+});`;
+  const { repo, runner, events } = setup({ commandFor: () => ({ cmd: process.execPath, args: ['-e', DOC_FAKE, 'review-design.md', 'review v1\n'] }) });
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-132-x');
+  const work = path.join(repo, '.agent-work', 'ABC-132');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'design.md'), 'design v1\n');
+  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+
+  await runner.start({ key: 'ABC-132', title: 'x', action: 'review', target: 'design' });
+  await waitEnds(1);
+  assert.doesNotMatch(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /re-review/);
+  fs.writeFileSync(path.join(work, 'design.md'), 'design v2\n');
+  await runner.start({ key: 'ABC-132', title: 'x', action: 'review', target: 'design' });
+  await waitEnds(2);
+
+  const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^This is a re-review\. The old findings are in \.agent-work\/ABC-132\/review-design\.md; the changes since that review are in \.agent-work\/ABC-132\/changes\/\./m);
+  const patch = fs.readFileSync(path.join(work, 'changes', 'design.md.diff'), 'utf8');
+  assert.match(patch, /^-design v1$/m);
+  assert.match(patch, /^\+design v2$/m);
+  assert.ok(git(work, 'log', '--format=%s').split('\n').includes('run 1 · review(design) · needs-human'));
+});
+
+test('stale re-run: changes/<input>.diff when the doc was based on an older input', async () => {
+  const { ensureRepo, commitAll } = require('../lib/doc-history');
+  const { repo, runner, events } = setup();
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-133-x');
+  const work = path.join(repo, '.agent-work', 'ABC-133');
+  fs.mkdirSync(work, { recursive: true });
+  ensureRepo(work);
+  fs.writeFileSync(path.join(work, 'analysis.md'), 'analysis v1\n');
+  const old = commitAll(work, 'run 1 · analyze · needs-human');
+  fs.writeFileSync(path.join(work, 'design.md'), `<!-- based-on: analysis.md@${old} -->\n# design\n`);
+  fs.writeFileSync(path.join(work, 'analysis.md'), 'analysis v2\n');
+
+  await runner.start({ key: 'ABC-133', title: 'x', action: 'design' });
+  while (!events.some((e) => e.event === 'run-end')) await sleep(20);
+
+  const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^Current versions: analysis\.md@[0-9a-f]{40}$/m);
+  assert.match(prompt, /^Write <!-- based-on: analysis\.md@[0-9a-f]{40} --> as the first line of every doc you write\.$/m);
+  assert.match(prompt, /^analysis\.md has changed since this doc was built on it; the diff is in \.agent-work\/ABC-133\/changes\/analysis\.md\.diff\./m);
+  const patch = fs.readFileSync(path.join(work, 'changes', 'analysis.md.diff'), 'utf8');
+  assert.match(patch, /^-analysis v1$/m);
+  assert.match(patch, /^\+analysis v2$/m);
+  assert.ok(git(work, 'log', '--format=%s').split('\n').includes('run 2 · design · needs-human'), 'n counts the previous run commit');
+});
+
+test('history: a git failure is logged in the run log, never fails the run', async () => {
+  const { ensureRepo } = require('../lib/doc-history');
+  const { repo, runner, events } = setup();
+  git(repo, 'switch', '-q', '-c', 'feature/ABC-134-x');
+  const work = path.join(repo, '.agent-work', 'ABC-134');
+  fs.mkdirSync(work, { recursive: true });
+  ensureRepo(work);
+  fs.writeFileSync(path.join(work, '.git', 'index.lock'), ''); // git add / commit now fail
+  const info = await runner.start({ key: 'ABC-134', title: 'x', action: 'analyze' });
+  while (!events.some((e) => e.event === 'run-end')) await sleep(20);
+  let log = '';
+  for (let i = 0; i < 50 && !/# history:/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await sleep(20); }
+  assert.match(log, /# history: /);
+  assert.equal(events.find((e) => e.event === 'run-end').exitCode, 0);
 });
 
 test('run-end carries promptChars and usage; usage is omitted when the harness returns none', async () => {
@@ -903,7 +1047,6 @@ test('config: RUNNER_LOCAL_FILES is split on any whitespace', () => {
 // Prints once, then sleeps until killed: a run that goes silent.
 const SLEEPY = "console.log('started');setInterval(()=>{},1000);";
 const sleepyCommand = () => ({ cmd: process.execPath, args: ['-e', SLEEPY] });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('silence: no output for silentMin -> running() says silent, but the run is not killed', async (t) => {
   const { runner, ended } = setup({ commandFor: sleepyCommand, config: { silentMin: 0.01 } }); // 0.6 s
