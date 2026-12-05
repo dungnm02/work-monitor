@@ -14,6 +14,7 @@ module.exports = {
   // Permissions: observed, per-run config (OPENCODE_CONFIG_CONTENT) did not override the global rules and OPENCODE_CONFIG hung, so the board cannot scope them.
   permissions: { scoped: false, inspect: 'run `opencode debug config` (read-only): the permissions rules for edit, shell and MCP tools' },
   sessions: 'harness',
+  // No inlineSkill: observed on 2.4.5 that opencode reads <skillDir>/SKILL.md outside the worktree, so the prompt keeps the pointer.
   sessionId: (output) => {
     const m = SESSION_ID.exec(output || '');
     return m ? m[1] : null;
@@ -41,7 +42,8 @@ module.exports = {
       return line;
     }
   },
-  // Sums every step's tokens; the shape is OpenCode's step-finish part (input excludes cache), not yet checked on a real run.
+  // Sums every step's tokens; output includes reasoning, so it compares with Claude's output count.
+  // The shape is OpenCode's step-finish part (input excludes cache), not yet checked on a real run.
   usage(text) {
     const token = (n) => (Number.isFinite(n) ? n : 0);
     let found = false;
@@ -53,7 +55,7 @@ module.exports = {
       if (!t) continue;
       found = true;
       sum.input += token(t.input);
-      sum.output += token(t.output);
+      sum.output += token(t.output) + token(t.reasoning);
       sum.cacheRead += token(t.cache && t.cache.read);
     }
     return found ? sum : null;

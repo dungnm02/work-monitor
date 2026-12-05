@@ -20,6 +20,7 @@
 //   sessionNotFound(text, id)  optional, true when a resume failed because the session is gone -> runner retries once with a new session
 //   usageLimit(text)     optional, { resets } when the output is a quota-limit message, otherwise null
 //   usage(text)          optional, { input, output, cacheRead } token counts from the run output, otherwise null
+//   inlineSkill          optional, true = the adapter cannot read the skill folder outside the worktree, so the prompt carries the skill text itself
 //   hook                 optional, the harness's hook system (installer, doctor and hooks/harness-hook.js read it):
 //     file(env, home)    -> absolute path of the settings file the installer edits
 //     events             { <native hook_event_name>: 'prompt' | 'waiting' | 'stop' }

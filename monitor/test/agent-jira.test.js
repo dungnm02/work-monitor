@@ -79,6 +79,22 @@ test('sync: exit 0 without writing the sprint file -> syncError', async () => {
   assert.match(a.syncState().syncError, /không cập nhật/);
 });
 
+test('sync: a JSON-log harness gets the agent text in sync.log, not raw JSON events', async () => {
+  const file = tmpFile();
+  const logFile = path.join(path.dirname(file), 'sync.log');
+  let onDone;
+  const finished = new Promise((r) => { onDone = r; });
+  const fake = "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{console.log(JSON.stringify({type:'system'}));console.log(JSON.stringify({type:'result',result:'sync done'}));require('fs').writeFileSync(process.env.WM_SPRINT,JSON.stringify({sprint:null,issues:[]}));});";
+  const commandFor = () => ({ cmd: process.execPath, args: ['-e', fake], env: { WM_SPRINT: file } });
+  const a = agentAdapter({ file, harness: 'claude', commandFor, onDone });
+  a.sync();
+  await finished;
+  let log = '';
+  for (let i = 0; i < 50 && !/sync done/.test(log); i++) { await new Promise((r) => setTimeout(r, 20)); log = fs.readFileSync(logFile, 'utf8'); }
+  assert.match(log, /^sync done$/m);
+  assert.doesNotMatch(log, /"type":"result"/);
+});
+
 test('sync: a harness that cannot start -> syncError from the spawn error', async () => {
   const file = tmpFile();
   let onDone;

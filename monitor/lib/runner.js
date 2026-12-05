@@ -99,9 +99,18 @@ function jiraLines(action, jiraBase, key) {
 
 const HEADLESS = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
 
-// A resumed session already holds the skill text: send only the new input.
-function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, jiraBase, contextAt, resume }) {
-  if (resume) return [HEADLESS, note ? `Note from the human:\n${note}` : ''].filter((l) => l !== '').join('\n');
+// A resumed session already holds the skill text: send only the new input. An adapter without
+// sessionNotFound (OpenCode silently creates a missing session) also gets the task key and the
+// one-line skill pointer again, so the resumed run still knows its task; never the skill text.
+function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, jiraBase, contextAt, resume, resumeKey }) {
+  if (resume) {
+    return [
+      HEADLESS,
+      resumeKey ? `Task key: ${key}` : '',
+      note ? `Note from the human:\n${note}` : '',
+      resumeKey ? `Follow the skill instructions in ${path.join(skillDir, 'SKILL.md')}. Read it first.` : '',
+    ].filter((l) => l !== '').join('\n');
+  }
   return [
     HEADLESS,
     `Task key: ${key}`,
@@ -400,7 +409,8 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const skillText = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
     const inlineSkill = !!(adapter && adapter.inlineSkill);
     const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt });
-    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true });
+    // An adapter without sessionNotFound cannot tell a pruned session from a new one: keep the key + pointer on resume.
+    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !(adapter && adapter.sessionNotFound) });
     // The skill folder sits outside the worktree: --add-dir lets the agent read the files bundled with the skill.
     const runAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, dirs: [skillDir], extraTools: config.extraTools || [] };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
@@ -424,7 +434,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const base = { source: 'runner', task: key, repo: path.basename(config.repo), cwd: dir, action: actionId, harness };
     appendEvent({ ...base, event: 'run-start' });
 
-    const run = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt, sessionId: null };
+    const run = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt, sessionId: null, sentChars: 0 };
     runs.set(key, run);
     // In-memory tail: the log stream is still flushing when 'close' fires, so reading the file would race.
     // shortcut: only the last 4000 chars are scanned; a limit line followed by >4KB of output is missed — raise if seen.
@@ -485,24 +495,26 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const spawnOnce = (s, note) => {
       resetUsage();
       const cmd = commandFor(harness, runAction, process.platform, s);
+      const stdinText = s && s.resume ? resumePrompt : prompt;
       out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
+      run.sentChars = stdinText.length; // run-end reports the prompt actually sent, not always the fresh one
       run.child = child;
       run.lastOutputAt = now();
       tail = '';
       const keep = (chunk) => {
         run.lastOutputAt = now();
         tail = (tail + chunk).slice(-4000);
-        scanUsage(chunk);
         if (sessionMode === 'harness' && !run.sessionId && adapter.sessionId) {
           if (sessScan.length < 65536) sessScan += chunk;
           run.sessionId = adapter.sessionId(sessScan);
         }
       };
-      child.stdout.on('data', (chunk) => { keep(chunk); writeLog(chunk); });
+      // Usage is scanned from stdout only: a stderr line without a newline would concatenate onto the next JSON line.
+      child.stdout.on('data', (chunk) => { keep(chunk); scanUsage(chunk); writeLog(chunk); });
       child.stderr.on('data', (chunk) => { keep(chunk); out.write(chunk); });
       child.stdin.on('error', () => {}); // harness may exit before reading stdin
-      child.stdin.end(s && s.resume ? resumePrompt : prompt);
+      child.stdin.end(stdinText);
       child.on('error', (e) => finish(-1, e.message));
       child.on('close', (code) => {
         // Synchronous up to the re-spawn: cancel() cannot slip in between (an await here would break that).
@@ -535,7 +547,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
       const limit = exitCode !== 0 && !run.canceled && !run.timedOut && !st.status ? usageLimit(tail, harness) || undefined : undefined;
       addUsage(usageBuf); // the last line may not end with a newline
       const used = usage.found ? { input: usage.input, output: usage.output, cacheRead: usage.cacheRead } : null;
-      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, timedOut: run.timedOut, error: error || undefined, limit, promptChars: prompt.length, ...(used ? { usage: used } : {}), ...st });
+      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, timedOut: run.timedOut, error: error || undefined, limit, promptChars: run.sentChars, ...(used ? { usage: used } : {}), ...st });
       onChange();
     };
     // Hard timeout: kill the whole run after timeoutMin. Cleared in finish(), so a finished run never fires it.

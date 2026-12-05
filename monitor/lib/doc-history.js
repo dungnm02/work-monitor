@@ -7,7 +7,8 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const SHA_RE = /^[0-9a-f]{7,40}$/;
-const IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/'];
+// .git.broken-*/: a repaired .git is renamed inside the task dir; never commit its old object store.
+const IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*/'];
 
 // The task dir sits inside the FE repo's worktree: never let git walk up and commit there instead.
 const git = (dir, args, opts = {}) => execFileSync('git', args, {
@@ -28,13 +29,16 @@ function assertFile(file) {
   }
 }
 
-// An existing .git can still be broken (half-deleted, wrong file): status through it must work.
-function usable(dir) {
+// An existing .git can still be broken (half-deleted, garbage file): only a .git git cannot even
+// resolve is replaced. Lock / ownership errors are not corruption: they throw and keep the history.
+function corrupt(dir) {
   try {
-    git(dir, ['--git-dir', '.git', '--work-tree', '.', 'status', '--porcelain']);
-    return true;
-  } catch {
+    git(dir, ['--git-dir', '.git', 'rev-parse', '--git-dir']);
     return false;
+  } catch (e) {
+    const text = String((e && (e.stderr || e.message)) || '');
+    if (/not a git repository|invalid gitfile format/i.test(text)) return true;
+    throw e;
   }
 }
 
@@ -60,7 +64,7 @@ function ensureRepo(dir) {
   let recreated = false;
   if (!fs.existsSync(gitDir)) {
     created = true;
-  } else if (!usable(dir)) {
+  } else if (corrupt(dir)) {
     fs.renameSync(gitDir, `${gitDir}.broken-${Date.now()}`);
     created = true;
     recreated = true;
@@ -84,16 +88,17 @@ function commitAll(dir, message) {
 // so n stays stable when older versions are paginated away.
 function versions(dir, file, { skip = 0, limit = 20 } = {}) {
   assertFile(file);
+  const spec = `:(literal)${file}`;
   const start = Math.max(0, Math.trunc(skip) || 0);
   const count = Math.max(0, Math.trunc(limit) || 0);
   let total;
   try {
-    total = Number(gitText(dir, ['rev-list', '--count', 'HEAD', '--', file]).trim()) || 0;
+    total = Number(gitText(dir, ['rev-list', '--count', 'HEAD', '--', spec]).trim()) || 0;
   } catch {
     return []; // no commits yet
   }
   if (!total || !count || start >= total) return [];
-  const log = gitText(dir, ['log', `--skip=${start}`, '-n', String(count), '--format=%H%x00%cI%x00%s', '--', file]);
+  const log = gitText(dir, ['log', `--skip=${start}`, '-n', String(count), '--format=%H%x00%cI%x00%s', '--', spec]);
   return log.split('\n').filter(Boolean).map((line, i) => {
     const [sha, at, message] = line.split('\0');
     return { sha, n: total - start - i, at, message };
@@ -116,12 +121,13 @@ function diff(dir, file, from, to) {
   assertSha(from);
   assertSha(to);
   assertFile(file);
-  return gitText(dir, ['diff', from, to, '--', file]);
+  return gitText(dir, ['diff', from, to, '--', `:(literal)${file}`]);
 }
 
 // Newest commit whose subject contains the text (literal, not a regex); null when none.
 function findCommit(dir, grep) {
   const needle = String(grep ?? '');
+  if (!needle) return null; // '' would match every commit
   let log;
   try {
     log = gitText(dir, ['log', '--format=%H%x00%s']);
@@ -139,7 +145,7 @@ function findCommit(dir, grep) {
 function headOf(dir, file) {
   assertFile(file);
   try {
-    return gitText(dir, ['log', '-n', '1', '--format=%H', '--', file]).trim() || null;
+    return gitText(dir, ['log', '-n', '1', '--format=%H', '--', `:(literal)${file}`]).trim() || null;
   } catch {
     return null;
   }
@@ -149,14 +155,11 @@ function headOf(dir, file) {
 function archive(dir, dest) {
   const gitDir = path.join(dir, '.git');
   if (!fs.existsSync(gitDir)) throw new Error(`Không phải repo git: ${dir}`);
-  fs.mkdirSync(dest, { recursive: true });
-  fs.cpSync(gitDir, path.join(dest, '.git'), { recursive: true });
-  const files = gitText(dir, ['ls-files', '-z']).split('\0').filter(Boolean);
-  for (const file of files) {
-    const to = path.join(dest, file);
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    fs.copyFileSync(path.join(dir, file), to);
-  }
+  const target = path.resolve(dest);
+  fs.mkdirSync(target, { recursive: true });
+  fs.cpSync(gitDir, path.join(target, '.git'), { recursive: true });
+  // From the index, so a tracked file deleted from disk does not abort the archive; prefix must be absolute with a trailing slash.
+  gitText(dir, ['checkout-index', '-a', '-f', `--prefix=${target.replace(/\\/g, '/')}/`]);
 }
 
 module.exports = { ensureRepo, commitAll, versions, show, diff, findCommit, headOf, archive };

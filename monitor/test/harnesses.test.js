@@ -91,16 +91,29 @@ test('claude usage: the last result JSON object, direct token fields (fixture sh
   assert.equal(HARNESSES.claude.usage(''), null);
 });
 
-test('opencode usage: sums part.tokens over every step event (fixture shape unverified)', () => {
+test('opencode usage: sums part.tokens over every step event, output includes reasoning (fixture shape unverified)', () => {
   const text = [
     '{"type":"step_start","sessionID":"ses_x"}',
     '{"type":"step_finish","sessionID":"ses_x","part":{"type":"step-finish","tokens":{"input":10,"output":2,"reasoning":1,"cache":{"write":3,"read":4}}}}',
     '{"type":"text","sessionID":"ses_x","part":{"type":"text","text":"hi"}}',
     '{"type":"step_finish","sessionID":"ses_x","part":{"type":"step-finish","tokens":{"input":5,"output":1,"reasoning":0,"cache":{"write":0,"read":6}}}}',
   ].join('\n');
-  assert.deepEqual(HARNESSES.opencode.usage(text), { input: 15, output: 3, cacheRead: 10 });
+  assert.deepEqual(HARNESSES.opencode.usage(text), { input: 15, output: 4, cacheRead: 10 });
   assert.equal(HARNESSES.opencode.usage('{"type":"text","part":{"type":"text","text":"hi"}}'), null);
   assert.equal(HARNESSES.opencode.usage('Error: Free usage limit reached.'), null);
+});
+
+test('claude logLine: keeps the result text, drops the other JSON events, passes plain text', () => {
+  assert.equal(HARNESSES.claude.logLine('{"type":"result","subtype":"success","result":"agent done"}'), 'agent done');
+  assert.equal(HARNESSES.claude.logLine('{"type":"system","subtype":"init","session_id":"x"}'), null);
+  assert.equal(HARNESSES.claude.logLine('plain warning'), 'plain warning');
+  assert.equal(HARNESSES.claude.logLine(''), null);
+});
+
+test('inlineSkill: only codex carries the skill text; opencode reads SKILL.md by path', () => {
+  assert.equal(HARNESSES.codex.inlineSkill, true);
+  assert.ok(!HARNESSES.opencode.inlineSkill);
+  assert.ok(!HARNESSES.claude.inlineSkill && !HARNESSES.gemini.inlineSkill);
 });
 
 test('harnessCommand passes the model through for opencode', () => {

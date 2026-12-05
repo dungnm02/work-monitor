@@ -33,7 +33,7 @@ test('ensureRepo: creates the repo, the .gitignore and the local identity; a sec
   const dir = tmp();
   assert.equal(ensureRepo(dir), true);
   assert.ok(fs.existsSync(path.join(dir, '.git')));
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*/']);
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   assert.equal(git(dir, 'config', 'user.email'), 'work-monitor');
   assert.equal(ensureRepo(dir), false);
@@ -43,7 +43,7 @@ test('ensureRepo: an existing .gitignore keeps its own lines and gets only the m
   const dir = tmp();
   write(dir, '.gitignore', 'node_modules/\nruns/');
   ensureRepo(dir);
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*/']);
 });
 
 test('ensureRepo: a broken .git is renamed and replaced, and the repo commits again', () => {
@@ -55,6 +55,23 @@ test('ensureRepo: a broken .git is renamed and replaced, and the repo commits ag
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   write(dir, 'a.md', 'a\n');
   assert.match(commitAll(dir, 'manual edits'), /^[0-9a-f]{40}$/);
+  const committed = git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n');
+  assert.ok(!committed.some((f) => f.startsWith('.git.broken-')), 'the repaired .git is ignored');
+});
+
+test('ensureRepo: a .git file with garbage is repaired too', () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, '.git'), 'not a gitdir pointer\n');
+  assert.deepEqual(ensureRepo(dir), { recreated: true });
+  assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
+});
+
+test('ensureRepo: a lock file in a healthy repo is not corruption, so nothing is renamed', () => {
+  const dir = tmp();
+  ensureRepo(dir);
+  fs.writeFileSync(path.join(dir, '.git', 'index.lock'), '');
+  assert.equal(ensureRepo(dir), false);
+  assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('.git.broken-')).length, 0);
 });
 
 test('commitAll: sha on a change, null when nothing changed, ignored files never count', () => {
@@ -120,6 +137,8 @@ test('findCommit: newest commit whose message contains the literal text', () => 
   assert.equal(findCommit(dir, 'review(design)'), v3);
   assert.equal(findCommit(dir, 'run 1'), v2);
   assert.equal(findCommit(dir, 'reviewdesign'), null);
+  assert.equal(findCommit(dir, ''), null, 'an empty needle must not match the newest commit');
+  assert.equal(findCommit(dir), null);
   write(dir, 'design.md', 'v4\n');
   const v4 = commitAll(dir, 'run 3 · review(design) · clean');
   assert.equal(findCommit(dir, 'review(design)'), v4);
@@ -147,14 +166,27 @@ test('invalid sha and file are rejected before any git call', () => {
   }
 });
 
+test('file paths are literal pathspecs, not globs', () => {
+  const dir = tmp();
+  ensureRepo(dir);
+  write(dir, 'a[1].md', 'x\n');
+  commitAll(dir, 'manual edits');
+  assert.equal(versions(dir, 'a[1].md').length, 1);
+  assert.deepEqual(versions(dir, '*.md'), []);
+  assert.match(headOf(dir, 'a[1].md'), /^[0-9a-f]{40}$/);
+  assert.equal(headOf(dir, '*.md'), null);
+});
+
 test('archive: .git and tracked files move, ignored and untracked files stay behind', () => {
   const { dir, v3 } = seed();
   write(dir, 'notes.md', 'untracked\n');
   write(dir, 'runs/run.log', 'ignored\n');
+  fs.unlinkSync(path.join(dir, 'design.md')); // tracked but deleted on disk: the index still has it
   const dest = path.join(tmp(), 'history');
   archive(dir, dest);
   assert.equal(git(dest, 'rev-parse', 'HEAD'), v3);
-  assert.equal(fs.readFileSync(path.join(dest, 'design.md'), 'utf8'), 'v3\n');
+  // checkout-index applies core.autocrlf on Windows: compare normalized text.
+  assert.equal(fs.readFileSync(path.join(dest, 'design.md'), 'utf8').replace(/\r\n/g, '\n'), 'v3\n');
   assert.equal(fs.readFileSync(path.join(dest, '.gitignore'), 'utf8').includes('runs/'), true);
   assert.equal(fs.existsSync(path.join(dest, 'notes.md')), false);
   assert.equal(fs.existsSync(path.join(dest, 'runs')), false);
