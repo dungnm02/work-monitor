@@ -46,5 +46,5 @@ if errorlevel 1 (
 )
 
 echo ==== %DATE% %TIME% profile=!PROFILE! >> "%LOG%"
-node --env-file-if-exists=monitor/.env --env-file=monitor/profiles/!PROFILE!.env monitor/server.js >> "%LOG%" 2>&1
+node --experimental-strip-types --disable-warning=ExperimentalWarning --env-file-if-exists=monitor/.env --env-file=monitor/profiles/!PROFILE!.env monitor/server.js >> "%LOG%" 2>&1
 exit /b %ERRORLEVEL%

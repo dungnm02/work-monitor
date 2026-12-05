@@ -53,9 +53,9 @@ The TS server imports the JS modules (`import { appendEvent } from '../../lib/ev
 ## Tasks (sequential; each one leaves the board working)
 
 ### V0 — Foundation
-- `monitor/server/package.json` (`@work-monitor/server`, private, `"type": "module"`, deps: `@work-monitor/shared`), add to root `workspaces`.
-- `monitor/server/tsconfig.json`: extends `../../tsconfig.base.json`; `module`/`moduleResolution` `NodeNext`, `noEmit`, `allowImportingTsExtensions`, `erasableSyntaxOnly`, `verbatimModuleSyntax`, `types: ["node"]`, `allowJs` + `checkJs`; include `src`, `test`, `../lib`, `../hooks`, `../doctor.js`, `../install-hooks.js`.
-- Root scripts: a single flag string `node --experimental-strip-types --disable-warning=ExperimentalWarning` used by `start*`, `doctor*`, `dev`, `demo`; `test` = `node:test` over `monitor/test/*.test.js` **and** `monitor/server/test/*.test.ts`, then web, shared; `typecheck` runs web, shared and server.
+- `monitor/server/package.json` (`@work-monitor/server`, private, `"type": "module"`, no deps). **Adjusted:** not an npm workspace (root `workspaces` unchanged, no `npm install`). Server code that needs shared types imports them by relative path (`../../shared/src/index.ts`).
+- `monitor/server/tsconfig.json`: extends `../../tsconfig.base.json`; `module`/`moduleResolution` `NodeNext`, `noEmit`, `allowImportingTsExtensions`, `erasableSyntaxOnly`, `verbatimModuleSyntax`, `types: ["node"]`, `allowJs` + `checkJs`; include `src`, `test` only in V0 (`../lib`, `../hooks`, `../doctor.js`, `../install-hooks.js` are added in V1, when they get `// @ts-check`).
+- Root scripts: a single flag string `node --experimental-strip-types --disable-warning=ExperimentalWarning` used by `start*`, `doctor*`, `dev`, `demo`; `test` = `node:test` over `monitor/test/*.test.js` **and** `monitor/server/test/*.test.ts`, then web, shared; `typecheck` runs web, shared and server. (V0: `monitor/shared` has no tsconfig, so it is skipped until one exists.)
 - A placeholder `server/src/main.ts` is not needed yet; just prove `npm run typecheck` covers `monitor/server` (one trivial `src/version.ts` + test is fine).
 
 ### V1 — Type-check the JS that stays JS

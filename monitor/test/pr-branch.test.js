@@ -8,6 +8,8 @@ const { execFileSync, spawn } = require('child_process');
 const { implementKey, branchCandidates } = require('../lib/pr-branch');
 
 const SERVER = path.join(__dirname, '..', 'server.js');
+// Needed once server.js loads TypeScript modules (V2+); harmless before.
+const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 // A temp repo whose origin is a bare repo with the given branches, all pointing at one commit.
@@ -109,7 +111,7 @@ test('GET /api/pr-branches: review card -> implement key + branches; 404 unknown
     RUNNER_REPO: repo,
     RUNNER_AGENTS_FILE: path.join(root, 'agents.json'),
   };
-  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   await waitForCard(base, child, 'ABC-112');

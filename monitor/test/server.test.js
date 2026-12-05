@@ -8,6 +8,8 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
 const SERVER = path.join(__dirname, '..', 'server.js');
+// Needed once server.js loads TypeScript modules (V2+); harmless before.
+const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
 // Task context cache: every spawned server writes here, never to ~/.work-monitor.
 const CONTEXT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
 
@@ -44,7 +46,7 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
 
   const port = 40000 + Math.floor(Math.random() * 20000);
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
-  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   await waitForServer(base, child);
@@ -169,7 +171,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
 
   const port = 40000 + Math.floor(Math.random() * 20000);
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
-  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const getState = async () => (await fetch(`${base}/api/state`)).json();
@@ -212,7 +214,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
 async function startMock(t, events, extra = {}) {
   const port = 40000 + Math.floor(Math.random() * 20000);
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
-  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const state = await waitForServer(base, child);
@@ -368,7 +370,7 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
   const port = 40000 + Math.floor(Math.random() * 20000);
   // Harness pinned: a shell with RUNNER_HARNESS=gemini (company laptop) must not change the result.
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
-  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const state = await waitForServer(`http://127.0.0.1:${port}`, child);
   assert.equal(state.runner.enabled, true);
@@ -400,7 +402,7 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   const events = path.join(tmp, 'events.jsonl');
   const env = { ...process.env, WORK_MONITOR_PORT: String(40000 + Math.floor(Math.random() * 20000)), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
   const port = env.WORK_MONITOR_PORT;
-  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const state = await waitForServer(base, child);
@@ -737,7 +739,7 @@ async function startWeb(t, dist) {
   fs.writeFileSync(events, '');
   const port = 40000 + Math.floor(Math.random() * 20000);
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, WORK_MONITOR_WEB_DIST: dist, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
-  const child = spawn(process.execPath, [SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   await waitForServer(base, child);
@@ -861,7 +863,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
 
   const port = 40000 + Math.floor(Math.random() * 20000);
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
-  const child = spawn(process.execPath, ['--require', preload, SERVER], { env, stdio: 'ignore' });
+  const child = spawn(process.execPath, [...NODE_FLAGS, '--require', preload, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const state = await waitForServer(base, child);

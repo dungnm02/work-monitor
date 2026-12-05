@@ -28,7 +28,7 @@ Object.assign(env, {
 });
 
 console.log('Demo board: http://localhost:4318  (Ctrl+C để dừng)');
-const child = spawn(process.execPath, [server], { env, stdio: 'inherit' });
+const child = spawn(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', server], { env, stdio: 'inherit' });
 child.on('error', (e) => {
   console.error(e.message);
   process.exit(1);
