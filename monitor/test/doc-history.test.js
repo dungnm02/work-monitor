@@ -33,7 +33,7 @@ test('ensureRepo: creates the repo, the .gitignore and the local identity; a sec
   const dir = tmp();
   assert.equal(ensureRepo(dir), true);
   assert.ok(fs.existsSync(path.join(dir, '.git')));
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*/']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*']);
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   assert.equal(git(dir, 'config', 'user.email'), 'work-monitor');
   assert.equal(ensureRepo(dir), false);
@@ -43,7 +43,7 @@ test('ensureRepo: an existing .gitignore keeps its own lines and gets only the m
   const dir = tmp();
   write(dir, '.gitignore', 'node_modules/\nruns/');
   ensureRepo(dir);
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*/']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*']);
 });
 
 test('ensureRepo: a broken .git is renamed and replaced, and the repo commits again', () => {
@@ -64,6 +64,9 @@ test('ensureRepo: a .git file with garbage is repaired too', () => {
   fs.writeFileSync(path.join(dir, '.git'), 'not a gitdir pointer\n');
   assert.deepEqual(ensureRepo(dir), { recreated: true });
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
+  write(dir, 'a.md', 'a\n');
+  commitAll(dir, 'manual edits');
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort(), ['.gitignore', 'a.md'], 'the renamed .git file is ignored');
 });
 
 test('ensureRepo: a lock file in a healthy repo is not corruption, so nothing is renamed', () => {

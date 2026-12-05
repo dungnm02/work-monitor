@@ -7,8 +7,8 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const SHA_RE = /^[0-9a-f]{7,40}$/;
-// .git.broken-*/: a repaired .git is renamed inside the task dir; never commit its old object store.
-const IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*/'];
+// .git.broken-*: a repaired .git is renamed inside the task dir; never commit its old object store.
+const IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*'];
 
 // The task dir sits inside the FE repo's worktree: never let git walk up and commit there instead.
 const git = (dir, args, opts = {}) => execFileSync('git', args, {
