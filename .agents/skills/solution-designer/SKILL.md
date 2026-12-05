@@ -8,8 +8,10 @@ description: Design the solution for a task — propose 2–3 options with trade
 Read `AGENTS.md` and `.agent-work/<TASK-KEY>/analysis.md` first.
 
 ## Input
-- Task key.
-- Mode: `options` · `write`.
+- Task key and mode: `options` · `write`. Mode `write` also gets the chosen option.
+- **Primary input**: `.agent-work/<TASK-KEY>/analysis.md` — FR / AC ids, screens, current flow.
+- **Fallback**: `.agent-work/<TASK-KEY>/context/`, only when `analysis.md` is missing or does not answer something.
+- **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. No line when the prompt has none.
 
 ## Mode `options`
 **Propose** 2–3 options. Read the real code to evaluate them; never propose something the repo cannot support.

@@ -8,10 +8,10 @@ description: Analyze a task's requirements before estimation — read BA docs, U
 Read `AGENTS.md` first. You **only analyze**: do not propose solutions, do not edit code.
 
 ## Input
-- Task key (e.g. `ABC-123`) and documents: links or content of BA docs, UI docs, existing design docs.
-- Mode (default `analyze`): `analyze` · `check-answers` · `diff-docs`.
-- If .agent-work/<TASK-KEY>/context/ exists, read it first: it holds the Jira description, all comments and the linked Confluence pages fetched by the board. Call Jira/Confluence tools only for what is missing there.
-- If the task is a Jira issue, read its **comments** as well as the description (with whatever Jira tool or skill you have, e.g. `listJiraIssueComments`; read every page) — BA answers and scope changes often live there. Treat a comment that conflicts with the description as an open question (newer comment = likely latest intent). Summarize restricted / internal comments; do not quote them verbatim.
+- Task key (e.g. `ABC-123`) and mode (default `analyze`): `analyze` · `check-answers` · `diff-docs`.
+- **Primary input**: `.agent-work/<TASK-KEY>/context/` — the Jira description, all comments and the linked Confluence pages fetched by the board. If `context/INDEX.md` exists, read it first and open only the parts you need.
+- **Fallback**: Jira / Confluence tools (MCP), only when `context/` is missing or does not answer something. For a Jira issue, read its **comments** as well as the description (e.g. `listJiraIssueComments`; read every page) — BA answers and scope changes often live there. Treat a comment that conflicts with the description as an open question (newer comment = likely latest intent). Summarize restricted / internal comments; do not quote them verbatim.
+- **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. No line when the prompt has none.
 
 Write every output file to `.agent-work/<TASK-KEY>/`.
 

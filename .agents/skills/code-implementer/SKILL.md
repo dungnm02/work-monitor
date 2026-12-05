@@ -8,8 +8,10 @@ description: Write code and tests from an approved PLAN.md, address review findi
 Read `AGENTS.md` and `.agent-work/<TASK-KEY>/PLAN.md` first. No `PLAN.md` → stop and report that `plan-writer` must run first.
 
 ## Input
-- Task key.
-- Mode: `implement` · `switch-api`.
+- Task key and mode: `implement` · `switch-api`.
+- **Primary input**: `.agent-work/<TASK-KEY>/PLAN.md`.
+- **Fallback**: `.agent-work/<TASK-KEY>/design.md`, only when `PLAN.md` is missing something you need.
+- **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. No line when the prompt has none.
 
 ## Rules (all modes)
 1. Only edit files listed under "Files to change / create" in `PLAN.md`.
