@@ -37,7 +37,7 @@ export function App() {
   return (
     <div className="min-h-screen bg-bg font-sans pb-6 text-text">
       <Header state={state} connected={connected} />
-      {schemaError && <div className="mx-5 mt-3 rounded-xl bg-you px-3 py-2 text-xs text-you-line">{schemaError}</div>}
+      {schemaError && <div className="mx-5 mt-3 rounded-xl bg-you px-4 py-2.5 text-sm text-you-line">{schemaError}</div>}
       {state && <JiraBanner state={state} />}
       {state ? (
         <div className="flex items-start pl-5">

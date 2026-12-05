@@ -45,8 +45,12 @@ describe('NeedsYou', () => {
   beforeEach(() => {
     openMock.mockReset();
     localStorage.clear();
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it('shows the items and opens the matching dialog from the action button', () => {
     render(<NeedsYou state={stateWith([card('W-1', { column: 'you', worktree: true })])} />);
@@ -67,6 +71,13 @@ describe('NeedsYou', () => {
     expect(screen.queryByText('Có thể treo')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Mở Cần bạn' }));
     expect(screen.getByText('Có thể treo')).toBeInTheDocument();
+  });
+
+  it('starts as a rail below the lg breakpoint, until the user chooses', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    render(<NeedsYou state={stateWith([card('S-1', { silent: true })])} />);
+    expect(screen.queryByText('Có thể treo')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở Cần bạn' })).toBeInTheDocument();
   });
 
   it('shows a small rail when nothing needs the human', () => {

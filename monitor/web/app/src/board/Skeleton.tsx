@@ -14,7 +14,7 @@ export function Skeleton() {
     >
       <span className="sr-only">Đang tải…</span>
       {COLUMNS.map((col) => (
-        <div key={col.id} className="flex min-h-[60vh] flex-col gap-3 rounded-2xl bg-panel/60 px-1 py-3" aria-hidden="true">
+        <div key={col.id} className="flex min-h-[60vh] flex-col gap-3 rounded-2xl px-1" aria-hidden="true">
           <div className="h-5 w-24 animate-pulse rounded-lg bg-chip" />
           {col.cards.map((card) => (
             <div key={card} className="h-20 animate-pulse rounded-2xl bg-chip" />

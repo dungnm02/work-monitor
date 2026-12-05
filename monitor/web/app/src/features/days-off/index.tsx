@@ -44,7 +44,7 @@ export function DaysOff({ cap }: { cap: Capacity }) {
         <label
           key={iso}
           title="Ngày nghỉ"
-          className="cursor-pointer rounded-[10px] bg-bg px-3 py-1.5 text-xs font-semibold has-[:checked]:bg-you has-[:checked]:text-you-line has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+          className="cursor-pointer rounded-lg bg-bg px-2.5 py-1 text-xs font-semibold has-[:checked]:bg-you has-[:checked]:text-you-line has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
         >
           <input
             type="checkbox"

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Header } from './Header';
 import { JiraBanner } from './JiraBanner';
 import { loadFixture, WithDialogs } from './test-utils';
@@ -8,8 +8,21 @@ import { loadFixture, WithDialogs } from './test-utils';
 // The report dialog loads /api/report; keep it pending so only the dialog's title is checked here.
 vi.mock('../api/client', () => ({ getText: () => new Promise<string>(() => {}) }));
 
+// The header measures itself with a ResizeObserver, which jsdom does not have.
+class SilentResizeObserver {
+  observe() {}
+  disconnect() {}
+}
+
 describe('Header and banners', () => {
-  afterEach(cleanup);
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', SilentResizeObserver);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('shows the sprint, the slot counts and the capacity warning count on the ring', () => {
     render(
@@ -68,6 +81,25 @@ describe('Header and banners', () => {
     expect(screen.queryByRole('button', { name: /Agents/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Báo cáo/ }));
     expect(await screen.findByText('Báo cáo estimate')).toBeInTheDocument();
+  });
+
+  it('publishes the header height as --header-h and removes it on unmount', () => {
+    // jsdom has no ResizeObserver and no layout: the callback is run by hand with a fixed height.
+    let onResize = () => {};
+    class CapturingResizeObserver {
+      constructor(callback: () => void) {
+        onResize = callback;
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', CapturingResizeObserver);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(124);
+    const { unmount } = render(<WithDialogs><Header state={loadFixture()} connected /></WithDialogs>);
+    onResize();
+    expect(document.documentElement.style.getPropertyValue('--header-h')).toBe('124px');
+    unmount();
+    expect(document.documentElement.style.getPropertyValue('--header-h')).toBe('');
   });
 
   it('shows the Jira error in a banner', () => {

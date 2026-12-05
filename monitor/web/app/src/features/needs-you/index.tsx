@@ -9,6 +9,7 @@ const OPEN_KEY = 'wm.needsYouOpen';
 const DANGER_TAG = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
 const YOU_TAG = 'bg-you text-you-line';
 const AI_TAG = 'bg-ai text-ai-line';
+const WIDE_SCREEN = '(min-width: 64rem)';
 
 export interface NeedItem {
   id: string;
@@ -66,10 +67,12 @@ function focusCard(key: string) {
   setTimeout(() => el.classList.remove('ring-2', 'ring-accent'), 1200);
 }
 
-// Remembers whether the tray is expanded; storage may be blocked, then it stays open on each load.
+// Remembers whether the tray is expanded. Until the user chooses, it opens only where the board leaves room for it (Tailwind lg).
+// Storage may be blocked, then it stays open on each load.
 function readOpen(): boolean {
   try {
-    return localStorage.getItem(OPEN_KEY) !== '0';
+    const stored = localStorage.getItem(OPEN_KEY);
+    return stored === null ? window.matchMedia(WIDE_SCREEN).matches : stored !== '0';
   } catch {
     return true;
   }
@@ -86,7 +89,7 @@ function saveOpen(open: boolean): void {
 function NeedRow({ item, primary, onOpen }: { item: NeedItem; primary: boolean; onOpen: (request: DialogRequest) => void }) {
   const { action } = item;
   return (
-    <div className="flex flex-col gap-2 rounded-[14px] bg-panel p-3">
+    <div className="flex flex-col gap-2 rounded-[14px] bg-panel p-3.5">
       <div className="flex items-center gap-1.5">
         <span className={`${PILL} ${item.tagClass}`}>{item.tag}</span>
         <span className="text-xs font-semibold text-muted">{item.key}</span>
@@ -127,7 +130,7 @@ export function NeedsYou({ state }: { state: BoardState }) {
     return (
       <aside
         aria-label="Cần bạn"
-        className="sticky top-[calc(var(--spacing)*3_+_88px)] mt-4 flex w-14 flex-none flex-col items-center gap-3 self-start rounded-[20px] bg-you/60 py-3.5"
+        className="sticky top-[calc(var(--spacing)*3_+_var(--header-h,88px)_+_var(--spacing)*4)] mt-4 flex w-14 flex-none flex-col items-center gap-3 self-start rounded-[20px] bg-you/60 py-3.5"
       >
         <button type="button" aria-label="Mở Cần bạn" className={`${BTN_GHOST} px-2`} onClick={() => setExpanded(true)}>
           Mở
@@ -140,7 +143,7 @@ export function NeedsYou({ state }: { state: BoardState }) {
   return (
     <aside
       aria-label="Cần bạn"
-      className="sticky top-[calc(var(--spacing)*3_+_88px)] mt-4 flex w-[264px] flex-none flex-col gap-2.5 self-start rounded-[20px] bg-you/60 p-3.5"
+      className="sticky top-[calc(var(--spacing)*3_+_var(--header-h,88px)_+_var(--spacing)*4)] mt-4 flex w-[264px] flex-none flex-col gap-3 self-start rounded-[20px] bg-you/60 p-3.5"
     >
       <div className="flex items-center gap-2">
         <h2 className="font-bold text-you-line">Cần bạn</h2>

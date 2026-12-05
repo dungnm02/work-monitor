@@ -4,7 +4,7 @@ import { postJson } from '../api/client';
 import { useDialogActions } from '../app/dialog';
 import { Gear, Refresh, Report } from '../app/icons';
 import { useToast } from '../app/toast';
-import { BTN_PRIMARY, BTN_SECONDARY, PILL } from '../app/ui';
+import { BTN_PRIMARY, BTN_SECONDARY } from '../app/ui';
 import { ActivityButton } from '../features/activity';
 import { track } from '../features/activity/store';
 import { NotifyButton } from '../features/notify';
@@ -19,10 +19,13 @@ type RefreshReply = { ok?: boolean; reason?: string; syncing?: boolean; started?
 // Header buttons: the "Soft" secondary button (36 px high).
 export const HEADER_BUTTON = BTN_SECONDARY;
 
+// One height for every header status chip (WIP, runner, sync), so they line up on the same row.
+const HEADER_CHIP = 'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-semibold';
+
 function WipChip({ wip }: { wip: BoardState['wip'] }) {
   const tone = wip.over ? 'bg-danger text-on-accent' : wip.slots >= wip.limit ? 'bg-you text-you-line' : 'bg-chip text-text';
   return (
-    <span className={`${PILL} ${tone}`}>
+    <span className={`${HEADER_CHIP} ${tone}`}>
       {`Slot ${wip.slots}/${wip.limit} · Review ${wip.reviews}/${wip.reviewLimit}${wip.over ? ' — VƯỢT GIỚI HẠN' : ''}`}
     </span>
   );
@@ -37,7 +40,7 @@ function RunnerPill({ runner }: { runner: Runner }) {
   const full = `▶ Runner: ${runner.harness}${mark(runner.harness)} · review: ${runner.reviewHarness}${mark(runner.reviewHarness)}`;
   const details = unscoped.map((h) => `${h}: quyền do harness tự quyết — ${info[h]?.summary || 'chưa khai báo (monitor/AGENT-SETUP.md bước 5b)'}`);
   return (
-    <span className={`${PILL} bg-chip text-muted`} title={[full, ...details].join('\n')}>
+    <span className={`${HEADER_CHIP} bg-chip text-muted`} title={[full, ...details].join('\n')}>
       {`▶ ${runner.harness}${mark(runner.harness)}`}
     </span>
   );
@@ -61,7 +64,7 @@ function SyncChip({ state, connected }: { state: BoardState | undefined; connect
         ? `Đồng bộ ${hhmm}${pending > 0 ? ` · ${pending} chờ gửi` : ''}`
         : 'Đang kết nối';
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-chip px-2.5 py-1 text-xs font-semibold text-muted">
+    <span className={`${HEADER_CHIP} bg-chip text-muted`}>
       <span className={`inline-block h-2 w-2 rounded-full ${dot}`} aria-hidden="true" />
       {text}
     </span>
@@ -122,46 +125,72 @@ function RefreshButton({ state }: { state: BoardState | undefined }) {
 }
 
 // The board header. The right group (connection, bell, Agents, Báo cáo, Tiến trình, refresh) stays on one row.
+// It sticks inside its own background strip, so cards scrolling under the top gap do not show through.
 export function Header({ state, connected }: { state: BoardState | undefined; connected: boolean }) {
   const { open } = useDialogActions();
   const runner = state?.runner?.enabled ? (state.runner as Runner) : null;
   const syncing = (state?.jira as { syncing?: unknown } | undefined)?.syncing === true;
+  const headerRef = useRef<HTMLElement>(null);
+  // The needs-you tray sticks below the header, so its offset follows the header's measured height.
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty('--header-h', `${el.offsetHeight}px`));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--header-h');
+    };
+  }, []);
   return (
-    <header className="sticky top-3 z-10 mx-5 mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[20px] bg-panel px-5 py-3 shadow-card">
-      {syncing && (
-        <span role="progressbar" aria-label="Đang đồng bộ" className="absolute inset-x-0 bottom-0 h-[3px] animate-pulse rounded-b-[20px] bg-accent" />
-      )}
-      <div className="flex flex-col">
-        <h1 className="text-[17px] font-bold">Work Monitor</h1>
-        <span className="text-[13px] text-muted" data-testid="sprint">
-          {state ? sprintText(state.sprint) : '—'}
-        </span>
-      </div>
-      {state && <WipChip wip={state.wip} />}
-      {state?.capacity && <CapacityBar cap={state.capacity} />}
-      <div className="ml-auto flex flex-wrap items-center gap-2.5">
-        {runner && <RunnerPill runner={runner} />}
-        <SyncChip state={state} connected={connected} />
-        <NotifyButton />
-        {runner && (
-          <button type="button" className={BTN_SECONDARY} title="Agent: harness, model, bật/tắt" onClick={() => open({ kind: 'agents' })}>
-            <Gear />
-            Agents
-          </button>
+    <div className="sticky top-0 z-10 bg-bg pt-3">
+      <header
+        ref={headerRef}
+        className="relative mx-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[20px] bg-panel px-5 py-3 shadow-card"
+      >
+        {syncing && (
+          <span role="progressbar" aria-label="Đang đồng bộ" className="absolute inset-x-0 bottom-0 h-[3px] animate-pulse rounded-b-[20px] bg-accent" />
         )}
-        <button
-          type="button"
-          className={BTN_SECONDARY}
-          title="Copy báo cáo OE / giờ đã log / % vượt của sprint"
-          onClick={() => open({ kind: 'report' })}
-        >
-          <Report />
-          Báo cáo
-        </button>
-        <ActivityButton />
-        <LogDayButton />
-        <RefreshButton state={state} />
-      </div>
-    </header>
+        <div className="flex flex-col">
+          <h1 className="text-[17px] font-bold">Work Monitor</h1>
+          <span className="text-[13px] text-muted" data-testid="sprint">
+            {state ? sprintText(state.sprint) : '—'}
+          </span>
+        </div>
+        {state && <WipChip wip={state.wip} />}
+        {state?.capacity && <CapacityBar cap={state.capacity} />}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {runner && <RunnerPill runner={runner} />}
+          <SyncChip state={state} connected={connected} />
+          <NotifyButton />
+          {runner && (
+            <button
+              type="button"
+              aria-label="Agents"
+              className={BTN_SECONDARY}
+              title="Agent: harness, model, bật/tắt"
+              onClick={() => open({ kind: 'agents' })}
+            >
+              <Gear />
+              <span className="hidden 2xl:inline">Agents</span>
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Báo cáo"
+            className={BTN_SECONDARY}
+            title="Copy báo cáo OE / giờ đã log / % vượt của sprint"
+            onClick={() => open({ kind: 'report' })}
+          >
+            <Report />
+            <span className="hidden 2xl:inline">Báo cáo</span>
+          </button>
+          <ActivityButton />
+          <LogDayButton />
+          <RefreshButton state={state} />
+        </div>
+      </header>
+    </div>
   );
 }

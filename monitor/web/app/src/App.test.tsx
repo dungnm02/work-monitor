@@ -4,6 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { loadFixture, WithDialogs } from './board/test-utils';
 
+// The header measures itself with a ResizeObserver, which jsdom does not have.
+class SilentResizeObserver {
+  observe() {}
+  disconnect() {}
+}
+
 // The page reads the live state from GET /api/state and then from the SSE stream.
 class SilentEventSource {
   onopen: (() => void) | null = null;
@@ -15,6 +21,7 @@ class SilentEventSource {
 describe('App', () => {
   beforeEach(() => {
     vi.stubGlobal('EventSource', SilentEventSource);
+    vi.stubGlobal('ResizeObserver', SilentResizeObserver);
     vi.stubGlobal(
       'fetch',
       vi.fn(() =>

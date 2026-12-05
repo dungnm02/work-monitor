@@ -26,12 +26,12 @@ export function Column({
       <section
         ref={setNodeRef}
         data-col={col}
-        className={`flex min-h-[60vh] flex-col items-center gap-3 rounded-2xl bg-panel/60 py-3 ${outline}`}
+        className={`flex min-h-[60vh] flex-col items-center gap-3 rounded-2xl bg-panel/60 pb-3 pt-2 ${outline}`}
       >
         <h2 className="text-[13px] font-bold [writing-mode:vertical-rl]">{meta.name}</h2>
         <span className="text-xs font-semibold text-muted">{cards.length}</span>
         {done && (
-          <button type="button" aria-label={`Mở cột ${meta.name}`} className={`${BTN_GHOST} px-2`} onClick={() => done.setOpen(true)}>
+          <button type="button" aria-label={`Mở cột ${meta.name}`} className={`${BTN_GHOST} px-1.5 text-xs`} onClick={() => done.setOpen(true)}>
             Mở
           </button>
         )}
@@ -41,11 +41,11 @@ export function Column({
 
   return (
     <section ref={setNodeRef} data-col={col} className={`flex min-h-[60vh] flex-col rounded-2xl ${outline}`}>
-      <div className="flex items-center gap-2 px-1">
+      <div className="flex min-h-9 items-center gap-2 px-1">
         <h2>
           <span className={`${PILL} ${meta.pill}`}>{meta.name}</span>
         </h2>
-        <span className="ml-auto font-semibold text-muted">{cards.length}</span>
+        <span className="ml-auto text-xs font-semibold text-muted">{cards.length}</span>
         {done?.open && (
           <button type="button" className={`${BTN_GHOST} px-2`} onClick={() => done.setOpen(false)}>
             Thu gọn
