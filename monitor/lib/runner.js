@@ -329,6 +329,10 @@ function editorCommand(editor, dir, platform = process.platform) {
   return { cmd: words[0], args: [...words.slice(1), dir] };
 }
 
+// VS Code hands the caller's env to the new window: git/editor vars from the shell that started the board
+// (GIT_DIR, GIT_ASKPASS, VSCODE_GIT_IPC_HANDLE, ...) break its Git extension, so the editor gets the env File Explorer would give it.
+const editorEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([k]) => !/^(GIT_|VSCODE_|ELECTRON_)/i.test(k)));
+
 // Each adapter matches its own limit text, so a run whose output merely mentions "429" is only a limit for the harness that says so.
 function usageLimit(text, harness = 'claude') {
   const h = HARNESSES[harness];
@@ -640,7 +644,7 @@ function createRunner({ config, appendEvent, onChange = () => {}, commandFor = h
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
     if (!dir) throw new Error(`${key} chưa có worktree`);
     const cmd = editorCommand(config.editor, dir);
-    const child = spawn(cmd.cmd, cmd.args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: !!cmd.verbatim });
+    const child = spawn(cmd.cmd, cmd.args, { env: editorEnv(), detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: !!cmd.verbatim });
     child.on('error', (e) => console.error(`[runner] editor: ${e.message}`));
     child.unref();
     return { dir };
@@ -697,4 +701,4 @@ function runnerConfigFromEnv(env = process.env) {
   };
 }
 
-module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, reviewTarget, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, copyLocalFiles, editorCommand, usageLimit, createRunner, runnerConfigFromEnv };
+module.exports = { ACTIONS, KEY_RE, UUID_RE, suggestAction, reviewTarget, slugify, harnessCommand, buildPrompt, ensureWorktree, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, copyLocalFiles, editorCommand, editorEnv, usageLimit, createRunner, runnerConfigFromEnv };

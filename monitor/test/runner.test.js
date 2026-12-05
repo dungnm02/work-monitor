@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
+const { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
 const { HARNESSES, QUERY } = require('../lib/harnesses');
 const { writeContext } = require('../lib/task-context');
 
@@ -815,6 +815,11 @@ test('worktreeDiff: against the merge-base, --stat first, untracked text shown a
   assert.doesNotMatch(d, /later\.js/);
   assert.equal(worktrees(repo).get('ABC-9'), path.resolve(wt));
   assert.equal(worktrees(repo).has('ABC-1'), false);
+});
+
+test('editorEnv: drops git / VS Code / Electron vars the editor would inherit, keeps the rest', () => {
+  const env = editorEnv({ PATH: 'p', HOME: 'h', GIT_DIR: 'x', git_askpass: 'y', VSCODE_GIT_IPC_HANDLE: 'z', ELECTRON_RUN_AS_NODE: '1', GITHUB_TOKEN: 't' });
+  assert.deepEqual(env, { PATH: 'p', HOME: 'h', GITHUB_TOKEN: 't' });
 });
 
 test('editorCommand: env words + folder as one arg; cmd.exe quoting on Windows; refuses " and % there (WM-9)', () => {
