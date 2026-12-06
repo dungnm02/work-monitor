@@ -2,6 +2,7 @@ import { DiffModeEnum, DiffView } from '@git-diff-view/react';
 import '@git-diff-view/react/styles/diff-view.css';
 import { useMemo, useState } from 'react';
 import { PILL } from '../../app/ui';
+import { langOf } from './lang';
 import { countChanges, type DiffChunk, hunksOf, isWholeFile, shouldCollapse } from './parse';
 
 export type DiffLayout = 'side-by-side' | 'line-by-line';
@@ -13,6 +14,7 @@ export function FileDiff({ chunk, layout }: { chunk: DiffChunk; layout: DiffLayo
   const [open, setOpen] = useState(() => !shouldCollapse(chunk.path, chunk.text));
   const counts = useMemo(() => countChanges(chunk.text), [chunk.text]);
   const hunks = useMemo(() => hunksOf(chunk.text, chunk.path), [chunk.text, chunk.path]);
+  const lang = useMemo(() => langOf(chunk.path), [chunk.path]);
   const diffViewMode = layout === 'line-by-line' || isWholeFile(chunk) ? DiffModeEnum.Unified : DiffModeEnum.Split;
 
   return (
@@ -33,8 +35,14 @@ export function FileDiff({ chunk, layout }: { chunk: DiffChunk; layout: DiffLayo
       {open &&
         (hunks ? (
           <DiffView
-            data={{ oldFile: { fileName: chunk.path }, newFile: { fileName: chunk.path }, hunks: [hunks] }}
+            data={{
+              oldFile: { fileName: chunk.path, fileLang: lang ?? null },
+              newFile: { fileName: chunk.path, fileLang: lang ?? null },
+              hunks: [hunks],
+            }}
             diffViewMode={diffViewMode}
+            // An unknown extension stays plain: the library would guess from the file name instead.
+            diffViewHighlight={lang !== undefined}
           />
         ) : (
           <pre className="overflow-auto whitespace-pre px-3 pb-3 text-xs text-muted">{chunk.text}</pre>

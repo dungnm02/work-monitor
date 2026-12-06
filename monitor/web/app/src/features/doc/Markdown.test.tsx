@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mermaid = vi.hoisted(() => ({
@@ -157,6 +157,57 @@ describe('Markdown', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Sơ đồ lỗi: Parse error');
     expect(screen.getByText('Trước')).toBeInTheDocument();
     expect(screen.getByText('Sau')).toBeInTheDocument();
+  });
+
+  it('collapses the part from ## Chi tiết behind a button that names the sub-section count', () => {
+    render(<Markdown source={'# A\n\nTRƯỚC\n\n## Chi tiết\n\n### Một\n\nNỘI DUNG RIÊNG\n\n### Hai\n'} />);
+
+    expect(screen.getByText('TRƯỚC')).toBeInTheDocument();
+    expect(screen.queryByText('NỘI DUNG RIÊNG')).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Xem chi tiết (2 mục)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(toggle);
+
+    expect(screen.getByText('NỘI DUNG RIÊNG')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ẩn chi tiết' })).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ẩn chi tiết' }));
+    expect(screen.queryByText('NỘI DUNG RIÊNG')).not.toBeInTheDocument();
+  });
+
+  it('omits the count when the collapsed part has no ### heading', () => {
+    render(<Markdown source={'# A\n\n## Chi tiết\n\nchỉ văn bản'} />);
+
+    expect(screen.getByRole('button', { name: 'Xem chi tiết' })).toBeInTheDocument();
+  });
+
+  it('renders a doc without ## Chi tiết in full, with no toggle', () => {
+    render(<Markdown source={'# A\n\n## B\n\nNỘI DUNG'} />);
+
+    expect(screen.getByText('NỘI DUNG')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /chi tiết/i })).not.toBeInTheDocument();
+  });
+
+  it('does not treat ## Chi tiết inside a code fence as the split', () => {
+    render(<Markdown source={'# A\n\n```md\n## Chi tiết\n```\n\nNỘI DUNG SAU'} />);
+
+    expect(screen.getByText('NỘI DUNG SAU')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /chi tiết/i })).not.toBeInTheDocument();
+  });
+
+  it('highlights a ts code block with hljs token spans', async () => {
+    const { container } = render(<Markdown source={'```ts\nconst x: number = 1;\n```'} />);
+
+    await waitFor(() => expect(container.querySelector('.hljs-keyword')).toHaveTextContent('const'));
+    expect(container.querySelector('.hljs-number')).toHaveTextContent('1');
+  });
+
+  it('leaves a code block of an unknown language as plain text', async () => {
+    const { container } = render(<Markdown source={'```unobtainium\nconst x = 1;\n```'} />);
+
+    await waitFor(() => expect(container.textContent).toContain('const x = 1;'));
+    expect(container.querySelector('[class*="hljs-"]')).toBeNull();
   });
 });
 

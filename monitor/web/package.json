@@ -19,6 +19,8 @@
     "@radix-ui/react-tooltip": "^1.4.1",
     "@tanstack/react-query": "^5.108.4",
     "@work-monitor/shared": "*",
+    "highlight.js": "^11.11.0",
+    "lowlight": "^3.3.0",
     "marked": "^18.2.0",
     "mermaid": "^12.4.0",
     "react": "^19.3.1",

@@ -78,6 +78,14 @@ describe('DocDialog', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/doc?key=ABC-101&file=review-findings.md', expect.anything());
   });
 
+  it('shows the reading time of the part above ## Chi tiết', async () => {
+    stubApi({ doc: `# Kết quả\n\n${Array.from({ length: 476 }, () => 'từ').join(' ')}\n\n## Chi tiết\n\nnội dung` });
+
+    renderDoc();
+
+    expect(await screen.findByText('đọc ~2 phút')).toBeInTheDocument();
+  });
+
   it('shows the server reason when the doc is not listed', async () => {
     vi.stubGlobal(
       'fetch',
@@ -103,14 +111,16 @@ describe('DocDialog', () => {
     drawer.wide = true;
     renderDoc();
     const toc = await screen.findByRole('navigation', { name: 'Mục lục' });
+    expect(screen.queryByText('nội dung')).not.toBeInTheDocument();
     fireEvent.click(within(toc).getByRole('button', { name: 'Chi tiết' }));
 
+    expect(await screen.findByText('nội dung')).toBeInTheDocument();
     expect(document.getElementById('chi-tiết')).not.toBeNull();
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   });
 
   it('marks the TOC entry of the section in view with aria-current', async () => {
-    stubApi({ doc: '# Kết quả\n\n## Chi tiết\n\nnội dung' });
+    stubApi({ doc: '# Kết quả\n\n## Mục\n\nnội dung' });
     const observe = vi.fn();
     let onIntersect: (entries: { isIntersecting: boolean; target: Element }[]) => void = () => undefined;
     vi.stubGlobal(
@@ -127,13 +137,13 @@ describe('DocDialog', () => {
 
     renderDoc();
     const toc = await screen.findByRole('navigation', { name: 'Mục lục' });
-    const section = within(toc).getByRole('button', { name: 'Chi tiết' });
+    const section = within(toc).getByRole('button', { name: 'Mục' });
     expect(section).not.toHaveAttribute('aria-current');
 
-    act(() => onIntersect([{ isIntersecting: true, target: document.getElementById('chi-tiết') as Element }]));
+    act(() => onIntersect([{ isIntersecting: true, target: document.getElementById('mục') as Element }]));
 
     expect(section).toHaveAttribute('aria-current', 'location');
-    expect(observe).toHaveBeenCalledWith(document.getElementById('chi-tiết'));
+    expect(observe).toHaveBeenCalledWith(document.getElementById('mục'));
   });
 
   it('shows no table of contents for a doc with fewer than two headings, even when wide', async () => {

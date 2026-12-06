@@ -39,6 +39,44 @@ describe('splitSections', () => {
   });
 });
 
+describe('details and reading time', () => {
+  it('starts the collapsed part at the first top-level ## Chi tiết', () => {
+    const result = outline('# A\n\ntext\n\n## Chi tiết\n\n### Một\n\n### Hai\n');
+
+    expect(result.sections).toHaveLength(2);
+    expect(result.detailsFrom).toBe(1);
+    expect(result.sections[1]).toContain('## Chi tiết');
+    expect(result.detailsCount).toBe(2);
+    expect(result.headings.map((heading) => heading.text)).toEqual(['A', 'Chi tiết', 'Một', 'Hai']);
+  });
+
+  it('does not split on ## Chi tiết inside a code fence', () => {
+    const result = outline('# A\n\n```md\n## Chi tiết\n```\n\nvăn bản\n');
+
+    expect(result.detailsFrom).toBeNull();
+    expect(result.sections).toHaveLength(1);
+  });
+
+  it('has no collapsed part when the heading is absent', () => {
+    expect(outline('# A\n\nvăn bản\n').detailsFrom).toBeNull();
+  });
+
+  it('rounds words above ## Chi tiết to minutes and keeps at least one', () => {
+    const prose = (n: number) => Array.from({ length: n }, () => 'một').join(' ');
+
+    expect(outline(prose(357)).minutes).toBe(2);
+    expect(outline(prose(238)).minutes).toBe(1);
+    expect(outline('').minutes).toBe(1);
+  });
+
+  it('does not count code blocks or tables as reading time', () => {
+    const prose = Array.from({ length: 357 }, () => 'một').join(' ');
+    const source = `${prose}\n\n\`\`\`ts\n${'const x = 1;\n'.repeat(50)}\`\`\`\n\n| a | b |\n| --- | --- |\n| ${'từ '.repeat(200)} | x |\n`;
+
+    expect(outline(source).minutes).toBe(2);
+  });
+});
+
 describe('headings', () => {
   it('lists headings of levels 1 to 3 only, in order, and ignores fenced code', () => {
     const source = [

@@ -6,8 +6,8 @@ import { Doc } from '../../app/icons';
 import { BTN_SECONDARY, CARD_BTN, PILL } from '../../app/ui';
 import { useBoardCard } from '../card/useBoardCard';
 import { splitDiff } from '../diff/parse';
-import { Markdown } from './Markdown';
-import { headings } from './sections';
+import { Markdown, type MarkdownHandle } from './Markdown';
+import { headings, outline } from './sections';
 
 // The diff library is heavy: it loads only after "So với bản trước" is pressed.
 const FileDiff = lazy(() => import('../diff/FileDiff').then((m) => ({ default: m.FileDiff })));
@@ -86,8 +86,10 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
   });
   const parsed = useMemo(() => splitDiff(patch.data ?? ''), [patch.data]);
   const toc = useMemo(() => (wide && doc.isSuccess && !diff ? headings(doc.data) : []), [wide, doc.isSuccess, doc.data, diff]);
+  const minutes = useMemo(() => (doc.isSuccess ? outline(doc.data).minutes : 0), [doc.isSuccess, doc.data]);
   const showToc = toc.length >= 2;
   const docRef = useRef<HTMLDivElement>(null);
+  const markdownRef = useRef<MarkdownHandle>(null);
   const [activeHeadingId, setActiveHeadingId] = useState<string>();
 
   // The TOC marks the section whose heading is in the top 30% of the view. Markdown draws long docs in idle batches,
@@ -128,6 +130,9 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           <Doc className="h-5 w-5" />
           {`${file} · ${key} (chỉ đọc)`}
         </h2>
+        {doc.isSuccess && !diff && (
+          <span className={`${PILL} bg-chip text-muted`}>{`đọc ~${minutes} phút`}</span>
+        )}
         {versions.length >= 2 && (
           <select
             aria-label="Phiên bản"
@@ -213,7 +218,10 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
                       <button
                         type="button"
                         aria-current={isActive ? 'location' : undefined}
-                        onClick={() => document.getElementById(heading.id)?.scrollIntoView({ block: 'start' })}
+                        onClick={() => {
+                          markdownRef.current?.revealDetails();
+                          document.getElementById(heading.id)?.scrollIntoView({ block: 'start' });
+                        }}
                         className={`w-full rounded-lg px-2 py-1 text-left hover:bg-chip hover:text-text ${isActive ? 'bg-chip font-semibold text-text' : 'text-muted'}`}
                       >
                         {heading.text}
@@ -226,7 +234,7 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           )}
           {/* min-w-0: a wide table scrolls inside the grid column instead of pushing it wider. */}
           <div className="min-w-0" ref={docRef}>
-            <Markdown source={doc.data} />
+            <Markdown ref={markdownRef} source={doc.data} />
           </div>
         </div>
       )}
