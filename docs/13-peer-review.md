@@ -42,15 +42,17 @@ Hiện tại board đang có 5 vấn đề:
 
 ✅ bắt buộc, thiếu thì chỉ cảnh báo · ⛔ bắt buộc, thiếu thì chặn chạy · ➖ không cần · N/A được chấp nhận ở những ô có ghi.
 
-| Mục | Analyze | Design | Plan | Code | Review design | Review code |
+| Mục | Analyze | Design | Implement | Self test | Review design | Review code |
 |---|---|---|---|---|---|---|
 | What needs to be done | ✅ | ➖ \* | ➖ \* | ➖ \* | ✅ | ✅ |
 | Why it must be done | ✅ | ➖ \* | ➖ \* | ➖ \* | ✅ | ✅ |
 | Analyze | ✅ người dùng tự điền trước khi chạy Analyze | ➖ | ➖ | ➖ | ➖ | ➖ |
 | BA | ✅ (được N/A) | ➖ | ➖ | ➖ | ➖ | ➖ |
 | UI | ✅ (được N/A) | ➖ | ➖ | ➖ | ➖ | ➖ |
-| Design | ➖ | ➖ | ✅ (task size S được N/A) | ➖ | ⛔ link Confluence | ➖ |
-| PR | ➖ | ➖ | ➖ | ✅ khi chuyển sang review | ➖ | ⛔ link PR |
+| Design | ➖ | ✅ trước khi chạy Plan (task size S được N/A) | ➖ | ➖ | ⛔ link Confluence | ➖ |
+| PR | ➖ | ➖ | ✅ khi chuyển sang review | ➖ | ➖ | ⛔ link PR |
+
+Cột là **pha** của sub-task (`JIRA_PHASES`, mặc định Analyze, Design, Implement, Self test). Jira không có sub-task Plan riêng (Plan chạy trong pha Implement): link Design nằm ở sub-task Design — nơi design được viết — và được kiểm trước khi chạy Plan. Pha đặt thêm qua `JIRA_PHASES` không có mục bắt buộc ngoài What/Why (lấy từ Analyze khi trống).
 
 \* Để trống được: board lấy What/Why từ sub-task Analyze của cùng task (đã chốt).
 
