@@ -6,6 +6,7 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const { freePort } = require('./free-port');
 
 const SERVER = path.join(__dirname, '..', 'server.js');
 // Needed once server.js loads TypeScript modules (V2+); harmless before.
@@ -44,7 +45,7 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
@@ -169,7 +170,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
@@ -212,7 +213,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
 
 // WM-20 helpers: spawn a mock-Jira server (never the real Jira), wait for it, read the page token.
 async function startMock(t, events, extra = {}) {
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
@@ -367,7 +368,7 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   // Harness pinned: a shell with RUNNER_HARNESS=gemini (company laptop) must not change the result.
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
@@ -400,7 +401,7 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   const file = path.join(skills, 'SKILL.md');
   fs.copyFileSync(path.join(__dirname, '..', '..', '.agents', 'skills', 'plan-writer', 'SKILL.md'), file);
   const events = path.join(tmp, 'events.jsonl');
-  const env = { ...process.env, WORK_MONITOR_PORT: String(40000 + Math.floor(Math.random() * 20000)), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(await freePort()), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
   const port = env.WORK_MONITOR_PORT;
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
@@ -605,7 +606,10 @@ test('transition: partial failure is 200 ok:false with per-item results; the age
   fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
   const jira = await fakeJira(t, { failKey: 'ABC-114' });
   const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'rest', JIRA_BASE_URL: jira.url, JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'x', JIRA_BOARD_ID: '1' });
-  assert.equal((await card('ABC-101')).proposals.length, 2, 'proposals come from the REST sprint');
+  // The server listens before its first REST sprint fetch ends: wait for the card.
+  let first;
+  for (const deadline = Date.now() + 10000; !(first = await card('ABC-101')) && Date.now() < deadline;) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(first?.proposals.length, 2, 'proposals come from the REST sprint');
 
   const [code, out] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }, { issue: 'ABC-114', to: 'indeterminate' }] });
   assert.equal(code, 200);
@@ -737,7 +741,7 @@ async function startWeb(t, dist) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-web-'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, WORK_MONITOR_WEB_DIST: dist, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
@@ -861,7 +865,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
   const eventsModule = path.join(__dirname, '..', 'lib', 'events.js');
   fs.writeFileSync(preload, `const ev = require(${JSON.stringify(eventsModule)});\nconst orig = ev.readEvents;\nev.readEvents = (...a) => { require('fs').appendFileSync(${JSON.stringify(spyLog)}, 'call\\n'); return orig(...a); };\n`);
 
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, '--require', preload, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());

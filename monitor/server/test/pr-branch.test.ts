@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { freePort } from '../../test/free-port.js';
 import { branchCandidates, implementKey } from '../src/agents/pr-branch.ts';
 
 const SERVER = path.join(import.meta.dirname, '..', '..', 'server.js');
@@ -98,7 +99,7 @@ test('GET /api/pr-branches: review card -> implement key + branches; 404 unknown
   const { root, repo } = tempRemote(['feature/ABC-095-dark-mode', 'fix/abc-095-x', 'main']);
   const events = path.join(root, 'events.jsonl');
   fs.writeFileSync(events, '');
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const env = {
     ...process.env,
     WORK_MONITOR_PORT: String(port),
