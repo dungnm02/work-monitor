@@ -7,7 +7,7 @@ const { webBuildInputs, webBuildStatus } = require('../lib/web-build') as {
   webBuildStatus: (inputs: { distIndex: string; srcDirs: string[]; nodeModules: string }) => string;
 };
 
-// Fixtures are built by prepare-fixtures.cjs inside the webServer command (see playwright.config.ts).
+// Fixtures are built by prepare-fixtures.ts inside the webServer command (see playwright.config.ts).
 // Here: the specs need the current web build (served at /). Rebuild it when missing or older than any source.
 export default function globalSetup(): void {
   const root = path.resolve(__dirname, '../..');

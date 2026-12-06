@@ -1,4 +1,4 @@
-// Work Monitor board server — entry kept for start-board.bat, dev.js and the other launchers.
+// Work Monitor board server — entry kept for start-board.bat, server/src/dev.ts and the other launchers.
 // The server is TypeScript (server/src/main.ts) and runs on Node's type stripping: without the flag, start it again with the flag.
 'use strict';
 const { spawn } = require('child_process');

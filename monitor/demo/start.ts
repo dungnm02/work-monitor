@@ -1,13 +1,14 @@
 'use strict';
 // `npm run demo`: rebuild the demo data, then run the board on 4318 with mock Jira and the sandbox runner.
 // Env is set here, never read from monitor/.env, so the real board, Jira and runner are untouched.
-const { spawn, spawnSync } = require('node:child_process');
-const path = require('node:path');
+// CommonJS-format TS: monitor/demo has no package.json "type", and its playwright.config.ts needs __dirname.
+const { spawn, spawnSync } = require('node:child_process') as typeof import('node:child_process');
+const path = require('node:path') as typeof import('node:path');
 
 const TMP = path.join(__dirname, '.tmp');
 const server = path.join(__dirname, '..', 'server.js');
 
-const seeded = spawnSync(process.execPath, [path.join(__dirname, 'seed.cjs')], { stdio: 'inherit' });
+const seeded = spawnSync(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', path.join(__dirname, 'seed.ts')], { stdio: 'inherit' });
 if (seeded.status !== 0) process.exit(seeded.status ?? 1);
 
 const env = { ...process.env };

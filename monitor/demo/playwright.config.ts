@@ -19,7 +19,7 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'node --experimental-strip-types --disable-warning=ExperimentalWarning monitor/demo/start.cjs',
+    command: 'node --experimental-strip-types --disable-warning=ExperimentalWarning monitor/demo/start.ts',
     cwd: repoRoot,
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,

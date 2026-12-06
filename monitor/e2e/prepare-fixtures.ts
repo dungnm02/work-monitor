@@ -6,10 +6,11 @@
 // - .tmp/runner/repo: git repo on `main`; .tmp/runner/repo-worktrees/ABC-102 on feature/ABC-102 with a ~300 KB
 //   package-lock.json change, a source change and an untracked file (🔀 Diff with a collapsed lockfile);
 // - .tmp/fakebin: a fake `claude` (sh + .cmd) first on PATH, so ▶ in a test never starts a real agent.
+// CommonJS-format TS: monitor/e2e has no package.json "type", and its playwright.config.ts needs __dirname.
 'use strict';
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
+const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
+const fs = require('node:fs') as typeof import('node:fs');
+const path = require('node:path') as typeof import('node:path');
 
 const dir = path.join(__dirname, '.tmp');
 fs.mkdirSync(dir, { recursive: true });
@@ -42,7 +43,7 @@ const root = path.join(dir, 'runner');
 fs.rmSync(root, { recursive: true, force: true });
 const repo = path.join(root, 'repo');
 fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' });
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore' });
 git(repo, 'init', '-q', '-b', 'main');
 git(repo, 'config', 'user.email', 'e2e@example.invalid');
 git(repo, 'config', 'user.name', 'e2e');

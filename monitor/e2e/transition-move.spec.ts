@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 // Drag & drop of cards and the days-off boxes on /, against the mock adapter. The shared fixtures
-// (prepare-fixtures.cjs) give ABC-101 in "Bạn đang làm" (doing), which can move to "Chờ người khác" (others).
+// (prepare-fixtures.ts) give ABC-101 in "Bạn đang làm" (doing), which can move to "Chờ người khác" (others).
 
 // The days-off boxes sit in the Capacity popover of the header.
 async function openCapacity(page: Page) {

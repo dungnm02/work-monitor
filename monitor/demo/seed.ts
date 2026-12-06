@@ -1,9 +1,10 @@
 'use strict';
 // Builds monitor/demo/.tmp for `npm run demo`: a sandbox repo with worktrees and agent docs, a bare origin with PR
 // branches, and the demo events. Rebuilt from scratch on every run; nothing outside .tmp is written.
-const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
-const path = require('node:path');
+// CommonJS-format TS: monitor/demo has no package.json "type", and its playwright.config.ts needs __dirname.
+const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
+const fs = require('node:fs') as typeof import('node:fs');
+const path = require('node:path') as typeof import('node:path');
 
 const ROOT = path.join(__dirname, '.tmp');
 const REPO = path.join(ROOT, 'runner', 'repo');
@@ -14,27 +15,27 @@ const TASK = path.join(REPO, '.agent-work', 'ABC-101');
 fs.rmSync(ROOT, { recursive: true, force: true });
 fs.mkdirSync(ROOT, { recursive: true });
 
-function write(file, text) {
+function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
 }
 
-function git(cwd, ...args) {
+function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-function commit(message) {
+function commit(message: string): void {
   git(REPO, 'add', '-A');
   git(REPO, 'commit', '-q', '-m', message);
 }
 
-function taskCommit(message) {
+function taskCommit(message: string): void {
   git(TASK, 'add', '-A');
   git(TASK, 'commit', '-q', '-m', message);
 }
 
 // Long appendix: keeps the doc past the viewer's lazy-render threshold, so wide mode / TOC / zoom have real content.
-function appendix(count) {
+function appendix(count: number): string {
   return Array.from({ length: count }, (_, i) => {
     const n = i + 1;
     return `### A9.${n} Edge case ${n}

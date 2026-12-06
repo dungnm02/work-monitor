@@ -22,6 +22,9 @@
     "../lib/harnesses",
     "../hooks",
     "../doctor.js",
-    "../install-hooks.js"
+    "../install-hooks.js",
+    "../demo/start.ts",
+    "../demo/seed.ts",
+    "../e2e/prepare-fixtures.ts"
   ]
 }
