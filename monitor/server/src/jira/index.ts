@@ -1,6 +1,7 @@
 // Tracker adapters: one interface, four implementations (rest, mock, script, agent), picked by TRACKER.
 // getSprint -> { sprint, issues: [raw issue] }; the raw issue shape is RawIssue in board/board.ts.
 import type { RawIssue, Sprint } from '../board/board.ts';
+import type { OutboxEventLike } from '../board/time.ts';
 import type { AgentCli } from '../ports/agent-cli.ts';
 import type { AgentTrackerAccess, IssueContext } from '../ports/issue-tracker.ts';
 import { jiraConfigFromEnv, type JiraConfig } from '../config.ts';
@@ -26,17 +27,33 @@ export interface WorklogInput {
   remainingMinutes?: number | null;
 }
 
+// A queued Jira write whose sync run reported ok:false. The board shows it and lets the user retry or dismiss it.
+export interface OutboxFailure {
+  id: string;
+  key: string;
+  type: 'worklog' | 'transition';
+  minutes?: number;
+  to?: string;
+  error: string;
+  at: string;
+}
+
 // What the board needs from any Jira source. getIssueContext is optional: only some adapters can fetch it.
 export interface JiraAdapter {
   name: string;
   getSprint(): Promise<SprintData>;
-  logWork(key: string, worklog: WorklogInput): Promise<void>;
-  transition(key: string, to: TransitionTarget): Promise<void>;
+  // The outbox line id when the adapter queues the write (agent); undefined when it wrote to Jira directly.
+  logWork(key: string, worklog: WorklogInput): Promise<string | undefined>;
+  transition(key: string, to: TransitionTarget): Promise<string | undefined>;
   getIssueContext?(key: string): Promise<IssueContext>;
   // Agent adapter only: the board's sync button, its state, and the transitions waiting in the outbox.
   sync?(): boolean;
   syncState?(): { syncing: boolean; lastSync: string | null; syncError: string | null; pending: number };
   pendingTransitions?(): Map<string | undefined, string | undefined>;
+  // Failed outbox lines still worth showing (dismissed and retried ones are filtered by the events).
+  failures?(events: ReadonlyArray<OutboxEventLike | null>): OutboxFailure[];
+  // Queue the failed line's payload again under a new id; null when the id is unknown.
+  retry?(id: string): string | null;
   // How an agent run may reach the tracker: from the context files, through granted tools, or not at all.
   agentAccess(): AgentTrackerAccess;
 }
@@ -68,7 +85,7 @@ export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void; 
         progressStatuses: cfg.progressStatuses,
       });
     case 'mock':
-      return mockAdapter(cfg.file);
+      return mockAdapter(cfg.file, undefined, cfg.failures);
   }
 }
 

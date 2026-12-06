@@ -73,6 +73,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       const body: { timeSpent: string; started?: string; comment?: unknown } = { timeSpent: `${minutes}m`, started };
       if (comment) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: comment }] }] };
       await post(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?${adjust}`, body);
+      return undefined;
     },
     // to: 'indeterminate' (In Progress) | 'done'. Picks the transition whose target status name matches the first
     // name of that priority list (case-insensitive); no match refuses instead of taking another status of the category.
@@ -89,6 +90,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
         throw new Error(`Không có transition sang ${wanted.join(', ')} cho ${key} (có: ${available})`);
       }
       await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: target.id } });
+      return undefined;
     },
     // The Jira part only: description and comments. Confluence pages belong to DocSource and the core joins them.
     async getIssueContext(key: string): Promise<IssueContext> {

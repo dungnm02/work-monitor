@@ -43,6 +43,8 @@ export interface TimeCard {
   analyzed?: boolean;
   analyzerSize?: string | null;
   since?: string | null;
+  // Danger flags from outside the time math (a failed Jira write), shown on the same chip.
+  flags?: ReadonlyArray<Flag | null> | null;
 }
 
 // A line of events.jsonl as the time math reads it.
@@ -56,6 +58,56 @@ export interface TimeEvent {
   reason?: string;
   week?: string;
   days?: string[];
+  outboxId?: string;
+  id?: string;
+  newId?: string;
+}
+
+// The parts of an events.jsonl line that close an outbox line (dismiss / retry).
+export interface OutboxEventLike {
+  event?: string;
+  id?: unknown;
+  newId?: unknown;
+}
+
+export interface OutboxFailureLike {
+  id: string;
+}
+
+// Failures the user still has to act on: a dismissed or retried line is not shown again.
+export function openFailures<F extends OutboxFailureLike>(failures: ReadonlyArray<F>, events: ReadonlyArray<OutboxEventLike | null>): F[] {
+  const closed = new Set<string>();
+  for (const ev of events) {
+    if (!ev) continue;
+    if ((ev.event === 'outbox-dismiss' || ev.event === 'outbox-retry') && typeof ev.id === 'string') closed.add(ev.id);
+  }
+  return failures.filter((f) => !closed.has(f.id));
+}
+
+// Outbox ids whose worklog must stay out of the draft subtraction: a failed line (also a dismissed one — the user
+// chose to keep those hours in the draft) and every earlier attempt retried into a line that is still failed.
+export function failedOutboxIds(failures: ReadonlyArray<OutboxFailureLike>, events: ReadonlyArray<OutboxEventLike | null>): Set<string> {
+  const retried = new Set<string>();
+  const parents = new Map<string, string[]>(); // newId -> ids it was retried from
+  for (const ev of events) {
+    if (!ev || ev.event !== 'outbox-retry' || typeof ev.id !== 'string' || typeof ev.newId !== 'string') continue;
+    retried.add(ev.id);
+    const list = parents.get(ev.newId) ?? [];
+    list.push(ev.id);
+    parents.set(ev.newId, list);
+  }
+  const restored = new Set(failures.filter((f) => !retried.has(f.id)).map((f) => f.id));
+  for (const ev of events) if (ev && ev.event === 'outbox-dismiss' && typeof ev.id === 'string') restored.add(ev.id);
+  const queue = [...restored];
+  while (queue.length) {
+    for (const old of parents.get(queue.pop() as string) ?? []) {
+      if (!restored.has(old)) {
+        restored.add(old);
+        queue.push(old);
+      }
+    }
+  }
+  return restored;
 }
 
 export interface Calib {
@@ -185,17 +237,21 @@ export function estimateReport(cards: readonly TimeCard[], events: ReadonlyArray
 }
 
 export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: { today: string; daysOff?: readonly string[]; calib?: Record<string, Calib> }): TimeBadge | null {
+  // Flags from outside the time math come first: a failed Jira write outranks a warning about hours.
+  const preset = (card.flags ?? []).filter((f): f is Flag => !!f);
   const { oe, remaining, logged } = cardTotals(card);
   if (card.column === 'done') {
-    return logged ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
+    const flags = logged ? preset : [...preset, { id: 'done-no-log', level: 'warn' as const, text: DONE_NO_LOG }];
+    if (!flags.length) return null;
+    return { text: '', label: flags[0]?.text ?? '', level: flags[0]?.level ?? 'plain', flags };
   }
   const { analyzed } = card;
   const due = isDate(card.due) ? card.due : null; // a malformed date from the sprint file is treated as no date
   const start = isDate(card.start) ? card.start : null;
-  if (oe == null && remaining == null && due == null && !analyzed) return null;
+  if (oe == null && remaining == null && due == null && !analyzed && !preset.length) return null;
   const estimate = oe ?? 0;
 
-  const flags: Flag[] = [];
+  const flags: Flag[] = [...preset];
   const overdue = due != null && due < today;
   if (overdue) flags.push({ id: 'overdue', level: 'danger', text: 'quá hạn' });
   if (!overdue && due != null && remaining != null && remaining > hoursLeft(today, due, daysOff)) {
@@ -277,10 +333,12 @@ type TimedEvent = TimeEvent & { ts: string };
 const isTimed = (ev: TimeEvent | null): ev is TimedEvent => !!ev && Number.isFinite(Date.parse(ev.ts ?? ''));
 
 // Draft hours for (key, date): sum of event gaps ≤ 30 min, minus what the board already logged that day.
-export function draftHours(events: ReadonlyArray<TimeEvent | null>, key: string, date: string): { hours: number; started: string | null } {
+// A worklog whose outbox line failed (and is not retried) did not reach Jira: its minutes stay in the draft.
+export function draftHours(events: ReadonlyArray<TimeEvent | null>, key: string, date: string, failedIds: ReadonlySet<string> = new Set()): { hours: number; started: string | null } {
   const onDay = (ev: TimeEvent | null): ev is TimedEvent => isTimed(ev) && ev.task === key && localDate(new Date(ev.ts)) === date;
   const counted = events.filter((ev): ev is TimedEvent => onDay(ev) && ev.event !== 'worklog').sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
-  const logs = events.filter((ev): ev is TimeEvent => !!ev && ev.event === 'worklog' && ev.task === key && ev.date === date);
+  const failedLog = (ev: TimeEvent) => typeof ev.outboxId === 'string' && failedIds.has(ev.outboxId);
+  const logs = events.filter((ev): ev is TimeEvent => !!ev && ev.event === 'worklog' && ev.task === key && ev.date === date && !failedLog(ev));
   let worked = 0;
   let prevAt: number | undefined;
   for (const ev of counted) {
@@ -308,10 +366,10 @@ export interface DayDraft {
 }
 
 // The day's draft per sprint card (cards = the board's), only cards with hours; earliest start first.
-export function dayDrafts(events: ReadonlyArray<TimeEvent | null>, date: string, cards: ReadonlyArray<{ key: string; title: string }>): DayDraft[] {
+export function dayDrafts(events: ReadonlyArray<TimeEvent | null>, date: string, cards: ReadonlyArray<{ key: string; title: string }>, failedIds: ReadonlySet<string> = new Set()): DayDraft[] {
   const items: DayDraft[] = [];
   for (const c of cards) {
-    const { hours, started } = draftHours(events, c.key, date);
+    const { hours, started } = draftHours(events, c.key, date, failedIds);
     if (hours > 0) items.push({ key: c.key, title: c.title, hours, started });
   }
   return items.sort((a, b) => Date.parse(a.started ?? '') - Date.parse(b.started ?? ''));

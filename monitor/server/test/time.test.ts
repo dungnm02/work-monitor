@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StepCard } from '../../shared/src/time.ts';
 import {
-  calibration, capacity, cardTotals, dayDrafts, daysOffFor, draftHours, estimateReport, jiraStarted, localDate, logDates,
-  mondayOnOrBefore, shouldPrompt, stepEnded, timeBadge, type TimeBadge, type TimeCard, type TimeEvent, validDaysOff,
+  calibration, capacity, cardTotals, dayDrafts, daysOffFor, draftHours, estimateReport, failedOutboxIds, jiraStarted, localDate, logDates,
+  mondayOnOrBefore, openFailures, shouldPrompt, stepEnded, timeBadge, type TimeBadge, type TimeCard, type TimeEvent, validDaysOff,
   weekDays, weekOf, workingDays,
 } from '../src/board/time.ts';
 
@@ -201,6 +201,45 @@ test('draftHours: board worklogs are subtracted, not counted, floor at 0; starte
   const late = [...base, log(at(10, 0, 0, 27), 30)];
   assert.equal(draftHours(late, 'A-1', DAY).started, at(9, 0), 'a past-date log made later keeps started on its date');
   assert.equal(draftHours([log(at(10, 0, 0, 27), 30)], 'A-1', DAY).started, null, 'no events that day → null (server uses 09:00)');
+});
+
+test('draftHours: a failed outbox worklog is not subtracted; a retried one is, a dismissed one stays restored', () => {
+  const base = [ev('A-1', at(9, 0)), ev('A-1', at(9, 30)), ev('A-1', at(10, 0))]; // 1h
+  const log: TimeEvent = { ts: at(10, 5), task: 'A-1', event: 'worklog', date: DAY, minutes: 30, outboxId: 'o1' };
+  assert.equal(draftHours([...base, log], 'A-1', DAY).hours, 0.5, 'a normal board worklog is subtracted');
+  assert.equal(draftHours([...base, log], 'A-1', DAY, new Set(['o1'])).hours, 1, 'its sync failed → the hours come back');
+
+  const dismissed: Array<TimeEvent | null> = [...base, log, { event: 'outbox-dismiss', id: 'o1' }];
+  assert.deepEqual([...failedOutboxIds([{ id: 'o1' }], dismissed)], ['o1'], 'dismiss keeps the hours restored');
+  assert.equal(draftHours(dismissed, 'A-1', DAY, failedOutboxIds([{ id: 'o1' }], dismissed)).hours, 1);
+
+  const retried: Array<TimeEvent | null> = [...base, log, { event: 'outbox-retry', id: 'o1', newId: 'o2' }];
+  assert.deepEqual([...failedOutboxIds([{ id: 'o1' }], retried)], [], 'the retry is queued → subtract again');
+  assert.equal(draftHours(retried, 'A-1', DAY, failedOutboxIds([{ id: 'o1' }], retried)).hours, 0.5);
+
+  const again: Array<TimeEvent | null> = [...base, log, { event: 'outbox-retry', id: 'o1', newId: 'o2' }];
+  const restored = failedOutboxIds([{ id: 'o2' }], again);
+  assert.deepEqual([...restored].sort(), ['o1', 'o2'], 'the retry failed too → the original hours come back');
+  assert.equal(draftHours(again, 'A-1', DAY, restored).hours, 1);
+  assert.equal(draftHours([...base, { ...log, outboxId: undefined }], 'A-1', DAY, new Set(['o1'])).hours, 0.5, 'rest/script events have no id → unaffected');
+});
+
+test('openFailures: dismissed and retried lines are no longer shown', () => {
+  const failures = [{ id: 'o1' }, { id: 'o2' }, { id: 'o3' }];
+  assert.deepEqual(openFailures(failures, [null, { event: 'stop' }, { event: 'outbox-dismiss', id: 'o1' }, { event: 'outbox-retry', id: 'o2', newId: 'o4' }]), [{ id: 'o3' }]);
+});
+
+test('timeBadge: a card failure is a danger flag before the time flags, also on a Done card with hours', () => {
+  const failed = { id: 'jira-failed:o1', level: 'danger' as const, text: 'Log 1.5h vào A-1 thất bại: mất mạng' };
+  const b = badge({ remaining: 3, flags: [failed] });
+  assert.equal(b.level, 'danger');
+  assert.deepEqual(ids(b), ['jira-failed:o1']);
+  assert.equal(b.label, 'còn 3h · Log 1.5h vào A-1 thất bại: mất mạng');
+  const done = badge({ column: 'done', logged: 2, flags: [failed] });
+  assert.deepEqual(ids(done), ['jira-failed:o1'], 'a logged Done card normally has no chip, a failure still shows');
+  const warnDone = badge({ column: 'done', logged: 0, flags: [failed] });
+  assert.deepEqual(ids(warnDone), ['jira-failed:o1', 'done-no-log'], 'the failure comes first');
+  assert.equal(warnDone.level, 'danger');
 });
 
 test('dayDrafts: only the given cards with hours, earliest start first', () => {

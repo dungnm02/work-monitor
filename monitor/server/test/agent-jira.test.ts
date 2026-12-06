@@ -47,6 +47,47 @@ test('logWork appends to the outbox; pending() counts ids without a done line', 
   assert.equal(a.syncState().pending, 1);
 });
 
+test('logWork / transition return the outbox line id; failures() reports done ok:false lines, closed by dismiss/retry events', async () => {
+  const file = tmpFile();
+  const dir = path.dirname(file);
+  const a = agentAdapter({ file, agent: claude });
+  const worklogId = await a.logWork('ABC-1', { minutes: 90, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: null });
+  const transitionId = await a.transition('ABC-2', 'done');
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual([lines[0]!.id, lines[1]!.id], [worklogId, transitionId], 'the adapter returns the line it queued');
+  assert.deepEqual(a.failures([]), [], 'no done line yet');
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: worklogId, ok: false, error: 'mất mạng' })}\n${JSON.stringify({ id: transitionId, ok: true })}\n`);
+  const [failed] = a.failures([]);
+  assert.deepEqual(
+    { id: failed!.id, key: failed!.key, type: failed!.type, minutes: failed!.minutes, error: failed!.error, at: failed!.at },
+    { id: worklogId, key: 'ABC-1', type: 'worklog', minutes: 90, error: 'mất mạng', at: lines[0]!.at },
+  );
+  assert.deepEqual(a.failures([{ event: 'outbox-dismiss', id: worklogId }]), []);
+  assert.deepEqual(a.failures([{ event: 'outbox-retry', id: worklogId, newId: 'x' }]), []);
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: worklogId, ok: true })}\n${JSON.stringify({ id: transitionId, ok: false, error: 'bị khoá' })}\n`);
+  const [tr] = a.failures([]);
+  assert.deepEqual({ key: tr!.key, type: tr!.type, to: tr!.to, error: tr!.error, at: tr!.at }, { key: 'ABC-2', type: 'transition', to: 'done', error: 'bị khoá', at: lines[1]!.at });
+});
+
+test('retry: queues the same payload under a new id; an unknown id returns null; the old failure stays closed', async () => {
+  const file = tmpFile();
+  const dir = path.dirname(file);
+  const a = agentAdapter({ file, agent: claude });
+  const id = (await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: 60 }))!;
+  assert.equal(a.retry('no-such-id'), null);
+  const newId = a.retry(id);
+  assert.ok(newId && newId !== id);
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, 2);
+  const payload = (line: any) => { const { id: _id, at: _at, ...rest } = line; return rest; };
+  assert.deepEqual(payload(lines[1]), payload(lines[0]), 'the payload is copied, only id and at change');
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id, ok: false, error: 'mất mạng' })}\n${JSON.stringify({ id: newId, ok: false, error: 'vẫn lỗi' })}\n`);
+  assert.deepEqual(a.failures([{ event: 'outbox-retry', id, newId }]).map((f) => f.id), [newId], 'the old line stays closed; the retry carries the failure');
+});
+
 test('sync: runs the fake agent, writes the sprint, reports state; a second sync while running is refused', async () => {
   const file = tmpFile();
   let onDone;

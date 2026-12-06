@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { RawIssue } from '../board/board.ts';
-import { DATE_RE } from '../board/time.ts';
+import { DATE_RE, openFailures, type OutboxEventLike } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
-import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
+import type { JiraAdapter, OutboxFailure, SprintData, TransitionTarget, WorklogInput } from './index.ts';
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -99,6 +99,14 @@ interface OutboxLine {
   type?: string;
   key?: string;
   to?: string;
+  minutes?: number;
+  at?: string;
+}
+
+interface DoneLine {
+  id?: string;
+  ok?: boolean;
+  error?: string;
 }
 
 // Lines that do not parse (a half-written append) are skipped, not fatal.
@@ -120,6 +128,8 @@ export interface AgentAdapter extends JiraAdapter {
   pending(): number;
   pendingTransitions(): Map<string | undefined, string | undefined>;
   syncState(): { syncing: boolean; lastSync: string | null; syncError: string | null; pending: number };
+  failures(events: ReadonlyArray<OutboxEventLike | null>): OutboxFailure[];
+  retry(id: string): string | null;
   sync(): boolean;
 }
 
@@ -158,6 +168,27 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
   const pending = () => unfinished().length;
   // issue key -> `to` of its unfinished transition lines (the newest line wins). Used to skip a duplicate queue.
   const pendingTransitions = () => new Map(unfinished().filter((o) => o.type === 'transition').map((o) => [o.key, o.to]));
+  // Outbox lines whose sync line reported ok:false. A done line with ok:true (or none) is not a failure.
+  const failedLines = (): OutboxFailure[] => {
+    const doneById = new Map<string, DoneLine>();
+    for (const d of readJsonLines<DoneLine>(done)) if (typeof d.id === 'string') doneById.set(d.id, d);
+    const out: OutboxFailure[] = [];
+    for (const o of readJsonLines<OutboxLine>(outbox)) {
+      if (typeof o.id !== 'string' || typeof o.key !== 'string') continue;
+      const result = doneById.get(o.id);
+      if (!result || result.ok !== false) continue;
+      out.push({
+        id: o.id,
+        key: o.key,
+        type: o.type === 'transition' ? 'transition' : 'worklog',
+        ...(typeof o.minutes === 'number' && { minutes: o.minutes }),
+        ...(typeof o.to === 'string' && { to: o.to }),
+        error: typeof result.error === 'string' && result.error.trim() ? result.error : 'không rõ lý do',
+        at: typeof o.at === 'string' ? o.at : '',
+      });
+    }
+    return out;
+  };
 
   return {
     name: 'agent',
@@ -170,14 +201,28 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
       return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
     },
     async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
-      appendOutbox({ id: crypto.randomUUID(), key, minutes, started, comment: comment || '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
+      const id = crypto.randomUUID();
+      appendOutbox({ id, key, minutes, started, comment: comment || '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
+      return id;
     },
     // Queued like a worklog; the next sync run applies it (buildSyncPrompt Step 1). Lines with "type" are not worklogs.
     async transition(key: string, to: TransitionTarget) {
-      appendOutbox({ id: crypto.randomUUID(), type: 'transition', key, to, at: new Date().toISOString() });
+      const id = crypto.randomUUID();
+      appendOutbox({ id, type: 'transition', key, to, at: new Date().toISOString() });
+      return id;
     },
     pending,
     pendingTransitions,
+    // The user already dismissed/retried some of these: only the still-open ones are shown.
+    failures: (events) => openFailures(failedLines(), events),
+    // Retry keeps the payload exactly as queued (J3 later adds the same dedupe code) under a fresh id.
+    retry(id: string) {
+      const line = readJsonLines<OutboxLine>(outbox).find((o) => o.id === id);
+      if (!line) return null;
+      const newId = crypto.randomUUID();
+      appendOutbox({ ...line, id: newId, at: new Date().toISOString() });
+      return newId;
+    },
     syncState: () => ({ syncing, lastSync, syncError, pending: pending() }),
     // Returns false when a sync is already running or the harness cannot grant what the sync needs; otherwise starts one and returns true at once.
     sync() {

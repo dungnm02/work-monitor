@@ -30,7 +30,7 @@ export type JiraConfig =
   | { kind: 'agent'; file: string; harness: string; skill: string | null; skillDir: string | null; tools: string[]; mcp: McpConfig | null; doneStatuses: string[]; progressStatuses: string[] }
   | { kind: 'script'; sprint?: string; worklog?: string; transition?: string; context?: string; timeoutMs: number }
   | { kind: 'rest'; base?: string; email?: string; token?: string; boardId?: string; startField?: string; doneStatuses: string[]; progressStatuses: string[] }
-  | { kind: 'mock'; file?: string };
+  | { kind: 'mock'; file?: string; failures?: string };
 
 // The documentation source to build: DOCS picks the kind; Confluence falls back to the Jira site by default.
 export type DocsConfig =
@@ -154,7 +154,8 @@ export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraCon
   if (kind !== 'mock') {
     throw new Error(`TRACKER không hợp lệ: ${kind} (rest | script | agent | mock; JIRA_ADAPTER=mcp cũ nay là TRACKER=agent + TRACKER_AGENT_TOOLS=mcp:<server>)`);
   }
-  return { kind: 'mock', file: env.JIRA_MOCK_FILE || undefined };
+  // Test-only: a JSON file of failed outbox lines, so e2e can show the failure banner with the mock tracker.
+  return { kind: 'mock', file: env.JIRA_MOCK_FILE || undefined, failures: env.JIRA_MOCK_FAILURES_FILE || undefined };
 }
 
 // Every cross-group default for DOCS/CONFLUENCE_* is written here only (docs/11 section 5).

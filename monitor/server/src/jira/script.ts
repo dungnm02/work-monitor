@@ -89,9 +89,11 @@ export function scriptAdapter({ sprint, worklog, transition, context, timeoutMs 
         comment: comment || '',
         remainingMinutes: remainingMinutes ?? null,
       }, timeoutMs);
+      return undefined;
     },
     async transition(key: string, to: TransitionTarget) {
       await run(transition, 'JIRA_SCRIPT_TRANSITION', { key, to }, timeoutMs);
+      return undefined;
     },
   };
   // Optional: only with JIRA_SCRIPT_CONTEXT. Without it the board does not fetch context (no error).

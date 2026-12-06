@@ -46,11 +46,18 @@ describe('Header and banners', () => {
     expect(screen.getByText('⚠ OE đã nhận vượt capacity')).toBeInTheDocument();
   });
 
-  it('shows the connection as the status chip, with the sync time and the unsent count', () => {
+  it('shows the sync time and the unsent count', () => {
     const at = new Date(2026, 11, 1, 9, 5).toISOString();
     const state = { ...loadFixture(), jira: { adapter: 'mcp', error: null, lastSync: at, pending: 2 } };
     render(<WithDialogs><Header state={state} connected /></WithDialogs>);
     expect(screen.getByText('Đồng bộ 09:05 · 2 chờ gửi')).toBeInTheDocument();
+  });
+
+  it('adds the failed count to the sync chip', () => {
+    const at = new Date(2026, 11, 1, 9, 5).toISOString();
+    const state = { ...loadFixture(), jira: { adapter: 'agent', error: null, lastSync: at, pending: 1, failed: 2 } };
+    render(<WithDialogs><Header state={state} connected /></WithDialogs>);
+    expect(screen.getByText('Đồng bộ 09:05 · 1 chờ gửi · 2 lỗi')).toBeInTheDocument();
   });
 
   it('shows the disconnected chip while the connection is down', () => {

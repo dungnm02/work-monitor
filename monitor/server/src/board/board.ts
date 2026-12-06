@@ -87,6 +87,10 @@ export interface BoardEvent {
   exitCode?: number | null;
   limit?: { resets?: string | null } | null;
   column?: string;
+  // Outbox lines: the queued write, the line's failure event and a retry relation.
+  id?: string;
+  newId?: string;
+  outboxId?: string;
   [field: string]: unknown; // other fields of the line are not read by the board
 }
 

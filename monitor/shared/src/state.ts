@@ -4,6 +4,12 @@ import { z } from 'zod';
 
 const hours = z.number().nullish();
 
+// One warning shown on a card's time chip and in its tooltip.
+export const FlagSchema = z
+  .object({ id: z.string(), level: z.enum(['plain', 'info', 'warn', 'danger']), text: z.string() })
+  .passthrough();
+export type Flag = z.infer<typeof FlagSchema>;
+
 export const PhaseSchema = z
   .object({
     id: z.string(),
@@ -36,7 +42,7 @@ export const TimeBadgeSchema = z
     text: z.string(),
     label: z.string(),
     level: z.string(),
-    flags: z.array(z.object({ id: z.string(), level: z.string(), text: z.string() }).passthrough()),
+    flags: z.array(FlagSchema),
   })
   .passthrough()
   .nullable();
@@ -84,6 +90,8 @@ export const CardSchema = z
     start: z.string().nullish(),
     analyzerSize: z.string().nullish(),
     analyzed: z.boolean().optional(),
+    // Danger flags from the server outside the time math (a failed Jira write); timeBadge merges them into `time`.
+    flags: z.array(FlagSchema).optional(),
     time: TimeBadgeSchema.optional(),
     stall: StallSchema.optional(),
     // Set only when a runner is configured (server.js state()).
@@ -136,8 +144,30 @@ export const SprintSchema = z
   .passthrough()
   .nullable();
 
+// A failed queued Jira write (agent outbox), as the board shows it in the banner (text) and on the card flag.
+export const OutboxFailureSchema = z
+  .object({
+    id: z.string(),
+    key: z.string(),
+    type: z.enum(['worklog', 'transition']),
+    minutes: z.number().nullish(),
+    to: z.string().nullish(),
+    error: z.string(),
+    at: z.string(),
+    text: z.string(),
+  })
+  .passthrough();
+export type OutboxFailure = z.infer<typeof OutboxFailureSchema>;
+
 export const JiraInfoSchema = z
-  .object({ adapter: z.string(), error: z.string().nullable(), context: z.boolean().optional() })
+  .object({
+    adapter: z.string(),
+    error: z.string().nullable(),
+    context: z.boolean().optional(),
+    // Failed queued Jira writes (agent outbox): shown on the cards and in the banner until retried or dismissed.
+    failed: z.number().optional(),
+    failures: z.array(OutboxFailureSchema).optional(),
+  })
   .passthrough();
 export type JiraInfo = z.infer<typeof JiraInfoSchema>;
 

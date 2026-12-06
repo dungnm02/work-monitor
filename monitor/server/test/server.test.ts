@@ -303,6 +303,7 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.deepEqual([c.logged, c.remaining], [1.5, 2], 'adjustEstimate=new');
   const lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map(({ source, event, task, date, minutes }) => ({ source, event, task, date, minutes })), [{ source: 'board', event: 'worklog', task: 'ABC-105', date: today, minutes: 90 }]);
+  assert.equal(lines[0].outboxId, undefined, 'a direct adapter write queues nothing → no outbox id');
   assert.deepEqual([lines[0].remainingMinutes, lines[0].reason], [120, 'x'], 'remaining set above the auto value → raise reason kept (WM-21)');
 
   const { remaining, ...noRemaining } = ok;
@@ -334,6 +335,9 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
     assert.ok((await jsonOf(res)).reason, q);
   }
   assert.equal((await card('ABC-104')).time, null, 'logged Done card has no badge');
+  // A direct adapter has no outbox: its failures cannot be retried or dismissed.
+  assert.equal((await post('/api/outbox/retry', { id: 'no-such-id' }))[0], 404);
+  assert.equal((await post('/api/outbox/dismiss', { id: 'no-such-id' }))[0], 404);
 });
 
 test('log work: the Jira write succeeded but the event cannot be written → 200 + warning (WM-20)', async (t) => {
@@ -760,6 +764,76 @@ test('transition: the parent task key is accepted like a sub-task; another card\
   const [code2, out2] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-102', to: 'done' }] });
   assert.deepEqual([code2, out2.ok], [400, false]);
   assert.match(out2.reason, /Sub-task không thuộc thẻ này/);
+});
+
+test('outbox failures: a failed worklog is flagged and returns to the draft; retry queues a new line; dismiss hides it (J1)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const dir = path.join(tmp, 'agent');
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  const events = path.join(tmp, 'events.jsonl');
+  const today = localDate(new Date());
+  const [t0, t1] = [new Date(`${today}T09:00:00`), new Date(`${today}T09:30:00`)];
+  fs.writeFileSync(events, [t0, t1].map((ts) => JSON.stringify({ source: 'hook', event: 'stop', task: 'ABC-105', ts: ts.toISOString() })).join('\n') + '\n');
+  const { base, post, card } = await startMock(t, events, { TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'claude', TRACKER_AGENT_FILE: path.join(dir, 'sprint.json') });
+  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const done = () => fs.readFileSync(path.join(dir, 'worklog-done.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const eventLines = () => fs.readFileSync(events, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const state = async () => jsonOf(await fetch(`${base}/api/state`));
+  const draft = async () => jsonOf(await fetch(`${base}/api/worklog-draft?key=ABC-105`));
+
+  assert.deepEqual(await post('/api/worklog', { key: 'ABC-105', date: today, hours: 1.5 }), [200, { ok: true, queued: true }]);
+  const line = outbox()[0];
+  assert.equal(eventLines().at(-1).outboxId, line.id, 'the worklog event carries the outbox id');
+  assert.equal((await draft()).hours, 0, 'the event subtracts the queued time');
+  assert.equal((await card('ABC-105')).flags, undefined, 'no done line yet → no failure');
+  assert.equal((await state()).jira.failed, 0);
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: line.id, ok: false, error: 'mất mạng' })}\n`);
+  let c = await card('ABC-105');
+  assert.deepEqual(c.flags.map((f: any) => f.text), ['Log 1.5h vào ABC-105 thất bại: mất mạng']);
+  assert.equal(c.time.level, 'danger', 'the chip turns red');
+  assert.equal((await draft()).hours, 0.5, 'the failed minutes are back in the draft');
+  let st = await state();
+  assert.equal(st.jira.failed, 1);
+  assert.equal(st.jira.failures[0].text, 'Log 1.5h vào ABC-105 thất bại: mất mạng');
+
+  assert.equal((await post('/api/outbox/retry', { id: line.id }))[0], 200);
+  const retried = outbox()[1];
+  assert.equal(outbox().length, 2, 'retry appends one new line');
+  assert.deepEqual(
+    [retried.key, retried.minutes, retried.started, retried.comment, retried.remainingMinutes],
+    [line.key, line.minutes, line.started, line.comment, line.remainingMinutes],
+    'the payload is copied',
+  );
+  const retryEvent = eventLines().at(-1);
+  assert.deepEqual({ event: retryEvent.event, id: retryEvent.id, newId: retryEvent.newId }, { event: 'outbox-retry', id: line.id, newId: retried.id });
+  assert.equal((await card('ABC-105')).flags, undefined, 'the flag is gone while the retry waits');
+  assert.equal((await state()).jira.failed, 0);
+  assert.equal((await draft()).hours, 0, 'the retry is queued → subtracted again');
+
+  assert.equal((await post('/api/outbox/retry', { id: line.id }))[0], 404, 'a retried id is no longer open');
+  assert.equal((await post('/api/outbox/dismiss', { id: 'no-such-id' }))[0], 404);
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), [...done(), { id: retried.id, ok: false, error: 'vẫn lỗi' }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  c = await card('ABC-105');
+  assert.match(c.flags[0].text, /vẫn lỗi/, 'the new attempt failed → the flag is back');
+  assert.equal((await draft()).hours, 0.5, 'the hours of the original worklog come back too');
+  assert.equal((await state()).jira.failed, 1);
+
+  assert.deepEqual(await post('/api/outbox/dismiss', { id: retried.id }), [200, { ok: true }]);
+  assert.equal((await card('ABC-105')).flags, undefined);
+  assert.equal((await state()).jira.failed, 0);
+  assert.equal(eventLines().at(-1).event, 'outbox-dismiss');
+  assert.equal((await draft()).hours, 0.5, 'a dismissed failure keeps its hours in the draft');
+
+  // A transition failure: the event carries its outbox id, and the card of the issue gets the flag.
+  assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }))[0], 200);
+  const tr = outbox().find((l) => l.type === 'transition');
+  assert.equal(eventLines().at(-1).outboxId, tr.id);
+  fs.appendFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: tr.id, ok: false, error: 'bị khoá' })}\n`);
+  const failedCard = await card('ABC-101');
+  assert.equal(failedCard.flags[0].text, 'Chuyển ABC-109 sang Done thất bại: bị khoá');
 });
 
 test('agent queue: the parent task change waits in the outbox like a sub-task, and shows as queued (WM-26 flow)', async (t) => {

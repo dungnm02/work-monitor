@@ -3,10 +3,10 @@ import type { ServerResponse } from 'node:http';
 import { declPath, declSummary, readDeclarations } from '../../lib/harness-decl.js';
 import { appendEvent, readEvents } from '../../lib/events.js';
 import { buildBoard, stallInfo, type BoardEvent, type Card } from './board/board.ts';
-import { calibration, capacity, daysOffFor, localDate, timeBadge, weekOf } from './board/time.ts';
+import { calibration, capacity, daysOffFor, failedOutboxIds as restoredOutboxIds, localDate, timeBadge, weekOf } from './board/time.ts';
 import type { Config } from './config.ts';
 import { agentDocs } from './docs/agent-docs.ts';
-import type { JiraAdapter, SprintData } from './jira/index.ts';
+import type { JiraAdapter, OutboxFailure, SprintData } from './jira/index.ts';
 import type { AgentCliRegistry } from './ports/agent-cli.ts';
 import type { CodeHost } from './ports/code-host.ts';
 import type { DocSource } from './ports/doc-source.ts';
@@ -19,6 +19,15 @@ import { contextDocs, createContextQueue, gatherContext, readIndex, type Context
 
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
+
+const round1 = (h: number) => Math.round(h * 10) / 10;
+const statusLabel = (to?: string) => (to === 'done' ? 'Done' : to === 'indeterminate' ? 'In Progress' : to || '?');
+
+// The Vietnamese line shown both as the card's danger flag and in the failure banner.
+function failureText(f: OutboxFailure): string {
+  if (f.type === 'worklog') return `Log ${round1((f.minutes ?? 0) / 60)}h vào ${f.key} thất bại: ${f.error}`;
+  return `Chuyển ${f.key} sang ${statusLabel(f.to)} thất bại: ${f.error}`;
+}
 
 export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry; vcs: Vcs; codeHost: CodeHost; editor: Editor }) {
   const adapter = services.tracker;
@@ -74,6 +83,11 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     return typeof adapter.pendingTransitions === 'function' ? adapter.pendingTransitions() : new Map<string | undefined, string | undefined>();
   }
 
+  // Failed queued Jira writes still worth showing. The adapter drops the ids the user dismissed or retried.
+  function outboxFailuresOf(): OutboxFailure[] {
+    return adapter.failures?.(readEvents(config.eventsPath) as BoardEvent[]) ?? [];
+  }
+
   // Per harness: whether the board can restrict its permissions, and what the setup agent declared about its own config.
   function harnessInfoOf(decls: ReturnType<typeof readDeclarations>) {
     return Object.fromEntries(agents.names().map((n) => {
@@ -89,6 +103,8 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     // The JSON boundary: events.jsonl lines are trusted to the shape the board reads (a corrupt line is skipped on read).
     const events = readEvents(config.eventsPath) as BoardEvent[];
     const board = buildBoard({ ...jira, events, classifyOpts: config.classify, jiraBase: config.jiraBaseUrl, wip: config.wip });
+    const failures = adapter.failures?.(events) ?? [];
+    const failureRows = failures.map((f) => ({ ...f, text: failureText(f) }));
     const today = localDate(new Date());
     const daysOff = daysOffFor(events, weekOf(today));
     const calib = calibration(board.cards);
@@ -104,6 +120,9 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       c.docs = (index ? [...contextDocs(index), ...c.docs.filter((d) => !d.href || d.file), ...agentDocs(c, vcs.history.headOf)] : [...c.docs, ...agentDocs(c, vcs.history.headOf)]) as Card['docs'];
       c.context = contextState(c.key, index);
       c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
+      // A failed write for this issue (or one of its phase sub-tasks) is a danger flag on the time chip.
+      const mine = failureRows.filter((f) => f.key === c.key || c.parentKey === f.key || (c.phases || []).some((p) => p.key === f.key));
+      if (mine.length) c.flags = mine.map((f) => ({ id: `jira-failed:${f.id}`, level: 'danger', text: f.text }));
       c.time = timeBadge(c, { today, daysOff, calib });
       c.stall = stallInfo(c, nowMs, config.stallMin);
       c.actions = cardActions(c);
@@ -131,7 +150,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     return {
       ...board,
       capacity: cardsCapacity,
-      jira: { adapter: adapter.name, error: jiraErrorMessage, ...(adapter.syncState ? adapter.syncState() : {}), context: !!contextQueue },
+      jira: { adapter: adapter.name, error: jiraErrorMessage, ...(adapter.syncState ? adapter.syncState() : {}), failed: failureRows.length, failures: failureRows, context: !!contextQueue },
       runner: runner && runnerConfig
         ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: agents.names(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents: agentRows, running }
         : { enabled: false as const },
@@ -187,6 +206,9 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     broadcast,
     pollJira,
     pendingTransitions: pendingTransitionsOf,
+    outboxFailures: outboxFailuresOf,
+    // Outbox ids a failed worklog event must not subtract from the draft (dismissed ones stay restored).
+    failedOutboxIds: () => restoredOutboxIds(outboxFailuresOf(), readEvents(config.eventsPath) as BoardEvent[]),
     jiraError: () => jiraErrorMessage,
     // The runner with its config and the CLI registry, or null when RUNNER_REPO is not set (the runner routes answer 400 then).
     agentRunner: () => (runner && runnerConfig ? { runner, config: runnerConfig, agents } : null),
