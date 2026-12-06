@@ -119,6 +119,33 @@ Giữ đến khi sub-task review chuyển Done (Jira báo done, hoặc kéo sang
 ### 5.3 Đóng review
 Giữ nguyên như hiện tại. Board đề xuất chuyển sub-task review sang done, và chuyển task cha "Review…" sang done khi mọi review con đã xong. Người dùng vẫn phải xác nhận.
 
+### 5.4 Hiểu PR trước, review sau (chống lệ thuộc AI)
+
+Người dùng luôn review song song với AI. Khi có nhiều PR, dễ bỏ review kỹ và dựa hết vào AI. Ưu tiên theo thứ tự: (1) người dùng **hiểu 100%** PR, (2) biết phần **nguy hiểm** để tự review, (3) phần **lặt vặt** vẫn được bảo đảm sạch.
+
+**A. PR tour và nhãn rủi ro** (AI chuẩn bị trước, luôn bật)
+1. Mục đích: What/Why từ Jira đối chiếu với code; code làm khác hoặc thừa so với yêu cầu thì báo.
+2. Bản đồ thay đổi: file gom theo mối quan tâm, xếp theo thứ tự nên đọc (types/data → logic → UI → test).
+3. Tour từng nhóm: trước / sau / vì sao; sơ đồ mermaid cho luồng phức tạp. Mỗi nhóm có ô "Đã hiểu".
+4. Nhãn mỗi hunk: 🔴 tự đọc (state, async/race, bảo mật, hợp đồng API, xử lý lỗi, hiệu năng, logic nghiệp vụ) · 🟡 đọc lướt · 🟢 lặt vặt (đổi tên, format, import, file sinh, lockfile). Người dùng nâng 🟢 → 🔴 bằng một cú bấm.
+
+**B. Review mù** (mặc định, bỏ qua được)
+1. Findings của AI được tạo nhưng **ẩn** cho tới khi người dùng bấm "Mở kết quả AI".
+2. Người dùng tự review các phần 🔴 và comment trên GitHub như bình thường.
+3. Khi mở: board đọc comment của người dùng trên PR (`pullRequestComments`) và so với findings: ✅ cả hai thấy · ⚠️ AI thấy, người bỏ sót · 💡 người thấy, AI bỏ sót (dữ liệu cải thiện skill reviewer). Sau đó chọn comment AI để gửi theo 5.1b.
+4. "Bỏ qua review mù" luôn có; mỗi lần bỏ qua được ghi lại, board hiện tỉ lệ PR review mù / tổng PR.
+5. Không có câu hỏi tự kiểm (người dùng đã chốt: không cần).
+
+**C. Sổ phủ** (luôn bật, chỉ cảnh báo)
+- Mỗi hunk ở đúng một trạng thái: 🔴 người đã review (tích) · 🟢 máy đã xác minh — cần **bằng chứng tất định** (lint / typecheck / test / `npm run verify` pass trong worktree review) kèm lý do cụ thể của AI · 🟡 người chủ động chấp nhận không đọc (ghi lại).
+- Board hiện độ phủ, ví dụ `42 hunk · 🔴 6/8 · 🟢 30 (verify pass) · 🟡 4 chưa xử lý`.
+- Chuyển sang Done khi chưa phủ đủ: **chỉ cảnh báo**, không khoá.
+- Phần lặt vặt (console.log, code chết, đặt tên, i18n, a11y): checklist AI + công cụ tất định.
+
+**Hàng đợi khi nhiều PR:** xếp theo điểm rủi ro (số hunk 🔴, kích thước) kèm ước lượng thời gian.
+
+**Luồng một PR:** AI chuẩn bị (tour, nhãn, verify, findings ẩn) → người đọc tour, tích "Đã hiểu" → tự review 🔴, comment trên GitHub → mở kết quả AI, so sánh, chọn comment gửi (5.1b) → Done (cảnh báo nếu sổ phủ chưa đủ).
+
 ## 6. Thay đổi theo port
 
 | Port | Thay đổi |
@@ -141,6 +168,9 @@ Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Te
 | R3 | Review code từ PR: `CodeHost.pullRequest`, worktree review (giữ đến Done), đầu vào từ task được liên kết, `pr-comments.md` | `gh` giả trong e2e, test runner |
 | R3b | Review phần thay đổi: lưu SHA đã review, diff `SHA cũ..head`, findings cũ, xử lý force-push | test runner với repo giả có 2 vòng commit |
 | R3c | Comment đề xuất: findings có cấu trúc, drawer sửa/bỏ/"Sai", xác nhận, `submitReview` (Comment / Request changes, không Approve), dòng ghi nhận AI ở tóm tắt, tiếng Anh | `gh` giả ghi lại payload, e2e |
+| R6 | PR tour + nhãn rủi ro: reviewer xuất `tour.json` (nhóm, thứ tự, giải thích, nhãn từng hunk + lý do), drawer hiển thị tour, ô "Đã hiểu", nâng 🟢 → 🔴 | test parser tour.json, e2e |
+| R7 | Sổ phủ: trạng thái từng hunk, bằng chứng verify, độ phủ trên thẻ, cảnh báo khi Done | test board, e2e |
+| R8 | Review mù: ẩn findings, "Mở kết quả AI", so sánh với comment của người dùng trên PR, tỉ lệ bỏ qua, hàng đợi theo rủi ro | `gh` giả trả comment, e2e |
 | R4 | Review design từ link Confluence qua DocSource | `DocSource` giả, test runner |
 | R5 | Tài liệu: docs/08 (`links`), docs/10, docs/11, skill `reviewer` (đầu vào peer, findings có cấu trúc, tiếng Anh, đọc `pr-comments.md` và lý do "Sai"), skill sync ở công ty (thêm `links` và giữ dòng tiêu đề) | — |
 
