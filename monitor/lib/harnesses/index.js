@@ -19,7 +19,7 @@
 //         session  { id, resume } or null (only when the adapter has sessions: true)
 //         grants   neutral permissions: { kind: 'shell', command: 'verify' | 'git-read' | 'dev' },
 //                  { kind: 'mcp', server, access: 'read' | 'write' }, { kind: 'skill-dir', path }
-//         nativeTools  tool names in the harness's own format, user-written (RUNNER_EXTRA_TOOLS / JIRA_SYNC_TOOLS)
+//         nativeTools  tool names in the harness's own format, user-written (RUNNER_EXTRA_TOOLS / TRACKER_AGENT_NATIVE_TOOLS)
 //         repo     false when the cwd is not a git repo (the Jira sync run); otherwise absent
 //       { unsupported } = the adapter cannot honour a grant; the runner / sync fails instead of spawning
 //   sessions             optional, true = the runner passes session { id, resume } (id is a UUID made by the runner)

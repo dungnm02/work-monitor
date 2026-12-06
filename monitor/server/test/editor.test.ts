@@ -51,10 +51,10 @@ test('nvim outside Windows without EDITOR_TERMINAL is unsupported', () => {
   );
 });
 
-test('config: EDITOR_KIND defaults to vscode; RUNNER_EDITOR maps to command; a bad kind throws', () => {
+test('config: EDITOR_KIND defaults to vscode; EDITOR_COMMAND is read; a bad kind throws', () => {
   assert.deepEqual(editorConfigFromEnv({}), { kind: 'vscode', command: 'code', terminal: null });
-  assert.deepEqual(editorConfigFromEnv({ RUNNER_EDITOR: 'smerge' }), { kind: 'command', command: 'smerge', terminal: null });
-  assert.deepEqual(editorConfigFromEnv({ EDITOR_KIND: 'command', EDITOR_COMMAND: 'zed', RUNNER_EDITOR: 'ignored' }), { kind: 'command', command: 'zed', terminal: null });
+  assert.deepEqual(editorConfigFromEnv({ EDITOR_KIND: 'command', EDITOR_COMMAND: 'smerge' }), { kind: 'command', command: 'smerge', terminal: null });
+  assert.deepEqual(editorConfigFromEnv({ EDITOR_KIND: 'command', EDITOR_COMMAND: 'zed' }), { kind: 'command', command: 'zed', terminal: null });
   assert.deepEqual(editorConfigFromEnv({ EDITOR_KIND: 'nvim', EDITOR_TERMINAL: 'xterm -e' }), { kind: 'nvim', command: 'code', terminal: 'xterm -e' });
   assert.throws(() => editorConfigFromEnv({ EDITOR_KIND: 'emacs' }), /EDITOR_KIND/);
 });

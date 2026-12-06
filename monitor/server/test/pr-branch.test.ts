@@ -110,7 +110,7 @@ test('GET /api/pr-branches: review card -> implement key + branches; 404 unknown
     WORK_MONITOR_EVENTS: events,
     WORK_MONITOR_CONTEXT_DIR: path.join(root, 'ctx'),
     WORK_MONITOR_WEB_DIST: path.join(root, 'dist'),
-    JIRA_ADAPTER: 'mock',
+    TRACKER: 'mock',
     JIRA_MOCK_FILE: '',
     RUNNER_REPO: repo,
     RUNNER_AGENTS_FILE: path.join(root, 'agents.json'),

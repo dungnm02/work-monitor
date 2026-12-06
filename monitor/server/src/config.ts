@@ -7,6 +7,7 @@ import { contextRoot } from './context/task-context.ts';
 import { CODE_HOST_KINDS, type CodeHostKind } from './ports/code-host.ts';
 import { EDITOR_KINDS, type EditorKind } from './ports/editor.ts';
 import { eventsPath } from '../../lib/events.js';
+import { renameError } from '../../lib/config-renames.js';
 import type { RunnerConfig } from './runner/index.ts';
 
 // The monitor/ folder (this file is in server/src).
@@ -19,7 +20,7 @@ export interface McpConfig {
   startField: string;
 }
 
-// The Jira adapter to build: JIRA_ADAPTER picks the kind; mcp is an agent run with the Atlassian MCP.
+// The tracker to build: TRACKER picks the kind; an MCP run is TRACKER=agent + TRACKER_AGENT_TOOLS=mcp:<server>.
 export type JiraConfig =
   | { kind: 'agent'; file: string; harness: string; skill: string | null; skillDir: string | null; tools: string[]; mcp: McpConfig | null }
   | { kind: 'script'; sprint?: string; worklog?: string; transition?: string; context?: string; timeoutMs: number }
@@ -32,7 +33,7 @@ export type DocsConfig =
   | { kind: 'script'; page?: string; timeoutMs: number }
   | { kind: 'none' };
 
-// The editor adapter to build: EDITOR_KIND picks the kind; RUNNER_EDITOR still maps to command until S7.
+// The editor adapter to build: EDITOR_KIND picks the kind, EDITOR_COMMAND is the free command.
 export interface EditorConfig {
   kind: EditorKind;
   command: string; // command kind only
@@ -79,30 +80,43 @@ function scriptTimeoutMs(value: string | undefined): number {
   return (Number.isFinite(sec) && sec > 0 ? sec : 60) * 1000;
 }
 
-// JIRA_ADAPTER=mcp: the sync run reaches Jira through the Atlassian MCP; the site and board come from env, no token.
-// The server name is the one the user gave in their MCP config; the S7 rename to TRACKER_AGENT_TOOLS comes later.
-function mcpConfig(env: NodeJS.ProcessEnv): McpConfig {
+// The only old-name check: every old variable set is named in one error, before any of them is read.
+function assertCurrentNames(env: NodeJS.ProcessEnv): void {
+  const message = renameError(env);
+  if (message) throw new Error(message);
+}
+
+// TRACKER_AGENT_TOOLS=mcp:<server>: the sync run reaches Jira through that MCP server; the site and board come from
+// env, no token. Without it the company-skill path is used.
+function mcpConfigFromEnv(env: NodeJS.ProcessEnv): McpConfig | null {
+  const raw = (env.TRACKER_AGENT_TOOLS || '').trim();
+  if (!raw) return null;
+  const match = /^mcp:([A-Za-z0-9_.-]+)$/.exec(raw);
+  if (!match) throw new Error(`TRACKER_AGENT_TOOLS không hợp lệ: ${raw} (dạng mcp:<tên MCP server>, ví dụ mcp:atlassian)`);
   for (const k of ['JIRA_BASE_URL', 'JIRA_BOARD_ID']) {
-    if (!env[k]) throw new Error(`Thiếu biến môi trường ${k}`);
+    if (!env[k]) throw new Error(`Thiếu biến môi trường ${k} (TRACKER_AGENT_TOOLS=mcp:<server>)`);
   }
-  return { server: env.JIRA_MCP_SERVER || 'atlassian', site: new URL(env.JIRA_BASE_URL as string).host, boardId: env.JIRA_BOARD_ID as string, startField: env.JIRA_START_FIELD || 'customfield_10015' };
+  return { server: match[1] as string, site: new URL(env.JIRA_BASE_URL as string).host, boardId: env.JIRA_BOARD_ID as string, startField: env.JIRA_START_FIELD || 'customfield_10015' };
 }
 
 export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraConfig {
-  if (env.JIRA_ADAPTER === 'agent' || env.JIRA_ADAPTER === 'mcp') {
-    // mcp: the same agent adapter (name stays 'agent'), with the headless run reaching Jira through the Atlassian MCP.
-    const mcp = env.JIRA_ADAPTER === 'mcp' ? mcpConfig(env) : null;
+  assertCurrentNames(env);
+  const kind = env.TRACKER || 'mock';
+  if (kind === 'agent') {
+    const harness = env.TRACKER_AGENT_HARNESS;
+    if (!harness) throw new Error('Thiếu TRACKER_AGENT_HARNESS khi TRACKER=agent (ví dụ claude | gemini | codex | opencode)');
+    const mcp = mcpConfigFromEnv(env);
     return {
       kind: 'agent',
-      file: env.JIRA_SPRINT_FILE || path.join(os.homedir(), '.work-monitor', 'sprint.json'),
-      harness: env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude',
-      skill: mcp ? null : env.JIRA_SYNC_SKILL || null,
-      skillDir: mcp ? null : env.JIRA_SYNC_SKILL_DIR || null,
-      tools: (env.JIRA_SYNC_TOOLS || '').split(/\s+/).filter(Boolean),
+      file: env.TRACKER_AGENT_FILE || path.join(os.homedir(), '.work-monitor', 'sprint.json'),
+      harness,
+      skill: mcp ? null : env.TRACKER_AGENT_SKILL || null,
+      skillDir: mcp ? null : env.TRACKER_AGENT_SKILL_DIR || null,
+      tools: (env.TRACKER_AGENT_NATIVE_TOOLS || '').split(/\s+/).filter(Boolean),
       mcp,
     };
   }
-  if (env.JIRA_ADAPTER === 'script') {
+  if (kind === 'script') {
     return {
       kind: 'script',
       sprint: env.JIRA_SCRIPT_SPRINT,
@@ -112,15 +126,19 @@ export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraCon
       timeoutMs: scriptTimeoutMs(env.JIRA_SCRIPT_TIMEOUT_SECONDS),
     };
   }
-  if ((env.JIRA_ADAPTER || 'mock') === 'rest') {
+  if (kind === 'rest') {
     return { kind: 'rest', base: env.JIRA_BASE_URL, email: env.JIRA_EMAIL, token: env.JIRA_TOKEN, boardId: env.JIRA_BOARD_ID, startField: env.JIRA_START_FIELD || undefined };
+  }
+  if (kind !== 'mock') {
+    throw new Error(`TRACKER không hợp lệ: ${kind} (rest | script | agent | mock; JIRA_ADAPTER=mcp cũ nay là TRACKER=agent + TRACKER_AGENT_TOOLS=mcp:<server>)`);
   }
   return { kind: 'mock', file: env.JIRA_MOCK_FILE || undefined };
 }
 
 // Every cross-group default for DOCS/CONFLUENCE_* is written here only (docs/11 section 5).
 export function docsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): DocsConfig {
-  const kind = env.DOCS || (env.JIRA_ADAPTER === 'rest' ? 'confluence-rest' : env.DOCS_SCRIPT_PAGE ? 'script' : 'none');
+  assertCurrentNames(env);
+  const kind = env.DOCS || (env.TRACKER === 'rest' ? 'confluence-rest' : env.DOCS_SCRIPT_PAGE ? 'script' : 'none');
   switch (kind) {
     case 'confluence-rest':
       return {
@@ -140,6 +158,7 @@ export function docsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): DocsCon
 
 // CODE_HOST picks the code host adapter; none is the default, so no gh is required to run the board.
 export function codeHostKindFromEnv(env: NodeJS.ProcessEnv = process.env): CodeHostKind {
+  assertCurrentNames(env);
   const raw = env.CODE_HOST || 'none';
   if (!(CODE_HOST_KINDS as readonly string[]).includes(raw)) {
     throw new Error(`CODE_HOST không hợp lệ: ${raw} (${CODE_HOST_KINDS.join(' | ')})`);
@@ -147,20 +166,22 @@ export function codeHostKindFromEnv(env: NodeJS.ProcessEnv = process.env): CodeH
   return raw as CodeHostKind;
 }
 
-// EDITOR_KIND picks the adapter; RUNNER_EDITOR still maps to command + EDITOR_COMMAND until S7.
+// EDITOR_KIND picks the adapter; EDITOR_COMMAND is the free command for EDITOR_KIND=command.
 export function editorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): EditorConfig {
-  const raw = env.EDITOR_KIND || (env.RUNNER_EDITOR ? 'command' : 'vscode');
+  assertCurrentNames(env);
+  const raw = env.EDITOR_KIND || 'vscode';
   if (!(EDITOR_KINDS as readonly string[]).includes(raw)) {
     throw new Error(`EDITOR_KIND không hợp lệ: ${raw} (${EDITOR_KINDS.join(' | ')})`);
   }
   return {
     kind: raw as EditorKind,
-    command: env.EDITOR_COMMAND || env.RUNNER_EDITOR || 'code',
+    command: env.EDITOR_COMMAND || 'code',
     terminal: env.EDITOR_TERMINAL || null,
   };
 }
 
 export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RunnerConfig | null {
+  assertCurrentNames(env);
   if (!env.RUNNER_REPO) return null;
   const repo = path.resolve(env.RUNNER_REPO);
   return {
@@ -192,6 +213,7 @@ export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Runne
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  assertCurrentNames(env);
   const jira = jiraConfigFromEnv(env);
   const webOverride = env.WORK_MONITOR_WEB_DIST;
   return {

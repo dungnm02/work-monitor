@@ -104,7 +104,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       </Btn>
       {editor && (
         <Btn
-          title="Mở worktree bằng RUNNER_EDITOR"
+          title="Mở worktree bằng editor đã cấu hình (EDITOR_KIND / EDITOR_COMMAND)"
           onClick={() => tracked(`Mở editor · ${key}`, '/api/open-editor', { key } satisfies KeyBody, 'Không mở được editor')}
         >
           <Editor />

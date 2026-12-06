@@ -35,7 +35,7 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 
 | Trường | Bắt buộc | Ý nghĩa |
 |---|---|---|
-| `name` | ✅ | Tên dùng trong `RUNNER_HARNESS`, ⚙ Agents, `agents.json` |
+| `name` | ✅ | Tên dùng trong `RUNNER_HARNESS`, `TRACKER_AGENT_HARNESS`, ⚙ Agents, `agents.json` |
 | `bin` | ✅ | Tên lệnh CLI; doctor chạy `<bin> --version` |
 | `command(run, platform)` | ✅ | Trả `{ cmd, args, env?, verbatim? }`, hoặc `{ unsupported: "<lý do>" }` khi adapter không cấp được một grant |
 | `permissions` | | `{ scoped, inspect? }`. `scoped: true` = quyền theo từng nút (`grants`: shell / mcp) được áp qua dòng lệnh. `scoped: false` = harness tự quyết, board chỉ cảnh báo và đọc khai báo (mục [Harness board không giới hạn được quyền](#harness-board-không-giới-hạn-được-quyền)). `inspect` = cách đọc config đó (chỉ đọc) |
@@ -57,7 +57,7 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | `model` | Model của agent (đã kiểm tra ký tự) hoặc `null` | `--model` |
 | `session` | `{ id, resume }` hoặc `null` (chỉ khi `sessions: true`) | `--session-id` / `--resume` |
 | `grants` | Quyền trung tính: `{ kind: 'shell', command: 'verify' \| 'git-read' \| 'dev' }`, `{ kind: 'mcp', server, access: 'read' \| 'write' }`, `{ kind: 'skill-dir', path }` | xem bảng grant bên dưới |
-| `nativeTools` | Tên tool **gốc của harness**, do người dùng tự ghi (`RUNNER_EXTRA_TOOLS` / `JIRA_SYNC_TOOLS`) | `--allowedTools ...` |
+| `nativeTools` | Tên tool **gốc của harness**, do người dùng tự ghi (`RUNNER_EXTRA_TOOLS` / `TRACKER_AGENT_NATIVE_TOOLS`) | `--allowedTools ...` |
 | (luôn) | Danh sách chặn: `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish` | `--disallowedTools` |
 | `repo` | `false` khi thư mục chạy không phải git repo (lượt đồng bộ Jira) | — (Codex thêm `--skip-git-repo-check`) |
 | `sync` | `true` cho lượt đồng bộ Jira: chỉ có `grants` / `nativeTools`, không session | Bỏ danh sách chặn `--disallowedTools` |

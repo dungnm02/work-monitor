@@ -71,10 +71,10 @@ test('confluence-rest config: missing variables name the CONFLUENCE_* var, never
 });
 
 test('docs config: DOCS defaults to confluence-rest for a rest tracker, with CONFLUENCE_* falling back to JIRA_*', () => {
-  const rest = docsConfigFromEnv({ JIRA_ADAPTER: 'rest', JIRA_BASE_URL: 'https://jira.example', JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'j' });
+  const rest = docsConfigFromEnv({ TRACKER: 'rest', JIRA_BASE_URL: 'https://jira.example', JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'j' });
   assert.deepEqual(rest, { kind: 'confluence-rest', base: 'https://jira.example', email: 'a@b.c', token: 'j' });
   assert.deepEqual(
-    docsConfigFromEnv({ JIRA_ADAPTER: 'rest', JIRA_BASE_URL: 'https://jira.example', CONFLUENCE_BASE_URL: 'https://docs.example', JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'j', CONFLUENCE_TOKEN: 'c' }),
+    docsConfigFromEnv({ TRACKER: 'rest', JIRA_BASE_URL: 'https://jira.example', CONFLUENCE_BASE_URL: 'https://docs.example', JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'j', CONFLUENCE_TOKEN: 'c' }),
     { kind: 'confluence-rest', base: 'https://docs.example', email: 'a@b.c', token: 'c' },
   );
 });

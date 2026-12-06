@@ -1,4 +1,4 @@
-// Jira adapters: one interface, four implementations (rest, mock, script, agent), picked by JIRA_ADAPTER.
+// Tracker adapters: one interface, four implementations (rest, mock, script, agent), picked by TRACKER.
 // getSprint -> { sprint, issues: [raw issue] }; the raw issue shape is RawIssue in board/board.ts.
 import type { RawIssue, Sprint } from '../board/board.ts';
 import type { AgentCli } from '../ports/agent-cli.ts';

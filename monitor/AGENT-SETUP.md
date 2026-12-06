@@ -13,7 +13,7 @@ You are setting up the Work Monitor (this `monitor/` folder) on the human's mach
    - kill processes, free ports, or delete files you did not create in this session;
    - search the web for fixes.
    You may suggest a likely cause in the report, labelled **"guess, not tried"**. Do not act on it.
-3. **Only these actions are allowed:** read files; run the commands listed in the steps; copy `monitor/.env.example` to `monitor/.env` when `monitor/.env` does not exist; write into `monitor/.env` the values the human gave you in this conversation; edit the one `JIRA_ADAPTER` or `RUNNER_HARNESS` line of `monitor/profiles/<profile>.env` that step 2 allows, after the human approves it; run `install-hooks.js` for the harnesses the human named; run the read-only inspect commands of step 5b and write the permission declaration file `~/.work-monitor/harnesses.json` (step 5b); start the board.
+3. **Only these actions are allowed:** read files; run the commands listed in the steps; copy `monitor/.env.example` to `monitor/.env` when `monitor/.env` does not exist; write into `monitor/.env` the values the human gave you in this conversation; edit the `TRACKER` / `TRACKER_AGENT_*` or `RUNNER_HARNESS` lines of `monitor/profiles/<profile>.env` that step 2 allows, after the human approves it; run `install-hooks.js` for the harnesses the human named; run the read-only inspect commands of step 5b and write the permission declaration file `~/.work-monitor/harnesses.json` (step 5b); start the board.
 4. **Secrets.** Never ask the human to paste a token into the chat. The human writes `JIRA_TOKEN` (and any other secret) into `monitor/.env` themselves. You only check that the line is non-empty; never print, log or quote its value. Never put secrets or machine paths in `monitor/profiles/*.env`. Never commit `monitor/.env`.
 5. **Report facts, not conclusions.** "Done" means you ran the command and saw the expected result. If you did not run it, say "not run". Some features have never run on a real machine (list below): for those, report what you observed, never "it works".
 
@@ -26,9 +26,9 @@ Ask for all of these in one message, then wait for the answers.
 | Profile: `home` or `company`? | Picks `npm run doctor:<profile>` / `start:<profile>` |
 | Which harness CLIs are installed and logged in here (`claude`, `gemini`, `codex`, `opencode`)? | Runner + hooks; you will not install any |
 | Path of the FE repo the agents will work in (`RUNNER_REPO`), and its base branch (`RUNNER_BASE_BRANCH`) | Leave the runner off if the human says so |
-| Jira mode: `rest` (API token), `agent` (company skill through a browser), `mcp` (Atlassian MCP through headless claude), `script` (client commands) or `mock` | `JIRA_ADAPTER` |
+| Jira mode: `rest` (API token), `agent` (company skill through a browser), `agent` + MCP (Atlassian MCP through a headless harness), `script` (client commands) or `mock` | `TRACKER` |
 | For `rest`: `JIRA_BASE_URL`, `JIRA_BOARD_ID`, `JIRA_EMAIL` (the human writes `JIRA_TOKEN` into `.env` themselves) | Jira REST |
-| For `agent`: the company Jira skill's name, if known (`JIRA_SYNC_SKILL`) | Sync run |
+| For `agent`: the harness for the sync run (`TRACKER_AGENT_HARNESS`), the company skill's name if known (`TRACKER_AGENT_SKILL`), and whether it goes through MCP (then the MCP server name, `TRACKER_AGENT_TOOLS=mcp:<server>`) | Sync run |
 | For `script`: the three commands (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), if the human gives them | `docs/08-jira-scripts.md` |
 | Install hooks for which harnesses? | Step 5 |
 
@@ -52,11 +52,11 @@ git --version
 - If `monitor/.env` is missing, copy `monitor/.env.example` to `monitor/.env`.
 - Set only the values the human gave you. Leave every other line as it is.
 - Ask the human to add `JIRA_TOKEN` themselves when Jira mode is `rest`, then check that the line is non-empty, without printing it.
-- **`JIRA_ADAPTER` and `RUNNER_HARNESS` live in `monitor/profiles/<profile>.env`, and that file wins over `monitor/.env`** (`npm run start:<profile>` loads `.env` first, then the profile). Writing these two values into `.env` alone has no effect. So for each of them:
+- **`TRACKER`, its `TRACKER_AGENT_*` companions (`TRACKER_AGENT_HARNESS`, `TRACKER_AGENT_TOOLS`, `TRACKER_AGENT_SKILL`) and `RUNNER_HARNESS` live in `monitor/profiles/<profile>.env`, and that file wins over `monitor/.env`** (`npm run start:<profile>` loads `.env` first, then the profile). Writing these values into `.env` alone has no effect. So for each of them:
   - if the human's answer equals the value in the profile file, change nothing;
   - if it differs, show the human the one-line change (`KEY=value` in `monitor/profiles/<profile>.env`) and edit that profile line only after the human approves it. Change no other line in the profile file, and put no secret or machine path there.
 
-**Expected:** `monitor/.env` holds the human's values; `JIRA_ADAPTER` and `RUNNER_HARNESS` match the profile file, or the human approved the profile line you changed.
+**Expected:** `monitor/.env` holds the human's values; `TRACKER`, `TRACKER_AGENT_*` and `RUNNER_HARNESS` match the profile file, or the human approved the profile lines you changed. Old names (`JIRA_ADAPTER`, `JIRA_SYNC_HARNESS`, `JIRA_SYNC_*`, `JIRA_MCP_SERVER`, `JIRA_SPRINT_FILE`, `RUNNER_EDITOR`) are refused by the server and by doctor: report them, never write them.
 **On failure** (file not writable, the human is unsure about a value): report and wait.
 
 ### 3. Install and test
@@ -129,7 +129,7 @@ curl -s -w "\nHTTP %{http_code}\n" http://localhost:4317/
 ### 7. First real check (the human acts, you observe)
 
 - **Hooks:** ask the human to open the harness in a worktree of a task branch (for example `feature/<KEY>-...`), send one prompt, and say whether the card moved to 🤖. If it did not, read the newest lines of the events file and report them. For OpenCode that is the file of the service's environment: `~/.work-monitor/events.jsonl` unless the service was started with `WORK_MONITOR_EVENTS`; a value exported in the shell is ignored while the service keeps running.
-- **Company Jira (`agent` mode):** ask the human to click **↻ Tải lại sprint**. If the banner shows an error, read `sync.log` next to the sprint file (default `~/.work-monitor/`) and report the last 30 lines with secrets removed. If the agent was denied a tool, report the tool name. The human decides whether to add it to `JIRA_SYNC_TOOLS`.
+- **Company Jira (`agent` mode):** ask the human to click **↻ Tải lại sprint**. If the banner shows an error, read `sync.log` next to the sprint file (default `~/.work-monitor/`) and report the last 30 lines with secrets removed. If the agent was denied a tool, report the tool name. The human decides whether to add it to `TRACKER_AGENT_NATIVE_TOOLS`.
 
 ## Never run on a real machine yet: observe and report only
 

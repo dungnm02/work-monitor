@@ -75,7 +75,7 @@ Task Implement có các sub-task công ty: **Analyze**, **Design**, **Implement*
 - **Đề xuất đổi trạng thái**: khi thẻ có đề xuất, thẻ hiện dòng `🔄 Đề xuất Jira: Design → Done · Implement → In Progress` và nút **Xem & xác nhận**. Bảng đề xuất theo từng hành động nằm ở mục **Đề xuất theo luồng Implement** bên dưới. Không có pha hiện tại thì không có đề xuất.
 - Hộp xác nhận liệt kê từng thay đổi, đã tick sẵn. Bỏ tick mục không muốn đổi, rồi bấm **Ghi lên Jira**: chỉ lúc này board mới gửi lên Jira (tối đa 10 mục mỗi lần). Board không tự ghi và không có hẹn giờ ghi.
 - Nếu có mục lỗi, thông báo đỏ nêu rõ mục nào lỗi và vì sao; mục lỗi có nút **Thử lại** trong ⏳ Tiến trình. Khi không nhận được trả lời (hết thời gian chờ, mất kết nối), không có nút thử lại: Jira có thể đã đổi, hãy kiểm tra Jira trước.
-- Với `JIRA_ADAPTER=agent`, nút là **Xếp hàng gửi lên Jira**: thay đổi nằm trong `worklog-outbox.jsonl` và agent gửi ở lần đồng bộ tới. Thẻ chỉ đổi khi sprint được tải lại.
+- Với `TRACKER=agent`, nút là **Xếp hàng gửi lên Jira**: thay đổi nằm trong `worklog-outbox.jsonl` và agent gửi ở lần đồng bộ tới. Thẻ chỉ đổi khi sprint được tải lại.
 - Sub-task không khớp pha nào, hoặc chứa "fix" (cấu trúc cũ), bị bỏ qua. Sub-task Review là thẻ Review (xem mục Thẻ Review).
 
 Pha hiện tại lấy từ bước (STEP_PHASE trong `monitor/server/src/board/board.ts`), hoặc từ hành động ▶ vừa chạy nếu hành động đó mới hơn bước (ACTION_PHASE). Nếu pha đó không có trên thẻ, lấy pha đầu tiên đang In Progress.

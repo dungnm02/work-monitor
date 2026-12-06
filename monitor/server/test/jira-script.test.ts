@@ -101,7 +101,7 @@ test('missing command: adapter builds, each call names its own variable', async 
 });
 
 test('adapterFromEnv picks the script adapter', () => {
-  assert.equal(adapterFromEnv({ JIRA_ADAPTER: 'script' }).name, 'script');
+  assert.equal(adapterFromEnv({ TRACKER: 'script' }).name, 'script');
 });
 
 test('timeout: the script started by the shell is killed too (no late Jira write)', async () => {
@@ -142,12 +142,12 @@ test('getIssueContext: an old script that still returns pages names DOCS_SCRIPT_
 
 test('getIssueContext: without JIRA_SCRIPT_CONTEXT the adapter has no getIssueContext', () => {
   assert.equal(scriptAdapter({ sprint: 'x' }).getIssueContext, undefined);
-  assert.equal(adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).getIssueContext, undefined);
-  assert.equal(typeof adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_CONTEXT: 'x' }).getIssueContext, 'function');
+  assert.equal(adapterFromEnv({ TRACKER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).getIssueContext, undefined);
+  assert.equal(typeof adapterFromEnv({ TRACKER: 'script', JIRA_SCRIPT_CONTEXT: 'x' }).getIssueContext, 'function');
 });
 
 test('agentAccess: context-files only when the script adapter can fetch context', () => {
   assert.deepEqual(scriptAdapter({ context: 'x' }).agentAccess(), { via: 'context-files' });
   assert.deepEqual(scriptAdapter({ sprint: 'x' }).agentAccess(), { via: 'none' });
-  assert.deepEqual(adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).agentAccess(), { via: 'none' });
+  assert.deepEqual(adapterFromEnv({ TRACKER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).agentAccess(), { via: 'none' });
 });

@@ -1,4 +1,4 @@
-# Jira qua script (`JIRA_ADAPTER=script`)
+# Jira qua script (`TRACKER=script`)
 
 Ngày: 2026-12-01 · Thiết kế: [superpowers/specs/2026-12-01-jira-script-adapter-design.md](superpowers/specs/2026-12-01-jira-script-adapter-design.md)
 
@@ -13,14 +13,14 @@ Chế độ này chạy như `rest`: không có hàng đợi (`queued`) và khô
 Thêm vào `monitor/.env` hoặc `monitor/profiles/<profile>.env`:
 
 ```
-JIRA_ADAPTER=script
+TRACKER=script
 JIRA_SCRIPT_SPRINT=node C:\jira\get-sprint.js
 JIRA_SCRIPT_WORKLOG=python C:\jira\log-work.py
 JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 # Tuỳ chọn: lấy ngữ cảnh task (mục 4). Không khai báo thì board không lấy ngữ cảnh
 # JIRA_SCRIPT_CONTEXT=node C:\jira\get-context.js
 # Tuỳ chọn: nguồn tài liệu cho các link trong description/comment (mục 5).
-# Mặc định: confluence-rest khi JIRA_ADAPTER=rest; script khi có DOCS_SCRIPT_PAGE; ngược lại none.
+# Mặc định: confluence-rest khi TRACKER=rest; script khi có DOCS_SCRIPT_PAGE; ngược lại none.
 # DOCS=script
 # DOCS_SCRIPT_PAGE=node C:\jira\get-page.js
 # Tuỳ chọn: thời gian tối đa cho một lần gọi (giây), mặc định 60

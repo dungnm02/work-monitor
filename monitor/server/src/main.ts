@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { webBuildInputs, webBuildStatus } from '../../lib/web-build.js';
-import { loadConfig, MONITOR_DIR } from './config.ts';
+import { loadConfig, MONITOR_DIR, type Config } from './config.ts';
 import { createApp } from './http/app.ts';
 import { newToken } from './http/security.ts';
 import { writeKeepAlive } from './http/sse.ts';
@@ -35,7 +35,17 @@ function ensureWebBuild(): void {
   }
 }
 
-const config = loadConfig();
+// A bad config (a renamed variable, a missing required one) stops here with the one-line reason, not a stack trace.
+function loadConfigOrExit(): Config {
+  try {
+    return loadConfig();
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+}
+
+const config = loadConfigOrExit();
 // The composition root: adapters are built once here and injected into the monitor.
 let onSyncDone = (): void => {};
 const services = createServices(config, { onDone: () => onSyncDone() });

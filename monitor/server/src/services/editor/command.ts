@@ -1,4 +1,4 @@
-// command: a free EDITOR_COMMAND (today's RUNNER_EDITOR) opens a folder only.
+// command: a free EDITOR_COMMAND opens a folder only.
 import type { Editor, EditorOpenResult } from '../../ports/editor.ts';
 import { ServiceError } from '../../ports/errors.ts';
 import { editorEnv, editorSpec } from './common.ts';

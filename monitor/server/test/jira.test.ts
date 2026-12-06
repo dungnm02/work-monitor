@@ -71,7 +71,7 @@ test('rest adapter: time fields fetched and mapped, custom start field', async (
   assert.match(calls[1]!.url!, /customfield_99/);
 
   calls = stubFetch(routes('customfield_77'));
-  const env = { JIRA_ADAPTER: 'rest', JIRA_BASE_URL: cfg.base, JIRA_EMAIL: cfg.email, JIRA_TOKEN: cfg.token, JIRA_BOARD_ID: cfg.boardId, JIRA_START_FIELD: 'customfield_77' };
+  const env = { TRACKER: 'rest', JIRA_BASE_URL: cfg.base, JIRA_EMAIL: cfg.email, JIRA_TOKEN: cfg.token, JIRA_BOARD_ID: cfg.boardId, JIRA_START_FIELD: 'customfield_77' };
   ({ issues } = await adapterFromEnv(env).getSprint());
   assert.match(calls[1]!.url!, /customfield_77/);
   assert.equal(issues[0]!.start, '2026-11-30');
@@ -142,7 +142,7 @@ test('mock logWork: in-memory overlay, new / auto, sprint.json untouched (WM-20)
 
 test('adapter selection and missing config', () => {
   assert.equal(adapterFromEnv({}).name, 'mock');
-  assert.throws(() => adapterFromEnv({ JIRA_ADAPTER: 'rest', JIRA_BASE_URL: 'x' }), /JIRA_EMAIL/);
+  assert.throws(() => adapterFromEnv({ TRACKER: 'rest', JIRA_BASE_URL: 'x' }), /JIRA_EMAIL/);
 });
 
 test('script adapter: a bad JIRA_SCRIPT_TIMEOUT_SECONDS falls back to 60 s, not an instant timeout', async () => {
@@ -150,7 +150,7 @@ test('script adapter: a bad JIRA_SCRIPT_TIMEOUT_SECONDS falls back to 60 s, not 
   // Node instead of `sleep`: the script runs through the OS shell, and Windows cmd.exe has no sleep binary.
   const sprint = `"${process.execPath}" -e "setTimeout(()=>process.stdout.write(JSON.stringify({issues:[]})),300)"`;
   for (const bad of ['abc', '0', '-5']) {
-    const adapter = adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: sprint, JIRA_SCRIPT_TIMEOUT_SECONDS: bad });
+    const adapter = adapterFromEnv({ TRACKER: 'script', JIRA_SCRIPT_SPRINT: sprint, JIRA_SCRIPT_TIMEOUT_SECONDS: bad });
     const data = await adapter.getSprint();
     assert.deepEqual(data.issues, [], `timeout ${bad}`);
   }
@@ -216,17 +216,26 @@ test('rest getIssueContext: description and comments only; the adapter never fet
   assert.equal(calls[0]!.opts.headers.Authorization!, 'Basic ' + Buffer.from('me@acme.com:t0k').toString('base64'));
 });
 
-test('adapterFromEnv JIRA_ADAPTER=mcp builds the agent adapter (name stays agent) and needs the board id', () => {
-  const a = adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_BASE_URL: 'https://acme.atlassian.net', JIRA_BOARD_ID: '34', JIRA_SPRINT_FILE: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-mcp-')), 'sprint.json') }) as AgentAdapter;
+const mcpEnv = (server: string) => ({
+  TRACKER: 'agent',
+  TRACKER_AGENT_HARNESS: 'claude',
+  TRACKER_AGENT_TOOLS: `mcp:${server}`,
+  JIRA_BASE_URL: 'https://acme.atlassian.net',
+  JIRA_BOARD_ID: '34',
+  TRACKER_AGENT_FILE: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-mcp-')), 'sprint.json'),
+});
+
+test('adapterFromEnv TRACKER=agent + TRACKER_AGENT_TOOLS=mcp: builds the agent adapter and needs the board id', () => {
+  const a = adapterFromEnv(mcpEnv('atlassian')) as AgentAdapter;
   assert.equal(a.name, 'agent');
   assert.equal(typeof a.sync, 'function');
   assert.deepEqual(a.agentAccess(), { via: 'tools', tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }], site: 'acme.atlassian.net' });
-  assert.throws(() => adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_BASE_URL: 'https://acme.atlassian.net' }), /JIRA_BOARD_ID/);
+  assert.throws(() => adapterFromEnv({ ...mcpEnv('atlassian'), JIRA_BOARD_ID: '' }), /JIRA_BOARD_ID/);
 });
 
-test('agentAccess: rest and mock save the context files; JIRA_MCP_SERVER renames the MCP server', () => {
+test('agentAccess: rest and mock save the context files; TRACKER_AGENT_TOOLS names the MCP server', () => {
   assert.deepEqual(restAdapter(cfg).agentAccess(), { via: 'context-files' });
   assert.deepEqual(mockAdapter().agentAccess(), { via: 'context-files' });
-  const mcp = adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_MCP_SERVER: 'company', JIRA_BASE_URL: 'https://acme.atlassian.net', JIRA_BOARD_ID: '34', JIRA_SPRINT_FILE: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-mcp-')), 'sprint.json') }) as AgentAdapter;
+  const mcp = adapterFromEnv(mcpEnv('company')) as AgentAdapter;
   assert.deepEqual(mcp.agentAccess(), { via: 'tools', tools: [{ kind: 'mcp', server: 'company', access: 'read' }], site: 'acme.atlassian.net' });
 });

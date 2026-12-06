@@ -156,8 +156,8 @@ test('sync on a harness that cannot grant MCP fails with a clear error instead o
   assert.equal(calls, 1, 'the board is told to re-read the sync state');
 });
 
-test('adapterFromEnv JIRA_ADAPTER=agent builds the agent adapter', () => {
-  const a = adapterFromEnv({ JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: tmpFile(), JIRA_SYNC_TOOLS: 'Bash Read' }) as AgentAdapter;
+test('adapterFromEnv TRACKER=agent builds the agent adapter', () => {
+  const a = adapterFromEnv({ TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'claude', TRACKER_AGENT_FILE: tmpFile(), TRACKER_AGENT_NATIVE_TOOLS: 'Bash Read' }) as AgentAdapter;
   assert.equal(a.name, 'agent');
   assert.equal(typeof a.sync, 'function');
 });
