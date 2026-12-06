@@ -25,10 +25,6 @@ type Rule =
 // Violations as of S0. S1 fixes mcp-syntax; S2 confluence-api; S3 harness-import; S4 git-exec; S5 nvim.
 const KNOWN: { file: string; rule: Rule }[] = [
   { file: 'jira/rest.ts', rule: 'jira-rest-api' },
-  { file: 'agents/pr-branch.ts', rule: 'git-exec' },
-  { file: 'docs/doc-history.ts', rule: 'git-exec' },
-  { file: 'runner/git.ts', rule: 'git-exec' },
-  { file: 'runner/worktree.ts', rule: 'git-exec' },
 ];
 
 // Service strings a port may name as a type (kind: 'gh' | 'nvim'): only the adapter may use them as commands.

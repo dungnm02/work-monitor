@@ -7,13 +7,14 @@ import path from 'node:path';
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { freePort } from '../../test/free-port.js';
-import { commitAll, ensureRepo } from '../src/docs/doc-history.ts';
+import { gitCli } from '../src/services/vcs/git-cli.ts';
 import { localDate, logDates } from '../src/board/time.ts';
 import { ACTIONS } from '../src/runner/index.ts';
 
 const SERVER = path.join(import.meta.dirname, '..', '..', 'server.js');
 // Needed once server.js loads TypeScript modules (V2+); harmless before.
 const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
+const { ensure: ensureRepo, commitAll } = gitCli().history;
 // Task context cache: every spawned server writes here, never to ~/.work-monitor.
 const CONTEXT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
 

@@ -4,9 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { archive, commitAll, diff, ensureRepo, findCommit, headOf, show, versions } from '../src/docs/doc-history.ts';
+import { gitCli } from '../src/services/vcs/git-cli.ts';
 
-const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'doc-history-test-')));
+const { history } = gitCli();
+const { ensure: ensureRepo, commitAll, versions, show, diff, findCommit, headOf, archive } = history;
+
+const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'vcs-history-test-')));
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
 const write = (dir: string, file: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -167,12 +170,12 @@ test('show: raw bytes at a commit, null for an unknown commit or file', () => {
 
 test('diff: unified patch between two versions, empty between the same one', () => {
   const { dir, v1, v3 } = seed();
-  const patch = diff(dir, 'design.md', v1, v3);
+  const patch = diff(dir, v1, v3, 'design.md');
   assert.match(String(patch), /^diff --git a\/design\.md b\/design\.md$/m);
   assert.match(String(patch), /^-v1$/m);
   assert.match(String(patch), /^\+v3$/m);
-  assert.equal(diff(dir, 'design.md', v1, v1), '');
-  assert.equal(diff(dir, 'design.md', v1, '0'.repeat(40)), null, 'a well-formed sha not in this repo is null, not a git error');
+  assert.equal(diff(dir, v1, v1, 'design.md'), '');
+  assert.equal(diff(dir, v1, '0'.repeat(40), 'design.md'), null, 'a well-formed sha not in this repo is null, not a git error');
 });
 
 test('findCommit: newest commit whose message contains the literal text', () => {
@@ -198,13 +201,13 @@ test('invalid sha and file are rejected before any git call', () => {
   const { dir, v1 } = seed();
   for (const sha of ['', 'abc', 'ABCDEF0', '../abcdef0', 'a'.repeat(41), 'g'.repeat(40)]) {
     assert.throws(() => show(dir, sha, 'design.md'), /không hợp lệ/);
-    assert.throws(() => diff(dir, 'design.md', sha, v1), /không hợp lệ/);
-    assert.throws(() => diff(dir, 'design.md', v1, sha), /không hợp lệ/);
+    assert.throws(() => diff(dir, sha, v1, 'design.md'), /không hợp lệ/);
+    assert.throws(() => diff(dir, v1, sha, 'design.md'), /không hợp lệ/);
   }
   for (const file of ['', '../secret.md', 'a/../../b.md', '/abs.md', 'C:\\abs.md', '\\\\server\\share\\a.md', 'a\0b.md']) {
     assert.throws(() => versions(dir, file), /không hợp lệ/);
     assert.throws(() => show(dir, v1, file), /không hợp lệ/);
-    assert.throws(() => diff(dir, file, v1, v1), /không hợp lệ/);
+    assert.throws(() => diff(dir, v1, v1, file), /không hợp lệ/);
     assert.throws(() => headOf(dir, file), /không hợp lệ/);
   }
 });

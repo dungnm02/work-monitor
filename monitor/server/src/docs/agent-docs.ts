@@ -12,14 +12,14 @@ export function docsDir(card: Pick<Card, 'cwd' | 'key'>): string | null {
   return card.cwd && KEY_RE.test(card.key) ? path.join(card.cwd, '.agent-work', card.key) : null;
 }
 
-export function agentDocs(card: Card) {
+export function agentDocs(card: Card, newestCommit: (dir: string, file: string) => string | null) {
   const dir = docsDir(card);
   if (!dir) return [];
   let files: string[] = [];
   try { files = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile() && DOC_FILE_RE.test(d.name)).map((d) => d.name); } catch { return []; }
   const rank = (f: string) => (DOC_ORDER.includes(f) ? DOC_ORDER.indexOf(f) : DOC_ORDER.length);
   return files.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((f) => {
-    const stale = staleOf(dir, f);
+    const stale = staleOf(dir, f, newestCommit);
     return { label: f, file: f, ...(stale && { stale }) };
   });
 }

@@ -1,9 +1,8 @@
 // Task history repo around each run: manual edits committed, runs numbered, and the based-on versions and deltas for the prompt.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureRepo, commitAll, diff as docDiff, findCommit, headOf } from '../docs/doc-history.ts';
+import type { Vcs } from '../ports/vcs.ts';
 import type { Action } from './actions.ts';
-import { git } from './git.ts';
 
 // Doc each action writes; its first-line `<!-- based-on: file@sha, … -->` names the inputs it was built from.
 export const OUTPUT_DOC: Partial<Record<string, string>> = {
@@ -29,9 +28,9 @@ export function basedOnPairs(work: string, file: string): { file: string; sha: s
 }
 
 // Writes changes/<input>.diff from a commit to HEAD; ignored by the history repo, so never committed.
-export function writeChangeDiff(work: string, input: string, from: string, head: string, warnings: string[]): boolean {
+export function writeChangeDiff(vcs: Vcs, work: string, input: string, from: string, head: string, warnings: string[]): boolean {
   try {
-    const patch = docDiff(work, input, from, head);
+    const patch = vcs.history.diff(work, from, head, input);
     if (!patch?.trim()) return false;
     const file = path.join(work, 'changes', `${input}.diff`);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -40,17 +39,6 @@ export function writeChangeDiff(work: string, input: string, from: string, head:
   } catch (e) {
     warnings.push(`${input}: ${(e as Error).message}`);
     return false;
-  }
-}
-
-// True when the repo has a HEAD; a repo with no commits yet is not an error (git rev-parse -q exits 1).
-function hasCommits(work: string): boolean {
-  try {
-    git(work, ['rev-parse', '--verify', '-q', 'HEAD']);
-    return true;
-  } catch (e) {
-    if ((e as { status?: number }).status === 1) return false;
-    throw e;
   }
 }
 
@@ -64,7 +52,7 @@ export interface HistoryBefore {
 // Task history before a run (docs/09-context-and-versioning.md §2.5–2.7): commit manual edits, number
 // the run from the `run ` commits, and prepare the version / delta lines for the prompt. Never throws:
 // a broken history repo or a failed git call comes back as a warning for the run log.
-export function historyBefore(work: string, key: string, actionId: string, action: Action, target?: string | null): HistoryBefore {
+export function historyBefore(vcs: Vcs, work: string, key: string, actionId: string, action: Action, target?: string | null): HistoryBefore {
   const warnings: string[] = [];
   // changes/ holds this run's deltas only: an older diff left behind would read as a change since the last review.
   try {
@@ -75,7 +63,7 @@ export function historyBefore(work: string, key: string, actionId: string, actio
   let runNo = 1;
   let head: string | null = null;
   try {
-    const made = ensureRepo(work);
+    const made = vcs.history.ensure(work);
     if (typeof made === 'object' && made.recreated) warnings.push('history repo was broken and has been recreated');
   } catch (e) {
     warnings.push(`repo: ${(e as Error).message}`);
@@ -83,15 +71,13 @@ export function historyBefore(work: string, key: string, actionId: string, actio
   // Without its own .git the plain git calls below would walk up and read the FE repo's log and HEAD.
   if (!fs.existsSync(path.join(work, '.git'))) return { runNo, versions: [], deltas: [], warnings };
   try {
-    commitAll(work, 'manual edits');
+    vcs.history.commitAll(work, 'manual edits');
   } catch (e) {
     warnings.push(`manual edits: ${(e as Error).message}`);
   }
   try {
-    if (hasCommits(work)) {
-      runNo = git(work, ['log', '--format=%s']).split('\n').filter((s) => s.startsWith('run ')).length + 1;
-      head = git(work, ['rev-parse', 'HEAD']);
-    }
+    head = vcs.history.head(work);
+    if (head) runNo = vcs.history.subjects(work).filter((s) => s.startsWith('run ')).length + 1;
   } catch (e) {
     warnings.push(`history: ${(e as Error).message}`);
   }
@@ -99,7 +85,7 @@ export function historyBefore(work: string, key: string, actionId: string, actio
   const versions: string[] = [];
   for (const file of action.inputs || []) {
     try {
-      const sha = headOf(work, file);
+      const sha = vcs.history.headOf(work, file);
       if (sha) versions.push(`${file}@${sha}`);
     } catch (e) {
       warnings.push(`${file}: ${(e as Error).message}`);
@@ -112,14 +98,14 @@ export function historyBefore(work: string, key: string, actionId: string, actio
   if (actionId === 'review') {
     let prev: string | null = null;
     try {
-      prev = findCommit(work, `review(${target})`);
+      prev = vcs.history.findCommit(work, `review(${target})`);
     } catch (e) {
       warnings.push(`previous review: ${(e as Error).message}`);
     }
     if (prev) {
       // diff.patch is never committed, so there is no version to diff: a code re-review reads the full patch.
       for (const file of (action.inputs || []).filter((f) => f !== 'diff.patch')) {
-        if (prev !== head) writeChangeDiff(work, file, prev, head, warnings);
+        if (prev !== head) writeChangeDiff(vcs, work, file, prev, head, warnings);
       }
       const oldFindings = `.agent-work/${key}/review-${target}.md`;
       deltas.push(target === 'code'
@@ -132,8 +118,8 @@ export function historyBefore(work: string, key: string, actionId: string, actio
     for (const { file, sha } of doc ? basedOnPairs(work, doc) : []) {
       if (!(action.inputs || []).includes(file)) continue;
       try {
-        const current = headOf(work, file);
-        if (!current || current.startsWith(sha) || !writeChangeDiff(work, file, sha, head, warnings)) continue;
+        const current = vcs.history.headOf(work, file);
+        if (!current || current.startsWith(sha) || !writeChangeDiff(vcs, work, file, sha, head, warnings)) continue;
         deltas.push(`${file} has changed since this doc was built on it; the diff is in .agent-work/${key}/changes/${file}.diff. Read it before updating the doc.`);
       } catch (e) {
         warnings.push(`${file}: ${(e as Error).message}`);

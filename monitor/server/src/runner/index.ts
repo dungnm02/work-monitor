@@ -4,22 +4,20 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
-import { commitAll } from '../docs/doc-history.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
+import type { Vcs } from '../ports/vcs.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
 import { editorCommand, editorEnv } from './editor.ts';
-import { git } from './git.ts';
 import { historyBefore } from './history.ts';
 import { buildPrompt } from './prompt.ts';
 import { readSessions, saveSession, savedSession, type Session } from './sessions.ts';
 import { usageLimit } from './usage.ts';
-import { copyContext, copyLocalFiles, diffExcludes, ensureWorktree, prBranch, prDiff, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
+import { copyContext, copyLocalFiles, diffExcludes, ensureWorktree, prBranch, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
 
 export { ACTIONS, KEY_RE, suggestAction, reviewTarget } from './actions.ts';
 export { buildPrompt } from './prompt.ts';
 export { UUID_RE } from './sessions.ts';
-export { gitAsync } from './git.ts';
 export { editorCommand, editorEnv } from './editor.ts';
 export { usageLimit } from './usage.ts';
 export { copyLocalFiles, ensureWorktree, slugify, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
@@ -117,6 +115,7 @@ function readStatus(dir: string, key: string, sinceMs: number): RunStatus {
 export interface CreateRunnerOptions {
   config: RunnerConfig;
   agents: AgentCliRegistry;
+  vcs: Vcs;
   appendEvent: (ev: Record<string, unknown>) => void;
   onChange?: () => void;
   commandFor?: CommandFor;
@@ -150,7 +149,7 @@ interface RunState {
 }
 
 
-export function createRunner({ config, agents, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
+export function createRunner({ config, agents, vcs, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
   const command = commandFor ?? harnessCommand.bind(null, agents);
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
@@ -168,28 +167,27 @@ export function createRunner({ config, agents, appendEvent, onChange = () => {},
     const isPeer = mode === 'peer';
     const prBranchName = isPeer && action.diff ? prBranch(branch) : null;
     // Fetched before the run guard below: since start() is async, a guard checked before an await could be passed twice.
-    const prPatch = prBranchName ? await prDiff(config.repo, config.base, prBranchName, config.diffIgnore) : null;
+    const prPatch = prBranchName ? await vcs.branchDiff(config.repo, config.base, prBranchName, diffExcludes(config.diffIgnore)) : null;
     if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
 
     // A peer review reads the main repo: no task worktree, no local-file copy into it.
-    const dir = isPeer ? config.repo : ensureWorktree({ repo: config.repo, base: config.base, root: config.worktreeRoot, key, title }).dir;
+    const dir = isPeer ? config.repo : ensureWorktree(vcs, { repo: config.repo, base: config.base, root: config.worktreeRoot, key, title }).dir;
     wtCache = null;
     // Before diff.patch, so the copied files never show up as untracked changes.
-    const localWarn = isPeer ? [] : copyLocalFiles(config.repo, dir, config.localFiles || []);
+    const localWarn = isPeer ? [] : copyLocalFiles(vcs, config.repo, dir, config.localFiles || []);
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     if (prPatch != null) {
       fs.writeFileSync(path.join(work, 'diff.patch'), prPatch);
     } else if (action.diff) {
-      const excl = diffExcludes(config.diffIgnore);
-      const untracked = git(dir, ['ls-files', '--others', '--exclude-standard', '--', ...excl]);
-      const diff = git(dir, ['diff', '--merge-base', config.base, '--', ...excl]) + (untracked ? `\n\n# Untracked files (read them directly):\n${untracked}\n` : '');
-      fs.writeFileSync(path.join(work, 'diff.patch'), diff);
+      const diff = vcs.diff(dir, { base: config.base, exclude: diffExcludes(config.diffIgnore) });
+      const patch = diff.patch + (diff.untracked.length ? `\n\n# Untracked files (read them directly):\n${diff.untracked.join('\n')}\n` : '');
+      fs.writeFileSync(path.join(work, 'diff.patch'), patch);
     }
 
     // Task history repo: commit manual edits, number the run, prepare the version / delta prompt lines.
-    const history = historyBefore(work, key, actionId, action, target);
+    const history = historyBefore(vcs, work, key, actionId, action, target);
 
     const harness = agent.harness;
     const cli = agents.get(harness);
@@ -335,7 +333,7 @@ export function createRunner({ config, agents, appendEvent, onChange = () => {},
       const st = readStatus(dir, key, startedAt);
       // One version per run; a failed history commit is logged, never fatal (the run already happened).
       try {
-        commitAll(work, `run ${history.runNo} · ${actionId}${target ? `(${target})` : ''} · ${(st.status && st.status.status) || 'no-status'}`);
+        vcs.history.commitAll(work, `run ${history.runNo} · ${actionId}${target ? `(${target})` : ''} · ${(st.status && st.status.status) || 'no-status'}`);
       } catch (e) {
         out.write(`# history: ${(e as Error).message}\n`);
       }
@@ -411,17 +409,17 @@ export function createRunner({ config, agents, appendEvent, onChange = () => {},
     const t = now();
     if (wtCache && t - wtCache.at < 5000) return wtCache.map;
     let map: Map<string, string>;
-    try { map = worktrees(config.repo); } catch { map = new Map(); }
+    try { map = worktrees(vcs, config.repo); } catch { map = new Map(); }
     wtCache = { at: t, map };
     return map;
   }
   function diff(key: string): string | null {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
-    return dir ? worktreeDiff(dir, config.base, config.diffIgnore) : null;
+    return dir ? worktreeDiff(vcs, dir, config.base, config.diffIgnore) : null;
   }
   async function diffAsync(key: string): Promise<string | null> {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
-    return dir ? worktreeDiffAsync(dir, config.base, { ignore: config.diffIgnore }) : null;
+    return dir ? worktreeDiffAsync(vcs, dir, config.base, { ignore: config.diffIgnore }) : null;
   }
   // The diff.patch the last run left in the main repo (peer review has no worktree). Read only; the caller cuts it.
   const patchFile = (key: string) => (KEY_RE.test(key || '') ? path.join(config.repo, '.agent-work', key, 'diff.patch') : null);

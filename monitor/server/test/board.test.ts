@@ -5,9 +5,13 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } from '../src/board/board.ts';
-import { ensureRepo, commitAll } from '../src/docs/doc-history.ts';
+import { gitCli } from '../src/services/vcs/git-cli.ts';
 import { suggestAction } from '../src/runner/index.ts';
 import type { Board, BoardEvent, Card, RawIssue, Sprint, StatusCategory } from '../src/board/board.ts';
+
+const VCS = gitCli();
+const { ensure: ensureRepo, commitAll } = VCS.history;
+const newestCommit = VCS.history.headOf;
 
 const mock = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../mock/sprint.json', import.meta.url)), 'utf8')) as { sprint: Sprint; issues: RawIssue[] };
 const board = (events: BoardEvent[] = [], issues: RawIssue[] = mock.issues) => buildBoard({ sprint: mock.sprint, issues, events });
@@ -707,21 +711,21 @@ test('staleOf: based-on first line vs the newest commit of each input (docs/09 �
   const p1 = commitAll(dir, 'manual edits');
   fs.writeFileSync(path.join(dir, 'design.md'), `<!-- based-on: analysis.md@${a1}, PLAN.md@${p1} -->\n# design`);
   commitAll(dir, 'run 1 · design · needs-human');
-  assert.equal(staleOf(dir, 'design.md'), null, 'both inputs still at their recorded sha');
+  assert.equal(staleOf(dir, 'design.md', newestCommit), null, 'both inputs still at their recorded sha');
 
   fs.writeFileSync(path.join(dir, 'analysis.md'), 'analysis v2');
   commitAll(dir, 'manual edits');
-  assert.equal(staleOf(dir, 'design.md'), 'dựa trên analysis.md cũ');
+  assert.equal(staleOf(dir, 'design.md', newestCommit), 'dựa trên analysis.md cũ');
 
   // No based-on line, a missing doc, or an input with no history: never a flag.
   fs.writeFileSync(path.join(dir, 'notes.md'), '# notes');
   commitAll(dir, 'manual edits');
-  assert.equal(staleOf(dir, 'notes.md'), null);
-  assert.equal(staleOf(dir, 'missing.md'), null);
+  assert.equal(staleOf(dir, 'notes.md', newestCommit), null);
+  assert.equal(staleOf(dir, 'missing.md', newestCommit), null);
   fs.writeFileSync(path.join(dir, 'other.md'), '<!-- based-on: gone.md@abc1234 -->\n');
   commitAll(dir, 'manual edits');
-  assert.equal(staleOf(dir, 'other.md'), null);
-  assert.equal(staleOf(dir, '../secret.md'), null, 'no path traversal');
+  assert.equal(staleOf(dir, 'other.md', newestCommit), null);
+  assert.equal(staleOf(dir, '../secret.md', newestCommit), null, 'no path traversal');
 });
 
 test('staleOf: a doc longer than the head bound still gets its based-on flag', () => {
@@ -733,5 +737,5 @@ test('staleOf: a doc longer than the head bound still gets its based-on flag', (
   commitAll(dir, 'run 1 · design · needs-human');
   fs.writeFileSync(path.join(dir, 'analysis.md'), 'analysis v2');
   commitAll(dir, 'manual edits');
-  assert.equal(staleOf(dir, 'design.md'), 'dựa trên analysis.md cũ');
+  assert.equal(staleOf(dir, 'design.md', newestCommit), 'dựa trên analysis.md cũ');
 });

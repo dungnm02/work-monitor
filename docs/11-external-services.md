@@ -195,22 +195,38 @@ Skill viết trung tính hơn: "dùng tool tracker được cấp trong lượt 
 ```ts
 interface Vcs {
   currentBranch(dir: string): string | null;
-  ensureWorktree(o: { repo: string; base: string; root: string; branch: string }): { dir: string; created: boolean };
-  worktrees(repo: string): Map<string, string>;               // key → dir
-  diff(dir: string, o: { base: string; exclude: string[] }): Promise<{ patch: string; untracked: string[] }>;
-  remoteBranches(repo: string): Promise<string[]>;
+  branches(repo: string, pattern: string): string[];
+  worktrees(repo: string): { dir: string; branch: string }[];
+  // Lõi chọn nhánh (feature/KEY hoặc feature/KEY-slug) và đường dẫn gốc; adapter tạo hoặc dùng lại worktree.
+  ensureWorktree(o: { repo: string; base: string; root: string; key: string; branch: string }): { dir: string; created: boolean };
+  diff(dir: string, o: { base: string; exclude: string[] }): { stat: string; patch: string; untracked: string[] };
+  diffAsync(dir: string, o: { base: string; exclude: string[]; timeoutMs?: number }): Promise<{ stat: string; patch: string; untracked: string[] }>;
+  branchDiff(repo: string, base: string, branch: string, exclude: string[]): Promise<string>; // PR: fetch origin rồi diff
+  remoteBranches(repo: string, opts?: { timeoutMs?: number }): Promise<string[]>;
+  // copyLocalFiles() giữ ở lõi, ba hàm này chỉ để hỏi git.
+  isTracked(dir: string, file: string): boolean;
+  isIgnored(dir: string, file: string): boolean;
+  excludeFile(dir: string): string; // đường dẫn tuyệt đối của info/exclude dùng chung mọi worktree
   history: {                                                   // repo git riêng của .agent-work/KEY
-    ensure(dir: string): void;
+    ensure(dir: string): boolean | { recreated: true };
     commitAll(dir: string, message: string): string | null;
-    log(dir: string, file: string): Version[];
-    show(dir: string, rev: string, file: string): string;
-    diff(dir: string, from: string, to: string, file: string): string;
+    head(dir: string): string | null;                          // null khi repo chưa có commit
+    subjects(dir: string): string[];                           // subject các commit, mới nhất trước
+    versions(dir: string, file: string, page?: { skip?: number; limit?: number }): Version[];
+    show(dir: string, rev: string, file: string): Buffer | null;
+    diff(dir: string, from: string, to: string, file: string): string | null;
+    findCommit(dir: string, grep?: string | null): string | null;
+    headOf(dir: string, file: string): string | null;
+    archive(dir: string, dest: string): void;
   };
 }
 ```
 
-- Một adapter `git-cli`, gom các chỗ đang gọi `git` rải rác: `runner/git.ts`, `worktree.ts`, `history.ts`, `docs/doc-history.ts`, `agents/pr-branch.ts`.
+- Một adapter `git-cli` (`server/src/services/vcs/git-cli.ts`), gom các chỗ từng gọi `git` rải rác: `runner/git.ts`, `worktree.ts`, `history.ts`, `docs/doc-history.ts`, `agents/pr-branch.ts`.
+- Phần lõi chỉ giữ helper thuần, không spawn git: `slugify`, kiểm tra `prBranch`, `diffExcludes`, `copyLocalFiles`, `copyContext`, và việc ghép chữ của diff (stat + patch + file chưa track). Adapter nhận danh sách `exclude` đã tính và tên nhánh đã chọn.
+- `worktrees()` trả cặp `{dir, branch}`; lõi đổi sang `key → dir` bằng `taskKeyFromBranch`. Board vẫn thuần: `staleOf` nhận hàm `headOf` do `monitor.ts` truyền vào, không tự import git.
 - Hook vẫn đọc `.git/HEAD` bằng `lib/hook-event.js`, không spawn git (để chạy nhanh). Port ghi rõ đây là ngoại lệ có chủ đích.
+- Test kiến trúc không còn ngoại lệ `git-exec`: ngoài `services/vcs/` không file nào spawn `git`.
 
 ### 4.5 `CodeHost` (GitHub qua `gh`)
 

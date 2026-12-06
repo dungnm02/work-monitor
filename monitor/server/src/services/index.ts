@@ -4,15 +4,18 @@ import type { Config, DocsConfig } from '../config.ts';
 import { adapterFromConfig, type JiraAdapter } from '../jira/index.ts';
 import type { AgentCliRegistry } from '../ports/agent-cli.ts';
 import type { DocSource } from '../ports/doc-source.ts';
+import type { Vcs } from '../ports/vcs.ts';
 import { createAgentClis } from './agent-cli/index.ts';
 import { confluenceRestAdapter } from './doc-source/confluence-rest.ts';
 import { noneDocSource } from './doc-source/none.ts';
 import { scriptDocSource } from './doc-source/script.ts';
+import { gitCli } from './vcs/git-cli.ts';
 
 export interface Services {
   tracker: JiraAdapter;
   docs: DocSource;
   agents: AgentCliRegistry;
+  vcs: Vcs;
 }
 
 function docSourceFromConfig(cfg: DocsConfig): DocSource {
@@ -32,5 +35,6 @@ export function createServices(config: Config, opts: { onDone?: () => void } = {
     tracker: adapterFromConfig(config.jira, { ...opts, ...(config.jira.kind === 'agent' ? { agent: agents.get(config.jira.harness) } : {}) }),
     docs: docSourceFromConfig(config.docs),
     agents,
+    vcs: gitCli(),
   };
 }

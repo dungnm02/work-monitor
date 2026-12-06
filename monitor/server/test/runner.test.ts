@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { slugify, suggestAction, reviewTarget, harnessCommand as commandForAgents, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
+import { slugify, suggestAction, reviewTarget, harnessCommand as commandForAgents, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
 import type { CommandAction, CommandFor, HarnessCommand, RunnerConfig } from '../src/runner/index.ts';
 import type { AgentTrackerAccess } from '../src/ports/issue-tracker.ts';
 import type { SpawnSpec } from '../src/ports/agent-cli.ts';
@@ -13,8 +13,10 @@ import type { Session } from '../src/runner/sessions.ts';
 import { HARNESSES, QUERY } from '../../lib/harnesses/index.js';
 import { createAgentClis } from '../src/services/agent-cli/index.ts';
 import { writeContext } from '../src/context/task-context.ts';
-import { ensureRepo, commitAll } from '../src/docs/doc-history.ts';
+import { gitCli } from '../src/services/vcs/git-cli.ts';
 
+const VCS = gitCli();
+const { ensure: ensureRepo, commitAll } = VCS.history;
 const AGENTS = createAgentClis();
 const harnessCommand = (harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): HarnessCommand => commandForAgents(AGENTS, harness, action, platform, session);
 
@@ -71,6 +73,7 @@ function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, ...extra } as RunnerConfig,
     agents: AGENTS,
+    vcs: VCS,
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor,
     ...(trackerAccess ? { trackerAccess } : {}),
@@ -236,7 +239,7 @@ test('peer review: runs in the main repo with no worktree; the input names mode 
   const info = await runner.start({ key: 'ABC-110', title: 'x', action: 'review', target: 'design', mode: 'peer' });
   await ended;
   assert.equal(info.dir, repo);
-  assert.equal(worktrees(repo).has('ABC-110'), false);
+  assert.equal(worktrees(VCS, repo).has('ABC-110'), false);
   assert.equal(fs.existsSync(path.join(root, 'wt', 'ABC-110')), false);
   const work = path.join(repo, '.agent-work', 'ABC-110');
   assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-110 mode=peer target=design/);
@@ -335,6 +338,7 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, agentsFile } as RunnerConfig,
     agents: AGENTS,
+    vcs: VCS,
     appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
   });
@@ -1080,15 +1084,15 @@ test('worktreeDiff: against the merge-base, --stat first, untracked text shown a
   fs.writeFileSync(path.join(repo, 'later.js'), 'x\n');
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'later');
-  const d = worktreeDiff(wt, 'main');
+  const d = worktreeDiff(VCS, wt, 'main');
   assert.match(d, /^app\.js \| 2 \+-/);
   assert.match(d, /\+const a = 1;$/, 'no extra + line for the final newline');
   assert.match(d, /^\+console\.log\(2\)$/m);
   assert.match(d, /^@@ -0,0 \+1,1 @@\n\+const a = 1;$/m, 'untracked files get a real hunk header');
   assert.match(d, /img\.bin[\s\S]*binary or large file, not shown/);
   assert.doesNotMatch(d, /later\.js/);
-  assert.equal(worktrees(repo).get('ABC-9'), path.resolve(wt));
-  assert.equal(worktrees(repo).has('ABC-1'), false);
+  assert.equal(worktrees(VCS, repo).get('ABC-9'), path.resolve(wt));
+  assert.equal(worktrees(VCS, repo).has('ABC-1'), false);
 });
 
 test('editorEnv: drops git / VS Code / Electron vars the editor would inherit, keeps the rest', () => {
@@ -1109,7 +1113,7 @@ test('editorCommand: env words + folder as one arg; cmd.exe quoting on Windows; 
 test('ensureWorktree: a sibling task branch (feature/ABC-12-other) is not reused for ABC-1', () => {
   const { root, repo } = tempRepo();
   git(repo, 'branch', 'feature/ABC-12-other', 'main');
-  const r = ensureWorktree({ repo, base: 'main', root: path.join(root, 'wt'), key: 'ABC-1', title: 'Login' });
+  const r = ensureWorktree(VCS, { repo, base: 'main', root: path.join(root, 'wt'), key: 'ABC-1', title: 'Login' });
   assert.notEqual(r.branch, 'feature/ABC-12-other');
   assert.match(r.branch ?? '', /^feature\/ABC-1(-|$)/);
   assert.equal(git(r.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), r.branch);
@@ -1124,19 +1128,19 @@ test('copyLocalFiles: untracked rules and skills are copied, stay out of git sta
   const dir = path.join(root, 'wt', 'ABC-1');
   git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
   const list = ['AGENTS.md', '.agents/skills'];
-  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, dir, list), []);
   assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), 'rules v1\n');
   assert.equal(fs.readFileSync(path.join(dir, '.agents', 'skills', 'x', 'SKILL.md'), 'utf8'), 'skill v1\n');
   assert.equal(git(dir, 'status', '--porcelain'), '', 'copies are excluded from git');
   // Second copy: no duplicate exclude line.
-  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, dir, list), []);
   const exclude = path.resolve(dir, git(dir, 'rev-parse', '--git-path', 'info/exclude'));
   const lines = fs.readFileSync(exclude, 'utf8').split('\n');
   assert.equal(lines.filter((l) => l === '/AGENTS.md').length, 1);
   assert.equal(lines.filter((l) => l === '/.agents/skills').length, 1);
   // Edit the source, copy again: the worktree copy is refreshed.
   fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'rules v2\n');
-  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, dir, list), []);
   assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), 'rules v2\n');
 });
 
@@ -1147,7 +1151,7 @@ test('copyLocalFiles: a tracked file is never overwritten', () => {
   // The checkout may be CRLF (git autocrlf): compare with what git wrote, not a hard-coded ending.
   const checkedOut = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
   fs.writeFileSync(path.join(repo, 'app.js'), 'changed in main\n');
-  const warn = copyLocalFiles(repo, dir, ['app.js']);
+  const warn = copyLocalFiles(VCS, repo, dir, ['app.js']);
   assert.equal(warn.length, 1);
   assert.match(warn[0] ?? '', /tracked/);
   assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), checkedOut);
@@ -1158,12 +1162,12 @@ test('copyLocalFiles: unsafe paths are refused, missing files reported, nothing 
   const dir = path.join(root, 'wt', 'ABC-1');
   git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
   fs.writeFileSync(path.join(root, 'x'), 'outside\n');
-  const warn = copyLocalFiles(repo, dir, ['../x', '/abs', '.git/config']);
+  const warn = copyLocalFiles(VCS, repo, dir, ['../x', '/abs', '.git/config']);
   assert.equal(warn.length, 3);
   assert.ok(warn.every((w) => /must be a path inside the repo/.test(w)), warn.join('\n'));
   assert.equal(fs.existsSync(path.join(root, 'wt', 'x')), false);
   assert.equal(fs.existsSync(path.join(dir, 'config')), false);
-  const missing = copyLocalFiles(repo, dir, ['nope.md']);
+  const missing = copyLocalFiles(VCS, repo, dir, ['nope.md']);
   assert.match(missing[0] ?? '', /not found/);
   assert.equal(fs.existsSync(path.join(dir, 'nope.md')), false);
 });
@@ -1171,7 +1175,7 @@ test('copyLocalFiles: unsafe paths are refused, missing files reported, nothing 
 test('copyLocalFiles: no-op when the task runs in the main repo', () => {
   const { repo } = tempRepo();
   fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'rules\n');
-  assert.deepEqual(copyLocalFiles(repo, repo, ['AGENTS.md']), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, repo, ['AGENTS.md']), []);
 });
 
 test('config: RUNNER_LOCAL_FILES is split on any whitespace', () => {
@@ -1231,7 +1235,7 @@ test('worktreeDiffAsync: same output as worktreeDiff for tracked + untracked cha
   fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(2)\n');
   fs.writeFileSync(path.join(wt, 'new.js'), 'const a = 1;\n');
   fs.writeFileSync(path.join(wt, 'img.bin'), Buffer.from([1, 0, 2]));
-  assert.equal(await worktreeDiffAsync(wt, 'main'), worktreeDiff(wt, 'main'));
+  assert.equal(await worktreeDiffAsync(VCS, wt, 'main'), worktreeDiff(VCS, wt, 'main'));
 });
 
 test('worktreeDiff: .agent-work and DIFF_IGNORE globs are hidden from stat, diff and the untracked list', () => {
@@ -1245,13 +1249,13 @@ test('worktreeDiff: .agent-work and DIFF_IGNORE globs are hidden from stat, diff
   fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
   fs.writeFileSync(path.join(wt, 'debug.tmp'), 'tmp\n');
   fs.writeFileSync(path.join(wt, 'src.js'), 'const b = 2;\n');
-  const d = worktreeDiff(wt, 'main', ['dist', '*.tmp']);
+  const d = worktreeDiff(VCS, wt, 'main', ['dist', '*.tmp']);
   assert.doesNotMatch(d, /agent-work|dist|debug\.tmp/);
   assert.match(d, /app\.js \| 2 \+/);
   assert.match(d, /^\+console\.log\(3\)$/m);
   assert.match(d, /^\+const b = 2;$/m, 'a real untracked file stays');
   // Without DIFF_IGNORE only .agent-work is hidden; the globs are opt-in.
-  const plain = worktreeDiff(wt, 'main');
+  const plain = worktreeDiff(VCS, wt, 'main');
   assert.doesNotMatch(plain, /agent-work/);
   assert.match(plain, /dist\/out\.js/);
   assert.match(plain, /debug\.tmp/);
@@ -1268,8 +1272,8 @@ test('worktreeDiffAsync: same DIFF_IGNORE filtering as worktreeDiff', async () =
   fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
   fs.writeFileSync(path.join(wt, 'src.js'), 'const c = 3;\n');
   const opts = { ignore: ['dist'] };
-  assert.equal(await worktreeDiffAsync(wt, 'main', opts), worktreeDiff(wt, 'main', ['dist']));
-  assert.match(await worktreeDiffAsync(wt, 'main', opts), /src\.js/);
+  assert.equal(await worktreeDiffAsync(VCS, wt, 'main', opts), worktreeDiff(VCS, wt, 'main', ['dist']));
+  assert.match(await worktreeDiffAsync(VCS, wt, 'main', opts), /src\.js/);
 });
 
 test('review diff.patch: .agent-work and DIFF_IGNORE files are excluded, real changes stay', async () => {
@@ -1322,6 +1326,7 @@ test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () =>
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
     agents: AGENTS,
+    vcs: VCS,
     appendEvent: () => {},
     now: () => clock,
   });
@@ -1339,6 +1344,7 @@ test('diffAsync: same text as diff; null for a task without worktree', async () 
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
     agents: AGENTS,
+    vcs: VCS,
     appendEvent: () => {},
   });
   assert.equal(await runner.diffAsync('ABC-9'), null);
@@ -1348,7 +1354,7 @@ test('diffAsync: same text as diff; null for a task without worktree', async () 
   assert.equal(await runner.diffAsync('../etc'), null);
 });
 
-test('gitAsync: a git call past its timeout rejects with a readable message (Vietnamese "quá")', { skip: process.platform === 'win32' }, async () => {
+test('vcs.diffAsync: a git call past its timeout rejects with a readable message (Vietnamese "quá")', { skip: process.platform === 'win32' }, async () => {
   const { root, repo } = tempRepo();
   const bin = path.join(root, 'fakebin');
   fs.mkdirSync(bin);
@@ -1358,7 +1364,7 @@ test('gitAsync: a git call past its timeout rejects with a readable message (Vie
   process.env.PATH = bin + path.delimiter + oldPath;
   try {
     const started = Date.now();
-    await assert.rejects(gitAsync(repo, ['status'], { timeoutMs: 300 }), (e: Error) => /quá/.test(e.message));
+    await assert.rejects(VCS.diffAsync(repo, { base: 'main', exclude: [], timeoutMs: 300 }), (e: Error) => /quá/.test(e.message));
     assert.ok(Date.now() - started < 4000, 'did not wait for the hung git');
   } finally {
     process.env.PATH = oldPath;

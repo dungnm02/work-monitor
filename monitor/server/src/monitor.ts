@@ -9,6 +9,7 @@ import { agentDocs } from './docs/agent-docs.ts';
 import type { JiraAdapter, SprintData } from './jira/index.ts';
 import type { AgentCliRegistry } from './ports/agent-cli.ts';
 import type { DocSource } from './ports/doc-source.ts';
+import type { Vcs } from './ports/vcs.ts';
 import { listAgents } from './agents/agents.ts';
 import { ACTIONS, suggestAction } from './runner/actions.ts';
 import { createRunner } from './runner/index.ts';
@@ -17,10 +18,11 @@ import { contextDocs, createContextQueue, gatherContext, readIndex, type Context
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
 
-export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry }) {
+export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry; vcs: Vcs }) {
   const adapter = services.tracker;
   const docs = services.docs;
   const agents = services.agents;
+  const vcs = services.vcs;
   let jira: SprintData = { sprint: null, issues: [] };
   let jiraErrorMessage: string | null = null;
   let lastJson = '';
@@ -28,7 +30,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   const clients = new Set<ServerResponse>();
 
   const runnerConfig = config.runner;
-  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
+  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
 
   // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
   // The core joins the Jira part with the pages of every link the DocSource can read.
@@ -95,7 +97,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       c.proposals = (c.proposals || []).filter((p) => !isQueued(p));
       const index = readIndex(config.contextRoot, c.key);
       // A cached context replaces the BA links (its pages hold them, with their errors); agent docs stay as they are.
-      c.docs = (index ? [...contextDocs(index), ...c.docs.filter((d) => !d.href || d.file), ...agentDocs(c)] : [...c.docs, ...agentDocs(c)]) as Card['docs'];
+      c.docs = (index ? [...contextDocs(index), ...c.docs.filter((d) => !d.href || d.file), ...agentDocs(c, vcs.history.headOf)] : [...c.docs, ...agentDocs(c, vcs.history.headOf)]) as Card['docs'];
       c.context = contextState(c.key, index);
       c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
       c.time = timeBadge(c, { today, daysOff, calib });
@@ -172,6 +174,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   return {
     config,
     adapter,
+    vcs,
     contextQueue,
     clients,
     state,
