@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 
 /** @typedef {{ name: string, level: 'ok' | 'warn' | 'fail', detail: string, fix: string }} Check */
 /** @typedef {{ name?: string, getSprint: () => Promise<{ sprint?: { name: string } | null, issues?: unknown[] }> }} JiraAdapterLike */
-/** @typedef {{ repo: string, base: string, skillsDir: string, harness: string, reviewHarness: string, editor: string }} RunnerConfig */
+/** @typedef {{ repo: string, base: string, skillsDir: string, harness: string, reviewHarness: string }} RunnerConfig */
 /**
  * Everything the checks read from the outside world; tests replace these.
  * @typedef {object} Deps
@@ -170,10 +170,11 @@ function runnerChecks(env, deps) {
 
   for (const h of [...new Set([cfg.harness, cfg.reviewHarness])]) checks.push(harnessCheck(`Harness ${h}`, h, deps));
 
-  const editor = String(cfg.editor || 'code').trim().split(/\s+/)[0] ?? '';
+  const editorCfg = require('./server/src/config.ts').editorConfigFromEnv(env);
+  const editor = editorCfg.kind === 'command' ? String(editorCfg.command || 'code').trim().split(/\s+/)[0] ?? '' : editorCfg.kind === 'nvim' ? 'nvim' : 'code';
   checks.push(deps.run(`${editor} --version`).ok
     ? { name: 'Editor', level: 'ok', detail: editor, fix: '' }
-    : { name: 'Editor', level: 'warn', detail: `\`${editor}\` không chạy được`, fix: 'Đặt RUNNER_EDITOR trong monitor/.env (nút 📝 Editor)' });
+    : { name: 'Editor', level: 'warn', detail: `\`${editor}\` không chạy được`, fix: 'Đặt EDITOR_COMMAND / EDITOR_TERMINAL trong monitor/.env (nút 📝 Editor)' });
   return checks;
 }
 

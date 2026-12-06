@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { slugify, suggestAction, reviewTarget, harnessCommand as commandForAgents, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
+import { slugify, suggestAction, reviewTarget, harnessCommand as commandForAgents, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
 import type { CommandAction, CommandFor, HarnessCommand, RunnerConfig } from '../src/runner/index.ts';
 import type { AgentTrackerAccess } from '../src/ports/issue-tracker.ts';
 import type { SpawnSpec } from '../src/ports/agent-cli.ts';
@@ -12,10 +12,12 @@ import type { Action } from '../src/runner/actions.ts';
 import type { Session } from '../src/runner/sessions.ts';
 import { HARNESSES, QUERY } from '../../lib/harnesses/index.js';
 import { createAgentClis } from '../src/services/agent-cli/index.ts';
+import { commandEditor } from '../src/services/editor/command.ts';
 import { writeContext } from '../src/context/task-context.ts';
 import { gitCli } from '../src/services/vcs/git-cli.ts';
 
 const VCS = gitCli();
+const EDITOR = commandEditor('echo');
 const { ensure: ensureRepo, commitAll } = VCS.history;
 const AGENTS = createAgentClis();
 const harnessCommand = (harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): HarnessCommand => commandForAgents(AGENTS, harness, action, platform, session);
@@ -74,6 +76,7 @@ function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, ...extra } as RunnerConfig,
     agents: AGENTS,
     vcs: VCS,
+    editor: EDITOR,
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor,
     ...(trackerAccess ? { trackerAccess } : {}),
@@ -339,6 +342,7 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, agentsFile } as RunnerConfig,
     agents: AGENTS,
     vcs: VCS,
+    editor: EDITOR,
     appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
   });
@@ -1095,21 +1099,6 @@ test('worktreeDiff: against the merge-base, --stat first, untracked text shown a
   assert.equal(worktrees(VCS, repo).has('ABC-1'), false);
 });
 
-test('editorEnv: drops git / VS Code / Electron vars the editor would inherit, keeps the rest', () => {
-  const env = editorEnv({ PATH: 'p', HOME: 'h', GIT_DIR: 'x', git_askpass: 'y', VSCODE_GIT_IPC_HANDLE: 'z', ELECTRON_RUN_AS_NODE: '1', GITHUB_TOKEN: 't' });
-  assert.deepEqual(env, { PATH: 'p', HOME: 'h', GITHUB_TOKEN: 't' });
-});
-
-test('editorCommand: env words + folder as one arg; cmd.exe quoting on Windows; refuses " and % there (WM-9)', () => {
-  assert.deepEqual(editorCommand('code --profile review', '/w/ABC-1', 'linux'), { cmd: 'code', args: ['--profile', 'review', '/w/ABC-1'] });
-  assert.deepEqual(editorCommand('', '/w/ABC-1', 'linux'), { cmd: 'code', args: ['/w/ABC-1'] });
-  const w = editorCommand('code', 'C:\my work\ABC-1', 'win32');
-  assert.equal(w.verbatim, true);
-  assert.deepEqual(w.args.slice(0, 3), ['/d', '/s', '/c']);
-  assert.equal(w.args[3], '"code "C:\my work\ABC-1""');
-  assert.throws(() => editorCommand('code', 'C:\a%PATH%\ABC-1', 'win32'));
-});
-
 test('ensureWorktree: a sibling task branch (feature/ABC-12-other) is not reused for ABC-1', () => {
   const { root, repo } = tempRepo();
   git(repo, 'branch', 'feature/ABC-12-other', 'main');
@@ -1327,6 +1316,7 @@ test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () =>
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
     agents: AGENTS,
     vcs: VCS,
+    editor: EDITOR,
     appendEvent: () => {},
     now: () => clock,
   });
@@ -1345,6 +1335,7 @@ test('diffAsync: same text as diff; null for a task without worktree', async () 
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
     agents: AGENTS,
     vcs: VCS,
+    editor: EDITOR,
     appendEvent: () => {},
   });
   assert.equal(await runner.diffAsync('ABC-9'), null);

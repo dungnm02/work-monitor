@@ -6,9 +6,9 @@ import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
+import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
-import { editorCommand, editorEnv } from './editor.ts';
 import { historyBefore } from './history.ts';
 import { buildPrompt } from './prompt.ts';
 import { readSessions, saveSession, savedSession, type Session } from './sessions.ts';
@@ -18,7 +18,6 @@ import { copyContext, copyLocalFiles, diffExcludes, ensureWorktree, prBranch, wo
 export { ACTIONS, KEY_RE, suggestAction, reviewTarget } from './actions.ts';
 export { buildPrompt } from './prompt.ts';
 export { UUID_RE } from './sessions.ts';
-export { editorCommand, editorEnv } from './editor.ts';
 export { usageLimit } from './usage.ts';
 export { copyLocalFiles, ensureWorktree, slugify, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
 
@@ -34,7 +33,6 @@ export interface RunnerConfig {
   localFiles: string[];
   extraTools: string[];
   contextRoot: string;
-  editor: string;
   diffIgnore: string[];
   agentsFile: string;
   opencodeAuto: boolean;
@@ -116,6 +114,7 @@ export interface CreateRunnerOptions {
   config: RunnerConfig;
   agents: AgentCliRegistry;
   vcs: Vcs;
+  editor: Editor;
   appendEvent: (ev: Record<string, unknown>) => void;
   onChange?: () => void;
   commandFor?: CommandFor;
@@ -149,7 +148,7 @@ interface RunState {
 }
 
 
-export function createRunner({ config, agents, vcs, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
+export function createRunner({ config, agents, vcs, editor, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
   const command = commandFor ?? harnessCommand.bind(null, agents);
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
@@ -434,8 +433,8 @@ export function createRunner({ config, agents, vcs, appendEvent, onChange = () =
   function openEditor(key: string): { dir: string } {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
     if (!dir) throw new Error(`${key} chưa có worktree`);
-    const cmd = editorCommand(config.editor, dir);
-    const child = spawn(cmd.cmd, cmd.args, { env: editorEnv(), detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: !!cmd.verbatim });
+    const { spec, env } = editor.open({ dir });
+    const child = spawn(spec.cmd, spec.args, { env, detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: !!spec.verbatim });
     child.on('error', (e) => console.error(`[runner] editor: ${e.message}`));
     child.unref();
     return { dir };

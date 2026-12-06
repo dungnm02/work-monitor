@@ -9,6 +9,7 @@ import { agentDocs } from './docs/agent-docs.ts';
 import type { JiraAdapter, SprintData } from './jira/index.ts';
 import type { AgentCliRegistry } from './ports/agent-cli.ts';
 import type { DocSource } from './ports/doc-source.ts';
+import type { Editor } from './ports/editor.ts';
 import type { Vcs } from './ports/vcs.ts';
 import { listAgents } from './agents/agents.ts';
 import { ACTIONS, suggestAction } from './runner/actions.ts';
@@ -18,11 +19,12 @@ import { contextDocs, createContextQueue, gatherContext, readIndex, type Context
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
 
-export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry; vcs: Vcs }) {
+export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry; vcs: Vcs; editor: Editor }) {
   const adapter = services.tracker;
   const docs = services.docs;
   const agents = services.agents;
   const vcs = services.vcs;
+  const editor = services.editor;
   let jira: SprintData = { sprint: null, issues: [] };
   let jiraErrorMessage: string | null = null;
   let lastJson = '';
@@ -30,7 +32,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   const clients = new Set<ServerResponse>();
 
   const runnerConfig = config.runner;
-  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
+  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
 
   // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
   // The core joins the Jira part with the pages of every link the DocSource can read.

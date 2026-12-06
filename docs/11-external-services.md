@@ -255,7 +255,11 @@ interface PullRequest { number: number; title: string; head: string; base: strin
 ```ts
 interface Editor {
   readonly kind: 'vscode' | 'nvim' | 'command';
-  open(target: { dir: string; file?: string; line?: number }): SpawnSpec;
+  // platform chỉ để test dựng lệnh cho cả win32 và linux; lõi gọi không truyền.
+  open(target: { dir: string; file?: string; line?: number }, platform?: NodeJS.Platform): {
+    spec: SpawnSpec;        // cmd, args, verbatim
+    env: NodeJS.ProcessEnv; // env đã lọc cho editor
+  };
 }
 ```
 
@@ -265,7 +269,7 @@ interface Editor {
 | `nvim` | `<EDITOR_TERMINAL> nvim <dir>` | `<EDITOR_TERMINAL> nvim +<line> <file>` | nvim cần một terminal. Mặc định Windows `wt.exe -d <dir>`, macOS/Linux bắt buộc khai báo. **Chưa kiểm chứng** |
 | `command` | `EDITOR_COMMAND` + `<dir>` | không hỗ trợ (`unsupported`) | Giữ hành vi `RUNNER_EDITOR` cũ |
 
-Đường dẫn chỉ là một argument, luôn kiểm tra trước khi đưa vào `cmd.exe`, như hiện nay.
+Đường dẫn chỉ là một argument, luôn kiểm tra trước khi đưa vào `cmd.exe`, như hiện nay. `open()` trả về cả env để lõi spawn process detached với env đó, không dùng env của board.
 
 ## 5. Cấu hình
 

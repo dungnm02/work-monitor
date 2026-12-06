@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePhases, type ClassifyOpts, type WipConfig } from './board/board.ts';
 import { contextRoot } from './context/task-context.ts';
+import { EDITOR_KINDS, type EditorKind } from './ports/editor.ts';
 import { eventsPath } from '../../lib/events.js';
 import type { RunnerConfig } from './runner/index.ts';
 
@@ -30,6 +31,13 @@ export type DocsConfig =
   | { kind: 'script'; page?: string; timeoutMs: number }
   | { kind: 'none' };
 
+// The editor adapter to build: EDITOR_KIND picks the kind; RUNNER_EDITOR still maps to command until S7.
+export interface EditorConfig {
+  kind: EditorKind;
+  command: string; // command kind only
+  terminal: string | null; // terminal for a terminal editor
+}
+
 export interface Config {
   port: number;
   eventsPath: string;
@@ -39,6 +47,7 @@ export interface Config {
   jiraBaseUrl: string | undefined;
   jira: JiraConfig;
   docs: DocsConfig;
+  editor: EditorConfig;
   jiraPollMs: number;
   contextRoot: string;
   webDist: string;
@@ -127,6 +136,19 @@ export function docsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): DocsCon
   }
 }
 
+// EDITOR_KIND picks the adapter; RUNNER_EDITOR still maps to command + EDITOR_COMMAND until S7.
+export function editorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): EditorConfig {
+  const raw = env.EDITOR_KIND || (env.RUNNER_EDITOR ? 'command' : 'vscode');
+  if (!(EDITOR_KINDS as readonly string[]).includes(raw)) {
+    throw new Error(`EDITOR_KIND không hợp lệ: ${raw} (${EDITOR_KINDS.join(' | ')})`);
+  }
+  return {
+    kind: raw as EditorKind,
+    command: env.EDITOR_COMMAND || env.RUNNER_EDITOR || 'code',
+    terminal: env.EDITOR_TERMINAL || null,
+  };
+}
+
 export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RunnerConfig | null {
   if (!env.RUNNER_REPO) return null;
   const repo = path.resolve(env.RUNNER_REPO);
@@ -146,7 +168,6 @@ export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Runne
     extraTools: (env.RUNNER_EXTRA_TOOLS || '').split(',').map((t) => t.trim()).filter(Boolean),
     // Task context cache: copied into each task worktree before a run (WORK_MONITOR_CONTEXT_DIR overrides, for tests).
     contextRoot: contextRoot(env),
-    editor: env.RUNNER_EDITOR || 'code',
     // Comma-separated git pathspec globs hidden from every diff; .agent-work is always hidden (diffExcludes).
     diffIgnore: (env.DIFF_IGNORE || '').split(',').map((p) => p.trim()).filter((p) => p && !p.startsWith(':')),
     // Per-agent harness / model / enabled, set from the board's ⚙ Agents dialog.
@@ -177,6 +198,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     jiraBaseUrl: env.JIRA_BASE_URL,
     jira,
     docs: docsConfigFromEnv(env),
+    editor: editorConfigFromEnv(env),
     jiraPollMs: Number(env.JIRA_POLL_SECONDS || (jira.kind === 'mock' || jira.kind === 'agent' ? 10 : 300)) * 1000,
     contextRoot: contextRoot(env),
     webDist: path.resolve(webOverride || path.join(MONITOR_DIR, 'web', 'dist')),

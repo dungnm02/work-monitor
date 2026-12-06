@@ -4,11 +4,13 @@ import type { Config, DocsConfig } from '../config.ts';
 import { adapterFromConfig, type JiraAdapter } from '../jira/index.ts';
 import type { AgentCliRegistry } from '../ports/agent-cli.ts';
 import type { DocSource } from '../ports/doc-source.ts';
+import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
 import { createAgentClis } from './agent-cli/index.ts';
 import { confluenceRestAdapter } from './doc-source/confluence-rest.ts';
 import { noneDocSource } from './doc-source/none.ts';
 import { scriptDocSource } from './doc-source/script.ts';
+import { createEditor } from './editor/index.ts';
 import { gitCli } from './vcs/git-cli.ts';
 
 export interface Services {
@@ -16,6 +18,7 @@ export interface Services {
   docs: DocSource;
   agents: AgentCliRegistry;
   vcs: Vcs;
+  editor: Editor;
 }
 
 function docSourceFromConfig(cfg: DocsConfig): DocSource {
@@ -36,5 +39,6 @@ export function createServices(config: Config, opts: { onDone?: () => void } = {
     docs: docSourceFromConfig(config.docs),
     agents,
     vcs: gitCli(),
+    editor: createEditor(config.editor.kind, { command: config.editor.command, terminal: config.editor.terminal }),
   };
 }
