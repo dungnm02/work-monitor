@@ -90,8 +90,25 @@ Thẻ review nào thiếu liên kết vẫn hiện trên board, kèm cảnh báo
    - `diff.patch` (diff của PR);
    - What/Why của sub-task review;
    - What/Why/Analyze của **task implement được liên kết** (phần description của sub-task Analyze);
-   - các comment có sẵn trên PR. Phần này là bước sau, thuộc mục 9.
+   - `pr-comments.md`: comment theo dòng, các review và comment chung đã có trên PR (`CodeHost.pullRequestComments`). Reviewer không nêu lại ý đã có; đồng ý thì trỏ lại ("as @x noted in …"); kiểm tra comment cũ đã được sửa chưa.
 5. Với `CODE_HOST=none`, board không đọc được link PR. Trường hợp này giữ cách hiện tại: người dùng gõ hoặc chọn nhánh, rồi board lấy diff bằng git. Board ghi rõ là đang dùng chế độ dự phòng.
+
+### 5.1a Review lại sau khi tác giả sửa
+- Mỗi lần review, board lưu **SHA head** đã review (trong lịch sử `.agent-work/<KEY>/`).
+- Lần sau diff là `SHA cũ..head mới`, kèm findings lần trước để reviewer đánh dấu cái nào đã sửa, cái nào còn.
+- SHA cũ không còn trong lịch sử (force-push) → review lại toàn bộ, ghi rõ lý do trong kết quả.
+
+### 5.1b Comment đề xuất và gửi lên PR
+1. Reviewer ghi findings có cấu trúc: file, dòng, mức độ (Blocker/Major/Minor/Nit), nội dung, gợi ý sửa. **Mọi nội dung sẽ lên PR viết bằng tiếng Anh.**
+2. Drawer thẻ review hiện **"Comment đề xuất"**: mỗi comment sửa được, có ô chọn gửi/bỏ, và nút **"Sai"** để ghi lý do (lý do lưu vào lịch sử review; lần review sau reviewer đọc nó và không lặp lại).
+3. Nút **"Gửi lên PR (n comment)"** → hộp xác nhận hiện đúng nội dung sẽ gửi → board gửi **một** review gồm các comment theo dòng và một đoạn tóm tắt (`CodeHost.submitReview`, bản gh: `gh api …/pulls/{n}/reviews`).
+4. Kiểu review: chỉ **Comment** hoặc **Request changes**. Board **không bao giờ Approve**.
+5. Đoạn tóm tắt kết thúc bằng một dòng ghi nhận AI (chỉ ở tóm tắt, không ở từng comment), ví dụ: `_Drafted with AI (Claude Code / <harness>), reviewed and edited by @<user> before posting._` (`Co-Authored-By` chỉ có nghĩa trong commit.)
+6. Finding gắn vào dòng nằm ngoài diff (GitHub từ chối) → chuyển vào đoạn tóm tắt kèm `file:dòng`.
+7. Không có cú bấm của người dùng thì không có gì được gửi ra ngoài.
+
+### 5.1c Worktree review
+Giữ đến khi sub-task review chuyển Done (Jira báo done, hoặc kéo sang Done) để dùng cho các vòng review sau; khi đó board xoá. Worktree chỉ đọc nên xoá an toàn.
 
 ### 5.2 Review design
 1. Board đọc link Confluence trong mục **Design**. Thiếu, hoặc link nằm ngoài host đọc được, thì ⛔.
@@ -107,7 +124,7 @@ Giữ nguyên như hiện tại. Board đề xuất chuyển sub-task review san
 | Port | Thay đổi |
 |---|---|
 | IssueTracker | `links` trên mỗi issue (mục 4) |
-| CodeHost | Thêm `pullRequest(urlOrNumber): Promise<PullRequest>`. Bản `gh` dùng `gh pr view`. Bản `none` trả `unsupported` |
+| CodeHost | Thêm `pullRequest(urlOrNumber)` (`gh pr view`), `pullRequestComments(number)` (đọc), `submitReview(number, { body, event: 'COMMENT' \| 'REQUEST_CHANGES', comments: [{ path, line, body }] })` (ghi; capability `review: true`). Bản `none` trả `unsupported` |
 | Vcs | Thêm `fetchBranch(repo, branch)` và `reviewWorktree(repo, root, key, ref)`: worktree ở trạng thái detached, tạo lại được, xoá được |
 | DocSource | Không đổi (`page(url)` đã có) |
 | board/ (thuần) | Thêm `descriptionSections(text)`, `requiredFor(subtaskKind, ctx)`, `missingFields(…)`. Chỉ là hàm thuần, không I/O |
@@ -121,9 +138,11 @@ Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Te
 | R0 | `descriptionSections` và `missingFields`, kèm bảng quy tắc ở mục 3 | Unit test với description dạng wiki markup, ADF đã chuyển sang text, có N/A, thiếu mục |
 | R1 | `links` trong IssueTracker (rest, script, agent, mock), nhận diện review bằng `\breview\b` + relates to, bỏ `implementKey` | Test classify (bắt được "Preview"), test adapter, fixture e2e |
 | R2 | UI: chip ⚠, danh sách thiếu trong drawer, chặn ⛔, cảnh báo ✅ trong log run | e2e và kiểm a11y |
-| R3 | Review code từ PR: `CodeHost.pullRequest`, worktree review, đầu vào từ task được liên kết | `gh` giả trong e2e, test runner |
+| R3 | Review code từ PR: `CodeHost.pullRequest`, worktree review (giữ đến Done), đầu vào từ task được liên kết, `pr-comments.md` | `gh` giả trong e2e, test runner |
+| R3b | Review phần thay đổi: lưu SHA đã review, diff `SHA cũ..head`, findings cũ, xử lý force-push | test runner với repo giả có 2 vòng commit |
+| R3c | Comment đề xuất: findings có cấu trúc, drawer sửa/bỏ/"Sai", xác nhận, `submitReview` (Comment / Request changes, không Approve), dòng ghi nhận AI ở tóm tắt, tiếng Anh | `gh` giả ghi lại payload, e2e |
 | R4 | Review design từ link Confluence qua DocSource | `DocSource` giả, test runner |
-| R5 | Tài liệu: docs/08 (`links`), docs/10, docs/11, skill `reviewer` (đầu vào peer), skill sync ở công ty (thêm `links` và giữ dòng tiêu đề) | — |
+| R5 | Tài liệu: docs/08 (`links`), docs/10, docs/11, skill `reviewer` (đầu vào peer, findings có cấu trúc, tiếng Anh, đọc `pr-comments.md` và lý do "Sai"), skill sync ở công ty (thêm `links` và giữ dòng tiêu đề) | — |
 
 ## 8. Chưa kiểm chứng
 
@@ -131,7 +150,12 @@ Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Te
 - Description sau khi qua skill sync ở công ty có còn giữ xuống dòng và dòng tiêu đề không.
 - `gh pr view <url> --json number,headRefName,baseRefName,…` khi truyền vào một URL đầy đủ (lượt test H5 ở docs/12 kiểm tra một phần).
 
-## 9. Để sau
+## 9. Khi kết quả review sai: sửa ở đâu
 
-- Đọc các comment có sẵn trên PR để làm đầu vào.
-- Đẩy kết quả review lên PR (`gh pr review`). Việc này cần quyết định riêng vì là thao tác ghi ra bên ngoài.
+| Cái sai | Làm gì |
+|---|---|
+| Một finding sai | Bấm "Sai" + lý do: comment không gửi, lý do vào lịch sử review |
+| Cả lượt lệch hướng | Chạy lại Review kèm ghi chú |
+| Reviewer sai lặp lại một kiểu | Sửa checklist trong `.agents/skills/reviewer/SKILL.md` hoặc bài học trong `AGENTS.md` của repo FE |
+| Code của PR sai thật | Đó là comment cho tác giả; tác giả sửa rồi review phần thay đổi (5.1a) |
+| Board / tool sai | Báo mã thẻ + hiện tượng; đọc log run rồi sửa code |
