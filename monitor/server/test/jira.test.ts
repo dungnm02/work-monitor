@@ -156,30 +156,55 @@ test('script adapter: a bad JIRA_SCRIPT_TIMEOUT_SECONDS falls back to 60 s, not 
   }
 });
 
-test('rest transition: picks the first transition whose target is in the category, POSTs its id', async () => {
+test('rest transition: picks the named target, never the first transition of the category', async () => {
   const transitions = [
-    { id: '11', to: { statusCategory: { key: 'new' } } },
-    { id: '21', to: { statusCategory: { key: 'indeterminate' } } },
-    { id: '31', to: { statusCategory: { key: 'done' } } },
-    { id: '32', to: { statusCategory: { key: 'done' } } },
+    { id: '11', to: { name: 'Cancelled', statusCategory: { key: 'done' } } },
+    { id: '12', to: { name: 'Closed', statusCategory: { key: 'done' } } },
+    { id: '31', to: { name: 'Done', statusCategory: { key: 'done' } } },
+    { id: '21', to: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } },
+    { id: '22', to: { name: 'Blocked', statusCategory: { key: 'indeterminate' } } },
+    { id: '23', to: { name: 'In Review', statusCategory: { key: 'indeterminate' } } },
   ];
   const calls = stubFetch([[/\/rest\/api\/3\/issue\/ABC-1\/transitions$/, () => ({ transitions })]]);
   await restAdapter(cfg).transition('ABC-1', 'done');
   assert.equal(calls.length, 2);
   assert.equal(calls[0]!.url, 'https://acme.atlassian.net/rest/api/3/issue/ABC-1/transitions');
   assert.equal(calls[1]!.opts.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[1]!.opts.body!), { transition: { id: '31' } });
+  assert.deepEqual(JSON.parse(calls[1]!.opts.body!), { transition: { id: '31' } }, 'Done, not the first done-category status');
   const calls2 = stubFetch([[/transitions$/, () => ({ transitions })]]);
   await restAdapter(cfg).transition('ABC-1', 'indeterminate');
-  assert.deepEqual(JSON.parse(calls2[1]!.opts.body!), { transition: { id: '21' } });
+  assert.deepEqual(JSON.parse(calls2[1]!.opts.body!), { transition: { id: '21' } }, 'In Progress, not Blocked');
 });
 
-test('rest transition: no transition into that category -> Error, nothing POSTed; key is URL-encoded', async () => {
-  const calls = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '11', to: { statusCategory: { key: 'new' } } }] })]]);
-  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'done'), /Không có transition sang Done cho ABC-1/);
+test('rest transition: list order decides; names match case-insensitively', async () => {
+  const transitions = [
+    { id: '12', to: { name: 'Closed' } },
+    { id: '31', to: { name: 'dOnE' } },
+  ];
+  const calls = stubFetch([[/transitions$/, () => ({ transitions })]]);
+  await restAdapter({ ...cfg, doneStatuses: ['Closed', 'Done'] }).transition('ABC-1', 'done');
+  assert.deepEqual(JSON.parse(calls[1]!.opts.body!), { transition: { id: '12' } }, 'Closed is first in the list');
+  const calls2 = stubFetch([[/transitions$/, () => ({ transitions })]]);
+  await restAdapter(cfg).transition('ABC-1', 'done');
+  assert.deepEqual(JSON.parse(calls2[1]!.opts.body!), { transition: { id: '31' } }, 'case-insensitive match');
+  const calls3 = stubFetch([[/transitions$/, () => ({ transitions })]]);
+  await restAdapter({ ...cfg, doneStatuses: ['Completed', 'Done'] }).transition('ABC-1', 'done');
+  assert.deepEqual(JSON.parse(calls3[1]!.opts.body!), { transition: { id: '31' } }, 'first listed name that has a match');
+});
+
+test('rest transition: no target with the wanted name -> Error naming wanted and available, nothing POSTed', async () => {
+  const calls = stubFetch([[/transitions$/, () => ({
+    transitions: [
+      { id: '11', to: { name: 'Cancelled', statusCategory: { key: 'done' } } },
+      { id: '12', to: { name: 'Closed', statusCategory: { key: 'done' } } },
+    ],
+  })]]);
+  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'done'), /Không có transition sang Done cho ABC-1 \(có: Cancelled, Closed\)/);
   assert.equal(calls.length, 1, 'only the GET');
-  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'indeterminate'), /Không có transition sang In Progress/);
-  const enc = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '5', to: { statusCategory: { key: 'done' } } }] })]]);
+  const blocked = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '21', to: { name: 'Blocked' } }] })]]);
+  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'indeterminate'), /Không có transition sang In Progress cho ABC-1 \(có: Blocked\)/);
+  assert.equal(blocked.length, 1, 'a same-category status is not accepted');
+  const enc = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '5', to: { name: 'Done' } }] })]]);
   await restAdapter(cfg).transition('AB C/1', 'done');
   assert.equal(enc[0]!.url, 'https://acme.atlassian.net/rest/api/3/issue/AB%20C%2F1/transitions');
 });

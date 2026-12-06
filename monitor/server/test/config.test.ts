@@ -18,6 +18,19 @@ test('TRACKER picks the tracker; unset is mock; JIRA_ADAPTER=mcp is not a kind',
   assert.throws(() => jiraConfigFromEnv({ TRACKER: 'mcp' }), /TRACKER không hợp lệ: mcp/);
 });
 
+test('JIRA_DONE_STATUSES / JIRA_PROGRESS_STATUSES: comma list, trimmed, order kept; defaults otherwise', () => {
+  const rest = jiraConfigFromEnv({ TRACKER: 'rest', JIRA_DONE_STATUSES: ' Closed , Done ,, ', JIRA_PROGRESS_STATUSES: 'Doing' });
+  assert.equal(rest.kind, 'rest');
+  if (rest.kind !== 'rest') return;
+  assert.deepEqual(rest.doneStatuses, ['Closed', 'Done']);
+  assert.deepEqual(rest.progressStatuses, ['Doing']);
+  const defaults = jiraConfigFromEnv({ ...agent });
+  assert.equal(defaults.kind, 'agent');
+  if (defaults.kind !== 'agent') return;
+  assert.deepEqual(defaults.doneStatuses, ['Done']);
+  assert.deepEqual(defaults.progressStatuses, ['In Progress']);
+});
+
 test('agent config reads TRACKER_AGENT_* only', () => {
   const jira = jiraConfigFromEnv({ ...agent, TRACKER_AGENT_SKILL: 'company-jira', TRACKER_AGENT_SKILL_DIR: '/skills/jira', TRACKER_AGENT_NATIVE_TOOLS: 'Bash Read', RUNNER_HARNESS: 'gemini' });
   assert.equal(jira.kind, 'agent');

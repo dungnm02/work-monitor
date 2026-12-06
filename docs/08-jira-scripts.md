@@ -83,8 +83,9 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 { "key": "ABC-103", "to": "indeterminate" }
 ```
 
-- `to` là `"indeterminate"` (In Progress) hoặc `"done"` (Done). Script tự tìm transition có status đích thuộc nhóm đó.
-- Không có transition phù hợp thì exit khác `0`, kèm lý do ở dòng cuối stderr.
+- `to` là `"indeterminate"` (In Progress) hoặc `"done"` (Done). Script nhận `to`, không nhận tên trạng thái: tự chọn transition có **status đích theo tên**, so tên không phân biệt hoa thường, không lấy transition đầu tiên cùng nhóm (nhóm Done có thể chứa Cancelled, Closed; nhóm In Progress có thể chứa Blocked, In Review).
+- Monitor truyền nguyên môi trường (mục "Quy tắc chung cho mọi script") nên script đọc được hai biến danh sách của board: `JIRA_DONE_STATUSES` (mặc định `Done`) và `JIRA_PROGRESS_STATUSES` (mặc định `In Progress`), cách nhau bằng dấu phẩy, thứ tự ưu tiên. Biến trống thì dùng mặc định đó.
+- Không có transition khớp tên nào trong danh sách ưu tiên thì exit khác `0`, kèm lý do ở dòng cuối stderr.
 
 ## 4. Ngữ cảnh task: `JIRA_SCRIPT_CONTEXT` (tuỳ chọn)
 

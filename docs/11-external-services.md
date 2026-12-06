@@ -277,7 +277,7 @@ Mỗi dịch vụ một nhóm biến riêng. Mọi giá trị mặc định lấ
 
 | Nhóm | Biến | Mặc định chéo |
 |---|---|---|
-| Tracker | `TRACKER`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_TOKEN`, `JIRA_BOARD_ID`, `JIRA_START_FIELD`, `JIRA_SCRIPT_*`, `TRACKER_AGENT_HARNESS`, `TRACKER_AGENT_FILE`, `TRACKER_AGENT_SKILL[_DIR]`, `TRACKER_AGENT_TOOLS`, `TRACKER_AGENT_NATIVE_TOOLS` | `TRACKER` mặc định `mock`; `TRACKER_AGENT_HARNESS` **bắt buộc** khi `TRACKER=agent` |
+| Tracker | `TRACKER`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_TOKEN`, `JIRA_BOARD_ID`, `JIRA_START_FIELD`, `JIRA_DONE_STATUSES`, `JIRA_PROGRESS_STATUSES`, `JIRA_SCRIPT_*`, `TRACKER_AGENT_HARNESS`, `TRACKER_AGENT_FILE`, `TRACKER_AGENT_SKILL[_DIR]`, `TRACKER_AGENT_TOOLS`, `TRACKER_AGENT_NATIVE_TOOLS` | `TRACKER` mặc định `mock`; `TRACKER_AGENT_HARNESS` **bắt buộc** khi `TRACKER=agent`; `JIRA_DONE_STATUSES` mặc định `Done`, `JIRA_PROGRESS_STATUSES` mặc định `In Progress` |
 | Docs | `DOCS`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_TOKEN`, `DOCS_SCRIPT_PAGE` | `DOCS` ← `confluence-rest` khi `TRACKER=rest`; `script` khi có `DOCS_SCRIPT_PAGE`; ngược lại `none`; `CONFLUENCE_*` ← `JIRA_*` |
 | Agent | `RUNNER_HARNESS`, `RUNNER_REVIEW_HARNESS`, `agents.json`, `harnesses.json` | không có |
 | Code host | `CODE_HOST` | `none` |

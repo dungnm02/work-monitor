@@ -193,10 +193,29 @@ test('transition: a typed outbox line, counted by pending(), applied by the sync
 test('buildSyncPrompt: Step 1 handles "type":"transition" lines as status changes', () => {
   const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: null });
   assert.match(p, /"type":"transition"/);
-  assert.match(p, /"indeterminate" = In Progress/);
-  assert.match(p, /"done" = Done/);
+  assert.match(p, /one of "In Progress" \(in that order\) when "to" is "indeterminate"/);
+  assert.match(p, /one of "Done" \(in that order\) when "to" is "done"/);
   assert.match(p, /without "type" is a worklog/);
   assert.match(p, /Never apply the same id twice/);
+});
+
+test('buildSyncPrompt: both branches name the target statuses in priority order and refuse a category fallback', () => {
+  const lists = { doneStatuses: ['Closed', 'Done'], progressStatuses: ['Doing', 'In Progress'] };
+  for (const mcp of [null, MCP]) {
+    const p = buildSyncPrompt({ file: '/w/s', outbox: '/w/o', done: '/w/d', mcp, ...lists });
+    assert.match(p, /one of "Doing", "In Progress" \(in that order\) when "to" is "indeterminate"/);
+    assert.match(p, /one of "Closed", "Done" \(in that order\) when "to" is "done"/);
+    assert.match(p, /Never pick another status of the same category/);
+    assert.match(p, /no transition to <names>/);
+  }
+});
+
+test('agentAdapter passes the configured status names into the sync prompt', () => {
+  const seen: AgentRunRequest[] = [];
+  const agent = fakeAgent((req) => { seen.push(req); return { cmd: process.execPath, args: ['-e', ''] }; });
+  agentAdapter({ file: tmpFile(), agent, doneStatuses: ['Closed'], progressStatuses: ['Doing'] }).sync();
+  assert.match(seen[0]!.prompt, /one of "Doing" \(in that order\) when "to" is "indeterminate"/);
+  assert.match(seen[0]!.prompt, /one of "Closed" \(in that order\) when "to" is "done"/);
 });
 
 test('pendingTransitions: issue -> to of unfinished transition lines (newest wins); worklogs and done lines ignored', async () => {

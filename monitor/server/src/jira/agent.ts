@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { RawIssue } from '../board/board.ts';
 import { DATE_RE } from '../board/time.ts';
+import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
 import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
 
@@ -56,10 +57,13 @@ interface SyncPromptInput {
   skill?: string | null;
   skillDir?: string | null;
   mcp?: McpConfig | null;
+  // Target status names for a transition, first = preferred.
+  doneStatuses?: string[];
+  progressStatuses?: string[];
 }
 
 // mcp: null = the company skill path (unchanged); { server, site, boardId, startField } = the MCP path.
-export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }: SyncPromptInput): string {
+export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: SyncPromptInput): string {
   const reach = mcp
     ? [`Reach Jira only through the Jira tools granted to this run (MCP server ${mcp.server}). Use "${mcp.site}" as cloudId in every call. Do not use a browser, curl or any other way to reach Jira.`]
     : [
@@ -69,9 +73,10 @@ export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }: Sy
   const worklog = mcp
     ? `  - A line without "type" is a worklog: call executeWrite with name "addOrEditJiraIssueWorklog" and inputs { issueIdOrKey: <"key">, timeSpent: "<minutes>m", started: <"started">, comment: <"comment"> } (omit comment when empty). Jira then reduces the remaining estimate by itself. If "remainingMinutes" is not null, afterwards set the remaining estimate with editJiraIssue, fields { "timetracking": { "remainingEstimate": "<remainingMinutes>m" } }.`
     : `  - A line without "type" is a worklog: log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment"; if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. If the skill cannot log work, the result is ok:false with error "skill cannot log work".`;
+  const names = (list: string[]) => list.map((n) => `"${n}"`).join(', ');
   const transition = mcp
-    ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", pick the first transition whose target status is in the Jira status category given by "to" ("indeterminate" = In Progress, "done" = Done), then call transitionJiraIssue with its transitionId. If there is no such transition, the result is ok:false with error "no transition to <to>".`
-    : `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status in the Jira category given by "to": "indeterminate" = In Progress, "done" = Done. Use the company Jira skill to find the transition. If the skill cannot do it, the result is ok:false with error "skill cannot transition issue".`;
+    ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", then pick the transition whose target status name equals one of ${names(progressStatuses)} (in that order) when "to" is "indeterminate", or one of ${names(doneStatuses)} (in that order) when "to" is "done" — compare names case-insensitively. Never pick another status of the same category. Call transitionJiraIssue with the picked transitionId. If no target status matches, the result is ok:false with error "no transition to <names>".`
+    : `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status whose name equals one of ${names(progressStatuses)} (in that order) when "to" is "indeterminate", or one of ${names(doneStatuses)} (in that order) when "to" is "done" — compare names case-insensitively. Use the company Jira skill to find the transition. Never pick another status of the same category. If no target status matches, the result is ok:false with error "no transition to <names>". If the skill cannot transition issue at all, the result is ok:false with error "skill cannot transition issue".`;
   const sprint = mcp
     ? `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. Then call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>. If there is no active sprint, write {"sprint": null, "issues": []}. Overwrite ${file} with JSON in exactly this shape:`
     : `Step 2 — sprint. Find the active sprint and every issue in it assigned to me (sub-tasks included). Overwrite ${file} with JSON in exactly this shape:`;
@@ -127,9 +132,12 @@ export interface AgentOptions {
   tools?: string[];
   onDone?: () => void;
   mcp?: McpConfig | null;
+  // Target status names for a transition, first = preferred.
+  doneStatuses?: string[];
+  progressStatuses?: string[];
 }
 
-export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], onDone = () => {}, mcp = null }: AgentOptions): AgentAdapter {
+export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], onDone = () => {}, mcp = null, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: AgentOptions): AgentAdapter {
   const dir = path.dirname(file);
   const outbox = path.join(dir, 'worklog-outbox.jsonl');
   const done = path.join(dir, 'worklog-done.jsonl');
@@ -185,7 +193,7 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
         ? [{ kind: 'mcp', server: mcp.server, access: 'write' }]
         : skillDir ? [{ kind: 'skill-dir', path: skillDir }] : [];
       const req: AgentRunRequest = {
-        prompt: buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }),
+        prompt: buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses, progressStatuses }),
         model: null,
         profile: null,
         session: null,

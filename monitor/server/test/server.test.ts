@@ -494,7 +494,7 @@ async function fakeJira(t: TestContext, { failKey = null }: { failKey?: string |
     if (u.pathname === '/rest/agile/1.0/board/1/sprint') return json(200, { values: [{ id: 7, name: 'Sprint T' }] });
     if (u.pathname === '/rest/agile/1.0/sprint/7/issue') return json(200, { total: issues.length, issues });
     const m = /^\/rest\/api\/3\/issue\/([^/]+)\/transitions$/.exec(u.pathname);
-    if (m && req.method === 'GET') return json(200, { transitions: [{ id: '21', to: { statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { statusCategory: { key: 'done' } } }] });
+    if (m && req.method === 'GET') return json(200, { transitions: [{ id: '21', to: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { name: 'Done', statusCategory: { key: 'done' } } }] });
     if (m && req.method === 'POST') {
       const key = decodeURIComponent(m[1] ?? '');
       let data = '';

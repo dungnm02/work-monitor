@@ -44,11 +44,29 @@ export interface JiraAdapter {
 export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void; agent?: AgentCli } = {}): JiraAdapter {
   switch (cfg.kind) {
     case 'agent':
-      return agentAdapter({ file: cfg.file, agent: opts.agent, skill: cfg.skill, skillDir: cfg.skillDir, tools: cfg.tools, onDone: opts.onDone, mcp: cfg.mcp });
+      return agentAdapter({
+        file: cfg.file,
+        agent: opts.agent,
+        skill: cfg.skill,
+        skillDir: cfg.skillDir,
+        tools: cfg.tools,
+        onDone: opts.onDone,
+        mcp: cfg.mcp,
+        doneStatuses: cfg.doneStatuses,
+        progressStatuses: cfg.progressStatuses,
+      });
     case 'script':
       return scriptAdapter({ sprint: cfg.sprint, worklog: cfg.worklog, transition: cfg.transition, context: cfg.context, timeoutMs: cfg.timeoutMs });
     case 'rest':
-      return restAdapter({ base: cfg.base, email: cfg.email, token: cfg.token, boardId: cfg.boardId, startField: cfg.startField });
+      return restAdapter({
+        base: cfg.base,
+        email: cfg.email,
+        token: cfg.token,
+        boardId: cfg.boardId,
+        startField: cfg.startField,
+        doneStatuses: cfg.doneStatuses,
+        progressStatuses: cfg.progressStatuses,
+      });
     case 'mock':
       return mockAdapter(cfg.file);
   }

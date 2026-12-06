@@ -92,6 +92,15 @@ test('everything fine with a rest adapter -> no fail', async () => {
   assert.equal(find(checks, 'Jira').level, 'ok');
 });
 
+test('transition status names are shown for rest and agent, custom lists included', async () => {
+  const defaults = find(await runChecks({ TRACKER: 'rest' }, okDeps()), 'Trạng thái đích');
+  assert.equal(defaults.level, 'ok');
+  assert.match(defaults.detail, /done: Done · in progress: In Progress/);
+  const custom = find(await runChecks({ TRACKER: 'agent', JIRA_DONE_STATUSES: 'Closed,Done' }, okDeps()), 'Trạng thái đích');
+  assert.match(custom.detail, /done: Closed,Done/);
+  assert.equal(find(await runChecks({}, okDeps()), 'Trạng thái đích'), undefined, 'mock picks no status');
+});
+
 test('Node v20 -> Node fail', async () => {
   const checks = await runChecks({}, okDeps({ nodeVersion: 'v20.1.0' }));
   assert.equal(find(checks, 'Node').level, 'fail');

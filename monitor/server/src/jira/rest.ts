@@ -1,5 +1,6 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
 import type { RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
 import type { JiraAdapter, TransitionTarget, WorklogInput } from './index.ts';
@@ -10,6 +11,9 @@ export interface RestConfig {
   token?: string;
   boardId?: string;
   startField?: string;
+  // Target status names for a transition, first = preferred.
+  doneStatuses?: string[];
+  progressStatuses?: string[];
 }
 
 // The Jira JSON this adapter reads (only the fields it asks for).
@@ -31,9 +35,15 @@ interface JiraIssueJson {
   };
 }
 
+// GET /issue/{key}/transitions: the fields this adapter reads. The target name chooses the transition.
+interface JiraTransitionJson {
+  id: string;
+  to?: { name?: string };
+}
+
 // Jira Cloud REST, auth = account email + personal API token.
 // UNVERIFIED against the company Jira: endpoints follow the public Jira Cloud Agile API docs.
-export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015' }: RestConfig): JiraAdapter {
+export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015', doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: RestConfig): JiraAdapter {
   for (const [k, v] of Object.entries({ JIRA_BASE_URL: base, JIRA_EMAIL: email, JIRA_TOKEN: token, JIRA_BOARD_ID: boardId })) {
     if (!v) throw new Error(`Thiếu biến môi trường ${k}`);
   }
@@ -64,14 +74,21 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       if (comment) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: comment }] }] };
       await post(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?${adjust}`, body);
     },
-    // to: 'indeterminate' (In Progress) | 'done'. Picks the first transition whose target status is in that category.
+    // to: 'indeterminate' (In Progress) | 'done'. Picks the transition whose target status name matches the first
+    // name of that priority list (case-insensitive); no match refuses instead of taking another status of the category.
     // Jira REST v3 GET/POST /issue/{key}/transitions as documented; UNVERIFIED against the company Jira.
     async transition(key: string, to: TransitionTarget) {
       const k = encodeURIComponent(key);
-      const { transitions } = await get<{ transitions?: { id: string; to?: { statusCategory?: { key?: string } } }[] }>(`/rest/api/3/issue/${k}/transitions`);
-      const t = (transitions || []).find((x) => x.to && x.to.statusCategory && x.to.statusCategory.key === to);
-      if (!t) throw new Error(`Không có transition sang ${to === 'done' ? 'Done' : 'In Progress'} cho ${key}`);
-      await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: t.id } });
+      const { transitions } = await get<{ transitions?: JiraTransitionJson[] }>(`/rest/api/3/issue/${k}/transitions`);
+      const targets = (transitions || []).flatMap((t) => (typeof t.to?.name === 'string' ? [{ id: t.id, name: t.to.name }] : []));
+      const wanted = to === 'done' ? doneStatuses : progressStatuses;
+      const name = wanted.find((w) => targets.some((t) => t.name.toLowerCase() === w.toLowerCase()));
+      const target = name == null ? undefined : targets.find((t) => t.name.toLowerCase() === name.toLowerCase());
+      if (!target) {
+        const available = [...new Set(targets.map((t) => t.name))].join(', ') || 'không có';
+        throw new Error(`Không có transition sang ${wanted.join(', ')} cho ${key} (có: ${available})`);
+      }
+      await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: target.id } });
     },
     // The Jira part only: description and comments. Confluence pages belong to DocSource and the core joins them.
     async getIssueContext(key: string): Promise<IssueContext> {

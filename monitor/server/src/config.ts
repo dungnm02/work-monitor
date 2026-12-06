@@ -20,11 +20,16 @@ export interface McpConfig {
   startField: string;
 }
 
+// Transition target status names, in priority order. JIRA_DONE_STATUSES / JIRA_PROGRESS_STATUSES override them;
+// the adapters never choose a transition by status category.
+export const DEFAULT_DONE_STATUSES = ['Done'];
+export const DEFAULT_PROGRESS_STATUSES = ['In Progress'];
+
 // The tracker to build: TRACKER picks the kind; an MCP run is TRACKER=agent + TRACKER_AGENT_TOOLS=mcp:<server>.
 export type JiraConfig =
-  | { kind: 'agent'; file: string; harness: string; skill: string | null; skillDir: string | null; tools: string[]; mcp: McpConfig | null }
+  | { kind: 'agent'; file: string; harness: string; skill: string | null; skillDir: string | null; tools: string[]; mcp: McpConfig | null; doneStatuses: string[]; progressStatuses: string[] }
   | { kind: 'script'; sprint?: string; worklog?: string; transition?: string; context?: string; timeoutMs: number }
-  | { kind: 'rest'; base?: string; email?: string; token?: string; boardId?: string; startField?: string }
+  | { kind: 'rest'; base?: string; email?: string; token?: string; boardId?: string; startField?: string; doneStatuses: string[]; progressStatuses: string[] }
   | { kind: 'mock'; file?: string };
 
 // The documentation source to build: DOCS picks the kind; Confluence falls back to the Jira site by default.
@@ -64,6 +69,12 @@ const positiveOr = (v: string | undefined, dflt: number): number => {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : dflt;
 };
+
+// A comma-separated status list: trimmed, empty entries dropped, order kept (first = highest priority).
+function statusNames(value: string | undefined, dflt: string[]): string[] {
+  const names = (value || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return names.length ? names : dflt;
+}
 
 // JIRA_PHASES overrides the sub-task phases on the card; a bad value is ignored (defaults stay).
 function phasesFromEnv(raw: string | undefined) {
@@ -114,6 +125,8 @@ export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraCon
       skillDir: mcp ? null : env.TRACKER_AGENT_SKILL_DIR || null,
       tools: (env.TRACKER_AGENT_NATIVE_TOOLS || '').split(/\s+/).filter(Boolean),
       mcp,
+      doneStatuses: statusNames(env.JIRA_DONE_STATUSES, DEFAULT_DONE_STATUSES),
+      progressStatuses: statusNames(env.JIRA_PROGRESS_STATUSES, DEFAULT_PROGRESS_STATUSES),
     };
   }
   if (kind === 'script') {
@@ -127,7 +140,16 @@ export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraCon
     };
   }
   if (kind === 'rest') {
-    return { kind: 'rest', base: env.JIRA_BASE_URL, email: env.JIRA_EMAIL, token: env.JIRA_TOKEN, boardId: env.JIRA_BOARD_ID, startField: env.JIRA_START_FIELD || undefined };
+    return {
+      kind: 'rest',
+      base: env.JIRA_BASE_URL,
+      email: env.JIRA_EMAIL,
+      token: env.JIRA_TOKEN,
+      boardId: env.JIRA_BOARD_ID,
+      startField: env.JIRA_START_FIELD || undefined,
+      doneStatuses: statusNames(env.JIRA_DONE_STATUSES, DEFAULT_DONE_STATUSES),
+      progressStatuses: statusNames(env.JIRA_PROGRESS_STATUSES, DEFAULT_PROGRESS_STATUSES),
+    };
   }
   if (kind !== 'mock') {
     throw new Error(`TRACKER không hợp lệ: ${kind} (rest | script | agent | mock; JIRA_ADAPTER=mcp cũ nay là TRACKER=agent + TRACKER_AGENT_TOOLS=mcp:<server>)`);
