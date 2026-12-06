@@ -55,28 +55,26 @@ test('zoom', async ({ page }) => {
 
   const doc = page.getByRole('dialog', { name: /^ABC-101 · / });
   await expect(doc.getByRole('heading', { name: /design\.md · ABC-101/ })).toBeVisible();
-  const mermaidBlock = doc.locator('div.relative.my-3').filter({ has: page.locator('svg') }).first();
-  await expect(mermaidBlock.locator('svg')).toBeVisible({ timeout: 30_000 });
+  const mermaidBlock = doc.locator('[data-streamdown="mermaid-block"]').first();
+  await expect(mermaidBlock.locator('svg').first()).toBeVisible({ timeout: 30_000 });
 
-  await mermaidBlock.getByRole('button', { name: 'Phóng to sơ đồ' }).click();
-  const zoom = page.getByRole('dialog', { name: 'Sơ đồ' });
+  await mermaidBlock.getByRole('button', { name: 'Phóng to' }).click();
+  const zoom = doc.locator('[data-streamdown="mermaid-fullscreen"]');
   await expect(zoom).toBeVisible();
-  const content = zoom.locator('[data-testid="zoom-content"]');
-  await zoom.getByRole('button', { name: '+', exact: true }).click();
-  await zoom.getByRole('button', { name: '+', exact: true }).click();
-  await expect(content).toHaveCSS('transform', 'matrix(1.5, 0, 0, 1.5, 0, 0)');
+  // The overlay is portaled inside the Radix dialog, so its controls stay clickable (not inert).
+  await zoom.getByRole('button', { name: 'Phóng to sơ đồ +' }).click();
 
-  // Escape closes only the topmost (zoom) dialog; the drawer stays open.
+  // Escape closes only the fullscreen overlay; the drawer stays open.
   await page.keyboard.press('Escape');
   await expect(zoom).toBeHidden();
   await expect(doc).toBeVisible();
 
-  // The same block for a table: its header stays sticky inside the zoom dialog.
-  const tableBlock = doc.locator('div.relative.my-3').filter({ has: page.locator('table') }).first();
-  await tableBlock.getByRole('button', { name: 'Phóng to bảng' }).click();
-  const tableZoom = page.getByRole('dialog', { name: 'Bảng' });
+  // The same block for a table: its fullscreen overlay shows the header row.
+  const table = doc.locator('[data-streamdown="table-wrapper"]').first();
+  await table.getByRole('button', { name: 'Phóng to' }).click();
+  const tableZoom = doc.locator('[data-streamdown="table-fullscreen"]');
   await expect(tableZoom).toBeVisible();
-  await expect(tableZoom.locator('th').first()).toHaveCSS('position', 'sticky');
+  await expect(tableZoom.locator('th').first()).toBeVisible();
 
   await shot(page, 'zoom');
 });

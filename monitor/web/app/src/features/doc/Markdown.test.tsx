@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mermaid = vi.hoisted(() => ({
@@ -10,6 +10,30 @@ vi.mock('mermaid', () => {
   mermaidImported();
   return { default: mermaid };
 });
+
+// jsdom has no IntersectionObserver; Streamdown's mermaid block waits for one before drawing.
+vi.stubGlobal(
+  'IntersectionObserver',
+  class {
+    private readonly callback: IntersectionObserverCallback;
+    constructor(callback: IntersectionObserverCallback) {
+      this.callback = callback;
+    }
+    observe() {
+      // Fires on observe, not in the constructor: Streamdown's callback reads the observer variable it is assigned to.
+      this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    unobserve() {
+      return;
+    }
+    disconnect() {
+      return;
+    }
+    takeRecords() {
+      return [];
+    }
+  },
+);
 
 import { Markdown } from './Markdown';
 
@@ -39,17 +63,10 @@ describe('Markdown', () => {
     expect(boxes[1]).not.toBeChecked();
   });
 
-  it('opens a table in a full-width zoom dialog with a sticky header', async () => {
+  it('renders a table with a fullscreen button', () => {
     render(<Markdown source={'| Mục | Trạng thái |\n| --- | --- |\n| Login | ok |'} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Phóng to bảng' }));
-
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('table')).toHaveClass('w-full');
-    expect(within(dialog).getByRole('columnheader', { name: 'Mục' })).toHaveClass('sticky');
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Đóng' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Phóng to' })).toBeInTheDocument();
   });
 
   it('gives headings the same de-duplicated ids across sections', () => {
@@ -107,7 +124,16 @@ describe('Markdown', () => {
     render(<Markdown source={'# Luồng\n\n```mermaid\nflowchart TD; A-->B\n```\n'} />);
 
     expect(await screen.findByTestId('diagram')).toBeInTheDocument();
-    expect(mermaid.render).toHaveBeenCalledWith(expect.any(String), 'flowchart TD; A-->B');
+    expect(mermaid.render).toHaveBeenCalledWith(expect.any(String), 'flowchart TD; A-->B\n');
+    expect(mermaid.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: 'default',
+        flowchart: { useMaxWidth: false },
+        sequence: { useMaxWidth: false },
+      }),
+    );
   });
 
   it('does not load mermaid when the document has no mermaid block', async () => {

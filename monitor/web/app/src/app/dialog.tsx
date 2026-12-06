@@ -309,6 +309,10 @@ export function DialogHost() {
           <Dialog.Content
             className={contentClass(current, wide)}
             aria-describedby={undefined}
+            // A Streamdown fullscreen overlay owns Escape while it is open; the dialog closes with it otherwise.
+            onEscapeKeyDown={(event) => {
+              if (document.querySelector('[data-streamdown$="fullscreen"]')) event.preventDefault();
+            }}
             onOpenAutoFocus={(event) => {
               // A tab switch remounts the dialog: the selected tab takes focus instead of the first control.
               const tab = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[aria-current="page"]');
