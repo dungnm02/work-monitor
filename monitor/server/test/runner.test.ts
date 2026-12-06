@@ -67,9 +67,10 @@ interface SetupOptions {
   config?: Partial<RunnerConfig>;
   trackerAccess?: AgentTrackerAccess;
   codeHost?: CodeHost;
+  typicalMsFor?: (action: string) => number | null;
 }
 
-function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {}, trackerAccess, codeHost }: SetupOptions = {}) {
+function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {}, trackerAccess, codeHost, typicalMsFor }: SetupOptions = {}) {
   const { root, repo } = tempRepo();
   const events: RunEvent[] = [];
   let resolveEnd: (ev: RunEvent) => void = () => {};
@@ -83,6 +84,7 @@ function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {
     commandFor,
     ...(trackerAccess ? { trackerAccess } : {}),
     ...(codeHost ? { codeHost } : {}),
+    ...(typicalMsFor ? { typicalMsFor } : {}),
   });
   return { root, repo, events, ended, runner };
 }
@@ -496,19 +498,33 @@ test('prompt: skill is referenced by path, inlined only when the adapter needs i
   assert.doesNotMatch(inline, /Follow the skill instructions/);
 });
 
-test('prompt: a resumed session gets only the headless line and the note', () => {
+test('prompt: a resumed session gets only the headless line, the progress line and the note', () => {
   const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main', contextAt: '2026-12-01T01:00:00.000Z', resume: true };
   const headless = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
-  assert.equal(buildPrompt(base), headless);
+  const progress = /^Progress \(Work Monitor\): .*\.agent-work\/ABC-1\/progress\.jsonl\. Never edit earlier lines\. Skip it when the mode has no numbered steps\.$/m;
+  const [first, second] = buildPrompt(base).split('\n');
+  assert.equal(first, headless);
+  assert.match(second ?? '', progress);
+  assert.equal(buildPrompt(base).split('\n').length, 2);
   const withNote = buildPrompt({ ...base, note: 'Chỉ sửa UI' });
-  assert.equal(withNote, `${headless}\nNote from the human:\nChỉ sửa UI`);
+  assert.equal(withNote.split('\n').length, 4);
+  assert.match(withNote, /^Note from the human:\nChỉ sửa UI$/m);
   assert.doesNotMatch(withNote, /SKILL|Task key|Task title|Jira|context|diff\.patch/);
+});
+
+test('prompt: asks for one progress line per numbered skill step, fresh and resumed', () => {
+  const p = buildPrompt({ skillText: 'S', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main' });
+  assert.match(p, /^Progress \(Work Monitor\): .*"step":<n>,"of":<total steps of this mode>.*\.agent-work\/ABC-1\/progress\.jsonl\. Never edit earlier lines\. Skip it when the mode has no numbered steps\.$/m);
+  assert.equal(p.split('\n').filter((l) => l.startsWith('Progress (Work Monitor):')).length, 1, 'one line only');
+  const resumed = buildPrompt({ skillText: 'S', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-2', title: 'T', base: 'main', resume: true });
+  assert.match(resumed, /^Progress \(Work Monitor\): .*\.agent-work\/ABC-2\/progress\.jsonl\./m);
 });
 
 test('prompt: a resume for an adapter without sessionNotFound keeps the task key and skill pointer, never the skill text', () => {
   const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: 'Chỉ sửa UI', base: 'main', resume: true, resumeKey: true };
   const p = buildPrompt(base);
   assert.match(p, /^Task key: ABC-1$/m);
+  assert.match(p, /^Progress \(Work Monitor\): .*\.agent-work\/ABC-1\/progress\.jsonl\./m);
   assert.ok(p.includes(`Follow the skill instructions in ${path.join('/s', 'SKILL.md')}. Read it first.`));
   assert.match(p, /Note from the human:\nChỉ sửa UI/);
   assert.doesNotMatch(p, /SKILL BODY/);
@@ -553,12 +569,57 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   assert.match(prompt, /^No tracker tools are available in this run\. Write anything missing as an open question\.$/m, 'no tracker access -> the none line');
   assert.match(prompt, /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./, 'skill is referenced, not inlined');
   assert.doesNotMatch(prompt, /name: requirement-analyzer/, 'SKILL.md content is not inlined');
+  assert.match(prompt, /^Progress \(Work Monitor\): .*\.agent-work\/ABC-101\/progress\.jsonl\./m);
   assert.deepEqual(events.map((e) => e.event), ['run-start', 'run-end']);
   assert.equal(events[0]?.harness, 'gemini');
   assert.equal(end.exitCode, 0);
   assert.equal(end.status.step, 'P5');
   assert.match(runner.logTail('ABC-101') ?? '', /fake agent done/);
   assert.equal(runner.isRunning('ABC-101'), false);
+});
+
+// Writes progress lines (plus one bad line) and finishes later, so running() can catch them mid-run.
+const PROGRESS_FAKE = `
+const fs = require('fs');
+const [, mode] = process.argv;
+let d = '';
+process.stdin.on('data', (c) => d += c).on('end', () => {
+  if (mode === 'quick') return;
+  const key = /Task key: (\\S+)/.exec(d)[1];
+  const dir = '.agent-work/' + key;
+  fs.mkdirSync(dir, { recursive: true });
+  const f = dir + '/progress.jsonl';
+  fs.appendFileSync(f, 'not json\\n');
+  fs.appendFileSync(f, JSON.stringify({ step: 1, of: 3, label: 'Đọc yêu cầu' }) + '\\n');
+  fs.appendFileSync(f, JSON.stringify({ step: 2, of: 3, label: 'Viết phân tích' }) + '\\n');
+  fs.appendFileSync(f, '{"step":4,"of":3,"label":"bad"}\\n');
+  setTimeout(() => fs.appendFileSync(f, JSON.stringify({ step: 2, of: 3, label: 'Viết xong' }) + '\\n'), 300);
+  setTimeout(() => process.exit(0), 900);
+});`;
+
+test('progress: running() reads progress.jsonl; first-seen time kept; run-end carries the final steps', async () => {
+  const { runner, ended } = setup({ commandFor: () => ({ cmd: process.execPath, args: ['-e', PROGRESS_FAKE, 'full'] }), typicalMsFor: () => 42000 });
+  const info = await runner.start({ key: 'ABC-310', title: 'x', action: 'analyze' });
+  let row = runner.running().find((r) => r.key === 'ABC-310');
+  for (let i = 0; i < 100 && (row?.steps.length ?? 0) < 2; i++) { await sleep(20); row = runner.running().find((r) => r.key === 'ABC-310'); }
+  assert.deepEqual(row?.steps.map((s) => [s.step, s.of, s.label]), [[1, 3, 'Đọc yêu cầu'], [2, 3, 'Viết phân tích']]);
+  assert.equal(row?.typicalMs, 42000);
+  const firstAt = row?.steps[0]?.at;
+  for (let i = 0; i < 100 && row?.steps[1]?.label !== 'Viết xong'; i++) { await sleep(20); row = runner.running().find((r) => r.key === 'ABC-310'); }
+  assert.equal(row?.steps[1]?.label, 'Viết xong', 'newest line per step wins');
+  assert.equal(row?.steps[0]?.at, firstAt, 'first-seen time is kept');
+  const end = await ended;
+  assert.deepEqual(end.steps.map((s: { step: number }) => s.step), [1, 2]);
+  assert.equal(end.steps[1].label, 'Viết xong');
+  assert.equal(end.failReason, undefined);
+
+  // A fresh file per run: a leftover step never shows up in the next run.
+  const file = path.join(info.dir, '.agent-work', 'ABC-310', 'progress.jsonl');
+  fs.writeFileSync(file, '{"step":9,"of":9,"label":"old"}\n');
+  await runner.start({ key: 'ABC-310', title: 'x', action: 'analyze' });
+  const afterStart = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  assert.doesNotMatch(afterStart, /"step":9/, 'the stale line is gone before the new run writes anything');
+  await new Promise<void>((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-310')) { clearInterval(t); r(); } }, 20); });
 });
 
 test('history: manual edits and numbered run commits with action, target and status', async () => {
@@ -981,6 +1042,9 @@ test('rejects bad keys, unknown actions and concurrent runs; failed agent ends w
     assert.equal(end.exitCode, 3);
     assert.equal(end.status, undefined);
     assert.equal(end.limit, undefined, 'plain failure is not a usage limit');
+    assert.equal(end.failReason, 'Agent thoát với mã 3');
+    assert.equal(end.failHint, undefined);
+    assert.deepEqual(end.steps, []);
   } finally {
     delete process.env.FAKE_FAIL;
   }
@@ -1022,6 +1086,7 @@ test('agent that exits on a usage limit -> run-end carries the reset text', asyn
     assert.equal(end.exitCode, 1);
     assert.deepEqual(end.limit, { resets: '2:30am (Asia/Ho_Chi_Minh)' });
     assert.equal(end.status, undefined);
+    assert.equal(end.failReason, 'Hết quota harness — reset 2:30am (Asia/Ho_Chi_Minh)');
   } finally {
     delete process.env.FAKE_LIMIT;
   }
@@ -1104,8 +1169,11 @@ test('prompt: a fresh run references SKILL.md; a resumed run sends only the note
   };
   await run();
   assert.equal(calls[0]?.resume, true);
-  assert.equal(read('resume'), 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.\nNote from the human:\nChỉ sửa UI');
-  assert.equal(lastEnd()?.promptChars, read('resume').length, 'the resumed prompt length, not the fresh one');
+  const resumed = read('resume');
+  assert.equal(resumed.split('\n')[0], 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.');
+  assert.match(resumed, /^Progress \(Work Monitor\): .*\.agent-work\/ABC-305\/progress\.jsonl\./m);
+  assert.match(resumed, /^Note from the human:\nChỉ sửa UI$/m);
+  assert.equal(lastEnd()?.promptChars, resumed.length, 'the resumed prompt length, not the fresh one');
   await run('new');
   assert.equal(calls[1]?.resume, false);
   assert.match(read('fresh'), /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./);
@@ -1416,6 +1484,7 @@ test('silence: no output for silentMin -> running() says silent, but the run is 
   const end = await ended;
   assert.equal(end.timedOut, false);
   assert.equal(end.canceled, true);
+  assert.equal(end.failReason, undefined, 'a canceled run is not a failure');
 });
 
 test('hard timeout: the process tree is killed, the log says so, run-end carries timedOut', async () => {
@@ -1424,6 +1493,7 @@ test('hard timeout: the process tree is killed, the log says so, run-end carries
   const end = await ended;
   assert.equal(end.timedOut, true);
   assert.equal(end.canceled, false);
+  assert.equal(end.failReason, 'Quá 0.02 phút, đã dừng');
   assert.equal(runner.isRunning('ABC-502'), false);
   const readLog = () => runner.logTail('ABC-502') || '';
   let log = readLog();

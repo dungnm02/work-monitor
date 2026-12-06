@@ -77,12 +77,21 @@ export interface BoardStatus {
   status?: string;
   step?: string | null;
   next?: string | null;
+  output?: string | null;
   skill?: string | null;
   mode?: string | null;
   target?: string | null;
   note?: string | null;
   size?: string | null;
   findings?: unknown;
+}
+
+// One progress.jsonl line on a run-end event: the numbered step, its mode's step count, the label, first-seen time.
+export interface BoardProgressStep {
+  step: number;
+  of: number;
+  label?: string;
+  at?: string;
 }
 
 // One line of events.jsonl (hook events, runner run-start / run-end, manual moves).
@@ -103,6 +112,9 @@ export interface BoardEvent {
   canceled?: boolean;
   exitCode?: number | null;
   limit?: { resets?: string | null } | null;
+  steps?: BoardProgressStep[];
+  failReason?: string;
+  failHint?: string;
   column?: string;
   // Outbox lines: the queued write, the line's failure event and a retry relation.
   id?: string;
@@ -134,6 +146,27 @@ export interface Implied extends Partial<StatusFields> {
 }
 
 type TaskState = Implied & { ts: string; repo?: string | null };
+
+// What the card shows about its newest run-end: outcome, the last step reached, and the status line's next/output.
+interface RunEndState {
+  action: string;
+  harness: string | null;
+  startedAt: string | null;
+  endedAt: string;
+  outcome: string;
+  steps: { step: number; of: number } | null;
+  reason?: string;
+  hint?: string;
+  next: string | null;
+  output: string | null;
+  [field: string]: unknown;
+}
+
+interface RunStart {
+  action?: string;
+  harness?: string;
+  ts: string;
+}
 
 export interface Board {
   sprint: Sprint | null;
@@ -290,6 +323,37 @@ function statusFields(s: BoardStatus): StatusFields {
   return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null, target, findings: s.findings || null, size: s.size || null };
 }
 
+// The last step the run-end's progress list holds (ordered by step), with its mode's step count.
+function lastStepOf(steps: BoardProgressStep[] | undefined): { step: number; of: number } | null {
+  if (!Array.isArray(steps)) return null;
+  let best: { step: number; of: number } | null = null;
+  for (const s of steps) {
+    const step = Number(s?.step);
+    const of = Number(s?.of);
+    if (!Number.isInteger(step) || !Number.isInteger(of) || step < 1 || of < step) continue;
+    if (!best || step >= best.step) best = { step, of };
+  }
+  return best;
+}
+
+// One run-end event -> the card's lastRun. A status line wins; failReason covers a failed run without one.
+function runEndState(ev: BoardEvent, start: RunStart | undefined): RunEndState {
+  const status = ev.status && ev.status.status ? ev.status : null;
+  const outcome = status?.status || (ev.failReason ? 'failed' : ev.canceled ? 'canceled' : ev.exitCode === 0 ? 'done' : 'failed');
+  return {
+    action: ev.action || start?.action || '',
+    harness: ev.harness || start?.harness || null,
+    startedAt: start?.ts ?? null,
+    endedAt: ev.ts,
+    outcome,
+    steps: lastStepOf(ev.steps),
+    ...(ev.failReason ? { reason: ev.failReason } : {}),
+    ...(ev.failHint ? { hint: ev.failHint } : {}),
+    next: status?.next || null,
+    output: status?.output || null,
+  };
+}
+
 // Interactive session that stays "AI đang chạy" after its last prompt for stallMin minutes -> { minutes }, else null.
 // Only a hook prompt counts: runner runs ('▶ …') have their own silence warning, and a manual move to 'ai' is not a prompt.
 function stallInfo(card: { column?: string; reason?: string | null; since?: string | null } | null | undefined, nowMs: number, stallMin: number): { minutes: number } | null {
@@ -298,6 +362,30 @@ function stallInfo(card: { column?: string; reason?: string | null; since?: stri
   if (!Number.isFinite(since)) return null;
   const minutes = (nowMs - since) / 60000;
   return minutes >= stallMin ? { minutes: Math.floor(minutes) } : null;
+}
+
+// Median duration of an action's last 10 successful runs (exit 0, not canceled / timed out), pairing each
+// run-end with the run-start of the same task. Fewer than 3 samples -> null (too noisy to show).
+function typicalDuration(events: BoardEvent[], action: string): number | null {
+  const starts = new Map<string, { ts: string; action?: string }>(); // task -> its latest run-start
+  const samples: number[] = [];
+  for (const ev of events) {
+    if (!ev || !ev.task || !ev.ts) continue;
+    if (ev.event === 'run-start') {
+      starts.set(ev.task, { ts: ev.ts, action: ev.action });
+      continue;
+    }
+    if (ev.event !== 'run-end' || ev.action !== action) continue;
+    const start = starts.get(ev.task);
+    starts.delete(ev.task); // one run-end per run-start
+    if (!start || start.action !== action || ev.canceled || ev.timedOut || ev.exitCode !== 0) continue;
+    const ms = Date.parse(ev.ts) - Date.parse(start.ts);
+    if (Number.isFinite(ms) && ms >= 0) samples.push(ms);
+  }
+  if (samples.length < 3) return null;
+  const last = samples.slice(-10).sort((a, b) => a - b);
+  const mid = Math.floor(last.length / 2);
+  return Math.round(last.length % 2 ? last[mid]! : (last[mid - 1]! + last[mid]!) / 2);
 }
 
 interface BuildBoardInput {
@@ -325,7 +413,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const lastPrompt = new Map<string, string>();
   const lastCwd = new Map<string, string>();
   const lastStatus = new Map<string, { fields: StatusFields; mtime: string }>(); // task -> newest status line seen, for Stops / run-ends without one
-  const lastRun = new Map<string, { action?: string; ts: string }>(); // task -> newest run-start (the action the runner started)
+  const lastRun = new Map<string, RunStart>(); // task -> newest run-start (the action the runner started)
+  const lastRunEnd = new Map<string, RunEndState>(); // task -> newest run-end, for the card's lastRun
   const ranPlan = new Set<string>(); // tasks with a run-start of plan: the design was accepted before planning
   // shortcut: events carry only the last status line of a run, so a chained run can miss the size; upgrade by reading status.jsonl.
   const analyzerSize = new Map<string, { size: string; mtime: string }>(); // task -> from requirement-analyzer, kept after later skills
@@ -337,7 +426,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (ev.event === 'prompt' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
     if (ev.event === 'run-start') {
       const run = lastRun.get(ev.task);
-      if (!run || ev.ts >= run.ts) lastRun.set(ev.task, { action: ev.action, ts: ev.ts });
+      if (!run || ev.ts >= run.ts) lastRun.set(ev.task, { action: ev.action, harness: ev.harness, ts: ev.ts });
       if (ev.action === 'plan') ranPlan.add(ev.task);
     }
     const ends = ev.event === 'stop' || ev.event === 'run-end';
@@ -357,6 +446,10 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     // A status line written before the current prompt belongs to an earlier run — ignore it.
     if (ends && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < (lastPrompt.get(ev.task) as string)) {
       ev = { ...ev, status: null };
+    }
+    if (ev.event === 'run-end') {
+      const prev = lastRunEnd.get(ev.task);
+      if (!prev || ev.ts >= prev.endedAt) lastRunEnd.set(ev.task, runEndState(ev, lastRun.get(ev.task)));
     }
     let implied = columnFromEvent(ev);
     if (!implied) continue;
@@ -464,6 +557,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       due: issue.due || null,
       start: issue.start || null,
       analyzerSize: analyzerSize.get(issue.key)?.size ?? null,
+      // The newest run-end of this card (server.ts buildState adds live `progress` while it runs).
+      lastRun: lastRunEnd.get(issue.key) ?? null,
     });
   }
 
@@ -701,4 +796,4 @@ function staleOf(dir: string, file: string | null | undefined, newestCommit: (di
   return stale.length ? `dựa trên ${stale.join(', ')} cũ` : null;
 }
 
-export { WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, baLinks, confluenceUrls, staleOf };
+export { WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, baLinks, confluenceUrls, staleOf, typicalDuration };

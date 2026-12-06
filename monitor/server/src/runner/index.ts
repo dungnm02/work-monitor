@@ -10,8 +10,10 @@ import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
+import { failureOf } from './failure.ts';
 import { historyBefore } from './history.ts';
 import { buildPrompt, formatImplementTask, formatPrComments, type ImplementTask, type PeerPrompt } from './prompt.ts';
+import { parseProgress, type ProgressStep } from './progress.ts';
 import { readSessions, saveSession, savedSession, type Session } from './sessions.ts';
 import { usageLimit } from './usage.ts';
 import { copyContext, copyLocalFiles, diffExcludes, ensureWorktree, prBranch, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
@@ -147,6 +149,8 @@ export interface CreateRunnerOptions {
   appendEvent: (ev: Record<string, unknown>) => void;
   onChange?: () => void;
   commandFor?: CommandFor;
+  // Median duration of the action's recent successful runs; the monitor computes it from the event log.
+  typicalMsFor?: (action: string) => number | null;
   // How the tracker adapter lets an agent reach it; absent = no tracker tools.
   trackerAccess?: AgentTrackerAccess;
   now?: () => number;
@@ -180,15 +184,34 @@ interface RunState {
   lastOutputAt: number;
   sessionId: string | null;
   sentChars: number;
+  // progress.jsonl: the steps read so far, the first-seen time per step, and the last read.
+  steps: ProgressStep[];
+  seen: Map<number, string>;
+  progressFile: string;
+  progressAt: number;
 }
 
 
-export function createRunner({ config, agents, vcs, editor, codeHost = null, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
+export function createRunner({ config, agents, vcs, editor, codeHost = null, appendEvent, onChange = () => {}, commandFor, typicalMsFor = () => null, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
   const command = commandFor ?? harnessCommand.bind(null, agents);
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
   const timeoutMin = config.timeoutMin || 60;
+
+  // progress.jsonl is append-only while a run goes: read it at most every 2 s from output chunks, and on every running().
+  function refreshSteps(run: RunState, force: boolean): void {
+    const t = now();
+    if (!force && t - run.progressAt < 2000) return;
+    run.progressAt = t;
+    let text: string;
+    try {
+      text = fs.readFileSync(run.progressFile, 'utf8');
+    } catch {
+      return;
+    }
+    run.steps = parseProgress(text, run.seen, new Date(t).toISOString());
+  }
 
   async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch, warnings = [], pr = null, review = null, implement = null }: StartOptions) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
@@ -254,6 +277,9 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
+    // A fresh progress file per run: a leftover step must never look like this run's progress.
+    const progressFile = path.join(work, 'progress.jsonl');
+    try { fs.rmSync(progressFile, { force: true }); } catch { /* scratch file: a locked file must not block the run */ }
     if (reReview && prHeadSha) prPatch = vcs.diffRange(dir, reReview, prHeadSha, diffExcludes(config.diffIgnore));
     if (prPatch != null) {
       fs.writeFileSync(path.join(work, 'diff.patch'), prPatch);
@@ -329,7 +355,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     // The exact PR commit this review read (docs/13 §5.1a): later rounds compare against it.
     appendEvent({ ...base, event: 'run-start', ...(prHeadSha ? { headSha: prHeadSha } : {}) });
 
-    const run: RunState = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt, sessionId: null, sentChars: 0 };
+    const run: RunState = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt, sessionId: null, sentChars: 0, steps: [], seen: new Map(), progressFile, progressAt: 0 };
     runs.set(key, run);
     // In-memory tail: the log stream is still flushing when 'close' fires, so reading the file would race.
     // shortcut: only the last 4000 chars are scanned; a limit line followed by >4KB of output is missed — raise if seen.
@@ -402,6 +428,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
       const keep = (chunk: string | Buffer) => {
         run.lastOutputAt = now();
         tail = (tail + chunk).slice(-4000);
+        refreshSteps(run, false);
         if (sessionMode === 'harness-id' && !run.sessionId && cli.parse.sessionId) {
           if (sessScan.length < 65536) sessScan += chunk;
           run.sessionId = cli.parse.sessionId(sessScan);
@@ -456,9 +483,24 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
       out.end(error ? `\n[runner] ${error}\n` : `\n[runner] exit ${exitCode}\n`);
       // A real status line wins over a matched limit text.
       const limit = exitCode !== 0 && !run.canceled && !run.timedOut && !st.status ? usageLimit(tail, cli) || undefined : undefined;
+      refreshSteps(run, true); // the agent may have written the last step after the last chunk
+      const fail = failureOf(tail, { exitCode, error, timedOut: run.timedOut, canceled: run.canceled, limit, harness, timeoutMin });
       addUsage(usageBuf); // the last line may not end with a newline
       const used = usage.found ? { input: usage.input, output: usage.output, cacheRead: usage.cacheRead } : null;
-      appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, timedOut: run.timedOut, error: error || undefined, limit, promptChars: run.sentChars, ...(used ? { usage: used } : {}), ...st });
+      appendEvent({
+        ...base,
+        event: 'run-end',
+        exitCode,
+        canceled: run.canceled,
+        timedOut: run.timedOut,
+        error: error || undefined,
+        limit,
+        promptChars: run.sentChars,
+        ...(used ? { usage: used } : {}),
+        steps: run.steps,
+        ...(fail ? { failReason: fail.reason, ...(fail.hint ? { failHint: fail.hint } : {}) } : {}),
+        ...st,
+      });
       onChange();
     };
     // Hard timeout: kill the whole run after timeoutMin. Cleared in finish(), so a finished run never fires it.
@@ -575,14 +617,19 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
   }
 
   // silent: no stdout / stderr for silentMin minutes. Computed on each call; the board re-reads it every minute.
-  const running = () => [...runs].map(([key, r]) => ({
-    key,
-    action: r.action,
-    harness: r.harness,
-    startedAt: new Date(r.startedAt).toISOString(),
-    lastOutputAt: new Date(r.lastOutputAt).toISOString(),
-    silent: now() - r.lastOutputAt >= silentMs,
-  }));
+  const running = () => [...runs].map(([key, r]) => {
+    refreshSteps(r, true);
+    return {
+      key,
+      action: r.action,
+      harness: r.harness,
+      startedAt: new Date(r.startedAt).toISOString(),
+      lastOutputAt: new Date(r.lastOutputAt).toISOString(),
+      silent: now() - r.lastOutputAt >= silentMs,
+      steps: r.steps,
+      typicalMs: typicalMsFor(r.action),
+    };
+  });
   return {
     start,
     cancel,

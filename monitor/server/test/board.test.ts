@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } from '../src/board/board.ts';
+import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf, typicalDuration } from '../src/board/board.ts';
 import { gitCli } from '../src/services/vcs/git-cli.ts';
 import { suggestAction } from '../src/runner/index.ts';
 import type { Board, BoardEvent, Card, RawIssue, Sprint, StatusCategory } from '../src/board/board.ts';
@@ -283,6 +283,55 @@ test('usage-limit run-end -> you, not blocked, reset text verbatim', () => {
   const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
   assert.deepEqual([c['ABC-101']!.column, c['ABC-101']!.blocked, c['ABC-101']!.reason], ['you', false, 'Hết quota harness — reset 2:30am (Asia/Ho_Chi_Minh)']);
   assert.deepEqual([c['ABC-102']!.blocked, c['ABC-102']!.reason], [false, 'Hết quota harness — thử lại sau']);
+});
+
+test('typical duration: median of the last 10 successful runs of one action; fewer than 3 -> null', () => {
+  const run = (task: string, start: string, end: string, extra: Record<string, unknown> = {}): BoardEvent[] => [
+    { ts: start, task, event: 'run-start', action: 'implement', harness: 'claude' },
+    { ts: end, task, event: 'run-end', action: 'implement', harness: 'claude', exitCode: 0, ...extra },
+  ];
+  const three = [
+    ...run('ABC-201', '2026-11-29T10:00:00Z', '2026-11-29T10:00:10Z'),
+    ...run('ABC-202', '2026-11-29T10:00:00Z', '2026-11-29T10:00:40Z'),
+    ...run('ABC-203', '2026-11-29T10:00:00Z', '2026-11-29T10:00:30Z'),
+  ];
+  assert.equal(typicalDuration(three, 'implement'), 30000);
+  assert.equal(typicalDuration(three, 'plan'), null, 'other action');
+  assert.equal(typicalDuration(three.slice(0, 4), 'implement'), null, '2 samples');
+  const skipped = [
+    ...three,
+    ...run('ABC-204', '2026-11-29T10:00:00Z', '2026-11-29T10:00:01Z', { exitCode: 1 }),
+    ...run('ABC-205', '2026-11-29T10:00:00Z', '2026-11-29T10:00:02Z', { canceled: true }),
+    ...run('ABC-206', '2026-11-29T10:00:00Z', '2026-11-29T10:00:02Z', { timedOut: true }),
+  ];
+  assert.equal(typicalDuration(skipped, 'implement'), 30000, 'failed, canceled and timed-out runs are not samples');
+  const many = Array.from({ length: 12 }, (_, i) => run(`ABC-3${String(i).padStart(2, '0')}`, '2026-11-29T10:00:00Z', `2026-11-29T10:00:${String(i + 1).padStart(2, '0')}Z`)).flat();
+  assert.equal(typicalDuration(many, 'implement'), 7500, 'last 10 samples only: 3..12 s -> 7.5 s');
+});
+
+test('lastRun: newest run-end per card with outcome, last step, reason/hint and next/output', () => {
+  const start = (task: string, ts: string): BoardEvent => ({ ts, task, event: 'run-start', action: 'implement', harness: 'claude' });
+  const events: BoardEvent[] = [
+    start('ABC-101', '2026-11-29T10:00:00Z'),
+    { ts: '2026-11-29T10:03:00Z', task: 'ABC-101', event: 'run-end', action: 'implement', harness: 'claude', exitCode: 0, statusMtime: '2026-11-29T10:02:00Z', status: { status: 'needs-human', next: 'review', output: 'PLAN.md' }, steps: [{ step: 1, of: 4 }, { step: 2, of: 4 }] },
+    start('ABC-101', '2026-11-29T10:10:00Z'),
+    { ts: '2026-11-29T10:12:00Z', task: 'ABC-101', event: 'run-end', action: 'implement', harness: 'claude', exitCode: 1, failReason: 'Hết quota harness', failHint: 'Đăng nhập lại CLI claude rồi chạy lại', steps: [{ step: 3, of: 4 }] },
+    start('ABC-102', '2026-11-29T10:00:00Z'),
+    { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-end', action: 'plan', exitCode: 0 },
+    { ts: '2026-11-29T10:06:00Z', task: 'ABC-103', event: 'run-end', action: 'analyze', exitCode: 1, canceled: true },
+    start('ABC-104', '2026-11-29T10:00:00Z'),
+    { ts: '2026-11-29T10:06:00Z', task: 'ABC-104', event: 'run-end', action: 'analyze', exitCode: 1, failReason: 'boom' },
+  ];
+  const c = Object.fromEntries(board(events).cards.map((x) => [x.key, x]));
+  assert.deepEqual(c['ABC-101']!.lastRun, {
+    action: 'implement', harness: 'claude', startedAt: '2026-11-29T10:10:00Z', endedAt: '2026-11-29T10:12:00Z',
+    outcome: 'failed', steps: { step: 3, of: 4 }, reason: 'Hết quota harness', hint: 'Đăng nhập lại CLI claude rồi chạy lại', next: null, output: null,
+  });
+  assert.equal(c['ABC-102']!.lastRun?.outcome, 'done');
+  assert.equal(c['ABC-102']!.lastRun?.steps, null);
+  assert.equal(c['ABC-103']!.lastRun?.outcome, 'canceled');
+  assert.equal(c['ABC-104']!.lastRun?.outcome, 'failed');
+  assert.equal(c['ABC-105']!.lastRun, null, 'never ran');
 });
 
 test('local events promote a Jira To Do task (Jira lags behind)', () => {

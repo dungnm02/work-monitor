@@ -292,6 +292,8 @@ Chỉ `services/index.ts` được import adapter. Composition root đọc `Conf
 
 Mỗi SKILL.md có mục `## Report status (Work Monitor)`. Skill ghi thêm một dòng vào `.agent-work/<KEY>/status.jsonl` (bước hiện tại, trạng thái `done` / `blocked` / `failed` / `waiting-others`, bước tiếp theo, findings). Khi lượt chạy kết thúc, runner đọc dòng này và đưa vào sự kiện `run-end`. Board và form sửa skill dựa vào tên các mục này, nên không được đổi tên mục.
 
+`status.jsonl` chỉ có trạng thái cuối. Trong lúc chạy, agent ghi tiến độ vào `.agent-work/<KEY>/progress.jsonl`: mỗi bước đánh số của mode một dòng `{"step":<n>,"of":<tổng số bước>,"label":"<việc đang làm>"}`. Runner đọc file này để hiện các bước đã tới trên board, và xoá nó lúc bắt đầu mỗi lượt chạy; đây là file tạm của một lượt, không được version. Tiến độ không ghi vào `status.jsonl`: một lượt chạy chết giữa đường sẽ để lại dòng tiến độ thành "status" cuối.
+
 ### 5.5 HTTP API — `server/src/routes/`
 
 | Nhóm | Route |
@@ -310,7 +312,7 @@ Body của mọi POST được kiểm tra bằng schema zod trong `shared/src/ap
 | `source` | `event` |
 |---|---|
 | hook (`<harness>-hook`, `opencode-plugin`) | `prompt`, `waiting` (`permission`), `stop` |
-| `runner` | `run-start`, `run-end` (status, usage, lỗi, quota) |
+| `runner` | `run-start`, `run-end` (status, usage, lỗi, quota, `steps`, `failReason` / `failHint`) |
 | `board` | `move`, `days-off`, `worklog`, `transition` |
 
 Mỗi dòng có `ts`, `task`, `cwd`. Định dạng: [04 mục 5](04-monitor.md#5-kiến-trúc).
@@ -326,7 +328,7 @@ Mỗi dòng có `ts`, `task`, `cwd`. Định dạng: [04 mục 5](04-monitor.md#
 | `~/.work-monitor/context/<KEY>/` | Ngữ cảnh task dạng markdown + `index.json` | context queue |
 | `TRACKER_AGENT_FILE` (mặc định `~/.work-monitor/sprint.json`) + outbox | Sprint và việc chờ gửi của `TRACKER=agent` | agent đồng bộ |
 | `<repo>-worktrees/<KEY>/` | Worktree của task, nhánh `feature/<KEY>-<slug>` | runner |
-| `…/.agent-work/<KEY>/` | Doc của agent, `status.jsonl`, `runs/*.log`, `sessions.json`, `diff.patch`, `context/`, repo git lịch sử | runner, agent |
+| `…/.agent-work/<KEY>/` | Doc của agent, `status.jsonl`, `progress.jsonl`, `runs/*.log`, `sessions.json`, `diff.patch`, `context/`, repo git lịch sử | runner, agent |
 | `.agents/skills/*/SKILL.md` | 9 skill (nguồn duy nhất) | bạn / ✎ Sửa skill |
 
 ## 7. Ranh giới adapter: đã tách gì, còn gì mở
