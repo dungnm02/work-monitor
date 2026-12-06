@@ -6,12 +6,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { freePort } from '../../test/free-port.js';
 import { branchCandidates, implementKey } from '../src/agents/pr-branch.ts';
+import { noneCodeHost } from '../src/services/code-host/none.ts';
 import { gitCli } from '../src/services/vcs/git-cli.ts';
 
 const SERVER = path.join(import.meta.dirname, '..', '..', 'server.js');
 // Needed once server.js loads TypeScript modules (V2+); harmless before.
 const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
 const VCS = gitCli();
+const hostFor = (repo: string) => noneCodeHost(VCS, repo);
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 // A temp repo whose origin is a bare repo with the given branches, all pointing at one commit.
@@ -53,16 +55,16 @@ test('implementKey: the reviewed task is the first key in the title that is not 
 
 test('branchCandidates: origin branches containing the key, case-insensitive, sorted', async () => {
   const { repo } = tempRemote(['feature/ABC-095-dark-mode', 'fix/abc-095-x', 'main', 'feature/ABC-096-other']);
-  assert.deepEqual(await branchCandidates(VCS, repo, 'ABC-095'), { branches: ['feature/ABC-095-dark-mode', 'fix/abc-095-x'], error: null });
-  assert.deepEqual(await branchCandidates(VCS, repo, 'abc-095'), { branches: ['feature/ABC-095-dark-mode', 'fix/abc-095-x'], error: null });
-  assert.deepEqual(await branchCandidates(VCS, repo, 'ABC-999'), { branches: [], error: null });
-  assert.deepEqual(await branchCandidates(VCS, repo, null), { branches: [], error: null });
+  assert.deepEqual(await branchCandidates(hostFor(repo), 'ABC-095'), { branches: ['feature/ABC-095-dark-mode', 'fix/abc-095-x'], error: null });
+  assert.deepEqual(await branchCandidates(hostFor(repo), 'abc-095'), { branches: ['feature/ABC-095-dark-mode', 'fix/abc-095-x'], error: null });
+  assert.deepEqual(await branchCandidates(hostFor(repo), 'ABC-999'), { branches: [], error: null });
+  assert.deepEqual(await branchCandidates(hostFor(repo), null), { branches: [], error: null });
 });
 
 test('branchCandidates: at most 10 branches', async () => {
   const names = Array.from({ length: 12 }, (_, i) => `feature/ABC-200-${String(i + 1).padStart(2, '0')}`);
   const { repo } = tempRemote(['main', ...names]);
-  const { branches, error } = await branchCandidates(VCS, repo, 'ABC-200');
+  const { branches, error } = await branchCandidates(hostFor(repo), 'ABC-200');
   assert.equal(error, null);
   assert.deepEqual(branches, [...names].sort().slice(0, 10));
 });
@@ -72,7 +74,7 @@ test('branchCandidates: no origin is a readable error, not a throw', async () =>
   const repo = path.join(root, 'repo');
   fs.mkdirSync(repo);
   git(repo, 'init', '-q');
-  const out = await branchCandidates(VCS, repo, 'ABC-095');
+  const out = await branchCandidates(hostFor(repo), 'ABC-095');
   assert.deepEqual(out.branches, []);
   assert.match(String(out.error), /git ls-remote lỗi: .*origin/);
 });

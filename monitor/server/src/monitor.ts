@@ -8,6 +8,7 @@ import type { Config } from './config.ts';
 import { agentDocs } from './docs/agent-docs.ts';
 import type { JiraAdapter, SprintData } from './jira/index.ts';
 import type { AgentCliRegistry } from './ports/agent-cli.ts';
+import type { CodeHost } from './ports/code-host.ts';
 import type { DocSource } from './ports/doc-source.ts';
 import type { Editor } from './ports/editor.ts';
 import type { Vcs } from './ports/vcs.ts';
@@ -19,11 +20,12 @@ import { contextDocs, createContextQueue, gatherContext, readIndex, type Context
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
 
-export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry; vcs: Vcs; editor: Editor }) {
+export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry; vcs: Vcs; codeHost: CodeHost; editor: Editor }) {
   const adapter = services.tracker;
   const docs = services.docs;
   const agents = services.agents;
   const vcs = services.vcs;
+  const codeHost = services.codeHost;
   const editor = services.editor;
   let jira: SprintData = { sprint: null, issues: [] };
   let jiraErrorMessage: string | null = null;
@@ -177,6 +179,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     config,
     adapter,
     vcs,
+    codeHost,
     contextQueue,
     clients,
     state,

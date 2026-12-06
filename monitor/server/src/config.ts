@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parsePhases, type ClassifyOpts, type WipConfig } from './board/board.ts';
 import { contextRoot } from './context/task-context.ts';
+import { CODE_HOST_KINDS, type CodeHostKind } from './ports/code-host.ts';
 import { EDITOR_KINDS, type EditorKind } from './ports/editor.ts';
 import { eventsPath } from '../../lib/events.js';
 import type { RunnerConfig } from './runner/index.ts';
@@ -47,6 +48,7 @@ export interface Config {
   jiraBaseUrl: string | undefined;
   jira: JiraConfig;
   docs: DocsConfig;
+  codeHost: CodeHostKind;
   editor: EditorConfig;
   jiraPollMs: number;
   contextRoot: string;
@@ -136,6 +138,15 @@ export function docsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): DocsCon
   }
 }
 
+// CODE_HOST picks the code host adapter; none is the default, so no gh is required to run the board.
+export function codeHostKindFromEnv(env: NodeJS.ProcessEnv = process.env): CodeHostKind {
+  const raw = env.CODE_HOST || 'none';
+  if (!(CODE_HOST_KINDS as readonly string[]).includes(raw)) {
+    throw new Error(`CODE_HOST không hợp lệ: ${raw} (${CODE_HOST_KINDS.join(' | ')})`);
+  }
+  return raw as CodeHostKind;
+}
+
 // EDITOR_KIND picks the adapter; RUNNER_EDITOR still maps to command + EDITOR_COMMAND until S7.
 export function editorConfigFromEnv(env: NodeJS.ProcessEnv = process.env): EditorConfig {
   const raw = env.EDITOR_KIND || (env.RUNNER_EDITOR ? 'command' : 'vscode');
@@ -198,6 +209,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     jiraBaseUrl: env.JIRA_BASE_URL,
     jira,
     docs: docsConfigFromEnv(env),
+    codeHost: codeHostKindFromEnv(env),
     editor: editorConfigFromEnv(env),
     jiraPollMs: Number(env.JIRA_POLL_SECONDS || (jira.kind === 'mock' || jira.kind === 'agent' ? 10 : 300)) * 1000,
     contextRoot: contextRoot(env),

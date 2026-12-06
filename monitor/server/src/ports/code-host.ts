@@ -10,8 +10,12 @@ export interface PullRequest {
   draft: boolean;
 }
 
+// A runtime list, not only a type: config.ts validates CODE_HOST without repeating a service name.
+export const CODE_HOST_KINDS = ['gh', 'none'] as const;
+export type CodeHostKind = (typeof CODE_HOST_KINDS)[number];
+
 export interface CodeHost {
-  readonly kind: 'gh' | 'none';
+  readonly kind: CodeHostKind;
   readonly capabilities: { pullRequests: boolean };
   // Is gh installed and logged in?
   available(): Promise<{ ok: true } | { ok: false; reason: string }>;

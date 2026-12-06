@@ -3,10 +3,13 @@
 import type { Config, DocsConfig } from '../config.ts';
 import { adapterFromConfig, type JiraAdapter } from '../jira/index.ts';
 import type { AgentCliRegistry } from '../ports/agent-cli.ts';
+import type { CodeHost } from '../ports/code-host.ts';
 import type { DocSource } from '../ports/doc-source.ts';
 import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
 import { createAgentClis } from './agent-cli/index.ts';
+import { ghCodeHost } from './code-host/gh.ts';
+import { noneCodeHost } from './code-host/none.ts';
 import { confluenceRestAdapter } from './doc-source/confluence-rest.ts';
 import { noneDocSource } from './doc-source/none.ts';
 import { scriptDocSource } from './doc-source/script.ts';
@@ -18,6 +21,7 @@ export interface Services {
   docs: DocSource;
   agents: AgentCliRegistry;
   vcs: Vcs;
+  codeHost: CodeHost;
   editor: Editor;
 }
 
@@ -32,13 +36,22 @@ function docSourceFromConfig(cfg: DocsConfig): DocSource {
   }
 }
 
+// The repo gh runs in is the runner repo; without it there is nothing for gh to read, so none is used.
+function codeHostFromConfig(config: Config, vcs: Vcs): CodeHost {
+  const repo = config.runner?.repo ?? null;
+  const none = noneCodeHost(vcs, repo);
+  return config.codeHost === 'none' || !repo ? none : ghCodeHost({ repo, fallback: none });
+}
+
 export function createServices(config: Config, opts: { onDone?: () => void } = {}): Services {
   const agents = createAgentClis();
+  const vcs = gitCli();
   return {
     tracker: adapterFromConfig(config.jira, { ...opts, ...(config.jira.kind === 'agent' ? { agent: agents.get(config.jira.harness) } : {}) }),
     docs: docSourceFromConfig(config.docs),
     agents,
-    vcs: gitCli(),
+    vcs,
+    codeHost: codeHostFromConfig(config, vcs),
     editor: createEditor(config.editor.kind, { command: config.editor.command, terminal: config.editor.terminal }),
   };
 }

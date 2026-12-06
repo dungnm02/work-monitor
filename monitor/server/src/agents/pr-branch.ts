@@ -1,6 +1,6 @@
 // PR branch suggestions for a code review card: which branches on origin name the task the card reviews.
 // Plain Node, no dependencies.
-import type { Vcs } from '../ports/vcs.ts';
+import type { CodeHost, PullRequest } from '../ports/code-host.ts';
 
 const MAX_BRANCHES = 10;
 
@@ -14,16 +14,16 @@ export function implementKey(title: string | null | undefined, ownKey: string): 
   return (String(title || '').match(/[A-Z][A-Z0-9]+-\d+/g) || []).find((k) => k !== ownKey) || null;
 }
 
-// Branch names (without refs/heads/) on origin that contain `key` case-insensitively, sorted, max 10.
-// Never throws: a git error comes back as a readable string, and the caller still lets the human type a branch.
-export async function branchCandidates(vcs: Vcs, repo: string, key: string | null, opts: { timeoutMs?: number } = {}): Promise<BranchCandidates> {
+// Branch names (without refs/heads/) whose PR head contains `key` case-insensitively, sorted, max 10.
+// Never throws: a code host error comes back as a readable string, and the caller still lets the human type a branch.
+export async function branchCandidates(codeHost: CodeHost, key: string | null): Promise<BranchCandidates> {
   if (typeof key !== 'string' || key === '') return { branches: [], error: null };
-  let branches: string[];
+  let prs: PullRequest[];
   try {
-    branches = await vcs.remoteBranches(repo, opts);
+    prs = await codeHost.pullRequests({ head: key });
   } catch (e) {
     return { branches: [], error: (e as Error).message };
   }
-  const needle = key.toLowerCase();
-  return { branches: branches.filter((b) => b.toLowerCase().includes(needle)).sort().slice(0, MAX_BRANCHES), error: null };
+  const branches = [...new Set(prs.map((p) => p.head))].sort().slice(0, MAX_BRANCHES);
+  return { branches, error: null };
 }
