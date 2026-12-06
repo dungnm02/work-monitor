@@ -36,7 +36,6 @@ const KNOWN: { file: string; rule: Rule }[] = [
   { file: 'runner/index.ts', rule: 'harness-import' },
   { file: 'runner/sessions.ts', rule: 'harness-import' },
   { file: 'runner/usage.ts', rule: 'harness-import' },
-  { file: 'jira/agent.ts', rule: 'mcp-syntax' },
 ];
 
 // Service strings a port may name as a type (kind: 'gh' | 'nvim'): only the adapter may use them as commands.

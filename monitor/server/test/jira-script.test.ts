@@ -140,3 +140,9 @@ test('getContext: without JIRA_SCRIPT_CONTEXT the adapter has no getContext', ()
   assert.equal(adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).getContext, undefined);
   assert.equal(typeof adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_CONTEXT: 'x' }).getContext, 'function');
 });
+
+test('agentAccess: context-files only when the script adapter can fetch context', () => {
+  assert.deepEqual(scriptAdapter({ context: 'x' }).agentAccess(), { via: 'context-files' });
+  assert.deepEqual(scriptAdapter({ sprint: 'x' }).agentAccess(), { via: 'none' });
+  assert.deepEqual(adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).agentAccess(), { via: 'none' });
+});

@@ -10,7 +10,8 @@ module.exports = {
   name: 'codex',
   bin: 'codex',
   permissions: { scoped: false, inspect: 'read $CODEX_HOME/config.toml (default ~/.codex/config.toml): sandbox_mode, approval_policy; the runner passes --sandbox workspace-write' },
-  // dirs is not mapped and the workspace-write sandbox decides reads: it may deny SKILL.md outside the
+  capabilities: { mcp: 'own-config' },
+  // grants and nativeTools are not mapped and the workspace-write sandbox decides reads: it may deny SKILL.md outside the
   // worktree (unverified), so the prompt carries the skill text itself (spec 2.2: skill always delivered).
   inlineSkill: true,
   // No sessions: codex makes its own session ids, not wired up yet.
@@ -18,7 +19,7 @@ module.exports = {
     const args = ['exec', '--sandbox', 'workspace-write'];
     if (run.model) args.push('-m', run.model); // unverified
     if (run.repo === false) args.push('--skip-git-repo-check'); // documented: codex exec refuses to run outside a git repo otherwise
-    // allow.verify / allow.docs / tools / dirs: not mapped — the workspace-write sandbox decides (unverified).
+    // grants / nativeTools: not mapped — the workspace-write sandbox and codex's own config decide (unverified).
     args.push('-'); // '-' = read the whole prompt from stdin (documented, not run yet); run.query is not needed
     return shim('codex', args, platform);
   },

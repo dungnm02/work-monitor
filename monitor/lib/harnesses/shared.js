@@ -3,14 +3,20 @@
 'use strict';
 
 /**
+ * What a run may use, in neutral terms; each adapter translates or rejects it (docs/07 section 3).
+ * @typedef {{ kind: 'shell', command: 'verify' | 'git-read' | 'dev' }
+ *   | { kind: 'mcp', server: string, access: 'read' | 'write' }
+ *   | { kind: 'skill-dir', path: string }} ToolGrant
+ */
+
+/**
  * Neutral run request an adapter turns into its own CLI flags (docs/07 section 3).
  * @typedef {object} AdapterRun
  * @property {string} query constant text; the real prompt always goes through stdin
  * @property {string | null} model
  * @property {{ id: string, resume: boolean } | null} session
- * @property {{ verify?: boolean, docs?: boolean, git?: boolean, dev?: boolean }} allow
- * @property {string[]} tools tool names in the harness's own format
- * @property {string[]} dirs extra folders the run may read
+ * @property {ToolGrant[]} grants what the run may use
+ * @property {string[]} [nativeTools] tool names in the harness's own format (user-written)
  * @property {boolean} [repo] false when the cwd is not a git repo (the Jira sync run)
  * @property {boolean} [sync] true for the Jira sync run
  * @property {string | null} [agent] OpenCode agent name
@@ -45,6 +51,7 @@
  * @property {string} name
  * @property {string} bin
  * @property {{ scoped: boolean, inspect?: string }} [permissions]
+ * @property {{ mcp: 'by-name' | 'own-config' | 'none' }} capabilities
  * @property {boolean | 'harness'} [sessions]
  * @property {(output: string) => string | null} [sessionId] only with sessions: 'harness'
  * @property {(text: string, id: string) => boolean} [sessionNotFound]
@@ -52,7 +59,7 @@
  * @property {(text: string) => { input: number, output: number, cacheRead: number } | null} [usage]
  * @property {boolean} [inlineSkill]
  * @property {(line: string) => string | null} [logLine] the log line for one output line, null to drop it
- * @property {(run: AdapterRun, platform: NodeJS.Platform) => SpawnSpec} command
+ * @property {(run: AdapterRun, platform: NodeJS.Platform) => SpawnSpec | { unsupported: string }} command
  * @property {HarnessHook} [hook]
  */
 
@@ -94,4 +101,8 @@ function childEnv(extra, source = process.env) {
   return { ...env, ...(extra || {}) };
 }
 
-module.exports = { QUERY, shim, childEnv };
+// Folders a run may read: one per skill-dir grant.
+/** @param {ToolGrant[] | undefined} grants @returns {string[]} */
+const skillDirs = (grants) => (grants || []).flatMap((g) => (g.kind === 'skill-dir' ? [g.path] : []));
+
+module.exports = { QUERY, shim, childEnv, skillDirs };

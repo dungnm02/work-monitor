@@ -25,7 +25,7 @@ export function createMonitor(config: Config) {
   const clients = new Set<ServerResponse>();
 
   const runnerConfig = config.runner;
-  const runner = runnerConfig && createRunner({ config: runnerConfig, appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
+  const runner = runnerConfig && createRunner({ config: runnerConfig, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
 
   // Task context cache (task-context.ts): only when the adapter has getContext. Fetches run in the background, one at a time.
   // A task card also caches its phase sub-tasks (the board's phases); review cards and everything else cache their own key only.

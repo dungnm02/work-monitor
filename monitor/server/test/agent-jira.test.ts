@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentAdapter, buildSyncPrompt, normaliseIssues, MCP_TOOLS, type AgentAdapter } from '../src/jira/agent.ts';
+import { agentAdapter, buildSyncPrompt, normaliseIssues, type AgentAdapter, type McpConfig } from '../src/jira/agent.ts';
 import { adapterFromEnv } from '../src/jira/index.ts';
 import { harnessCommand } from '../src/runner/index.ts';
+
+const MCP: McpConfig = { server: 'atlassian', site: 'x.atlassian.net', boardId: '34', startField: 'customfield_10015' };
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-agent-')), 'sprint.json');
 
@@ -106,12 +108,12 @@ test('sync: a harness that cannot start -> syncError from the spawn error', asyn
   assert.equal(a.syncState().syncing, false);
 });
 
-test('sync passes harness, tools and skill to the command builder', () => {
+test('sync passes harness, grants and native tools to the command builder', () => {
   const file = tmpFile();
   const seen: unknown[] = [];
   const commandFor = (h: string, action: unknown, platform: string) => { seen.push([h, action, platform]); return { cmd: process.execPath, args: ['-e', ''] }; };
   agentAdapter({ file, harness: 'gemini', commandFor, platform: 'linux', tools: ['Bash'] }).sync();
-  assert.deepEqual(seen, [['gemini', { sync: true, tools: ['Bash'], dirs: [] }, 'linux']]);
+  assert.deepEqual(seen, [['gemini', { sync: true, grants: [], extraTools: ['Bash'] }, 'linux']]);
 });
 
 test('buildSyncPrompt names the outbox, done file, sprint file and skill', () => {
@@ -131,13 +133,30 @@ test('buildSyncPrompt with skillDir points at its SKILL.md; without it no SKILL.
   assert.doesNotMatch(buildSyncPrompt({ file: 'a', outbox: 'b', done: 'c', skill: 'x' }), /SKILL\.md/);
 });
 
-test('harnessCommand for sync: claude gets --allowedTools and no session; gemini gets --allowed-tools', () => {
-  const c = harnessCommand('claude', { sync: true, tools: ['Bash(foo)'] }, 'linux');
-  assert.equal(c.args[c.args.indexOf('--allowedTools') + 1], 'Bash(foo)');
+test('harnessCommand for sync: claude gets the granted write tools and no session; gemini gets native tools', () => {
+  const c = harnessCommand('claude', { sync: true, grants: [{ kind: 'mcp', server: 'atlassian', access: 'write' }] }, 'linux');
+  assert.ok('cmd' in c);
+  const tools = c.args.slice(c.args.indexOf('--allowedTools') + 1);
+  assert.ok(tools.includes('mcp__atlassian__executeWrite') && tools.includes('mcp__atlassian__transitionJiraIssue'));
+  assert.ok(!tools.includes('mcp__atlassian__executeDestructive'));
   assert.ok(!c.args.includes('--session-id') && !c.args.includes('--resume'));
-  const g = harnessCommand('gemini', { sync: true, tools: ['Bash'] }, 'linux');
+  const g = harnessCommand('gemini', { sync: true, extraTools: ['Bash'] }, 'linux');
+  assert.ok('cmd' in g);
   assert.equal(g.args[g.args.indexOf('--allowed-tools') + 1], 'Bash');
-  assert.ok(!harnessCommand('claude', { sync: true, tools: [] }, 'linux').args.includes('--allowedTools'));
+  const none = harnessCommand('claude', { sync: true, grants: [] }, 'linux');
+  assert.ok('cmd' in none);
+  assert.ok(!none.args.includes('--allowedTools'));
+});
+
+test('sync on a harness that cannot grant MCP fails with a clear error instead of spawning', () => {
+  const file = tmpFile();
+  let calls = 0;
+  // gemini's capabilities.mcp is 'none': the adapter returns { unsupported } for the write grant.
+  const a = agentAdapter({ file, harness: 'gemini', platform: 'linux', onDone: () => { calls++; }, mcp: MCP });
+  assert.equal(a.sync(), false);
+  assert.match(a.syncState().syncError ?? '', /^Harness gemini không dùng được: gemini cannot grant MCP server atlassian$/);
+  assert.equal(a.syncState().syncing, false);
+  assert.equal(calls, 1, 'the board is told to re-read the sync state');
 });
 
 test('adapterFromEnv JIRA_ADAPTER=agent builds the agent adapter', () => {
@@ -200,19 +219,32 @@ test('pendingTransitions: issue -> to of unfinished transition lines (newest win
   assert.equal(a.pendingTransitions().size, 0, 'all done');
 });
 
-test('buildSyncPrompt with mcp reaches Jira through the Atlassian MCP, not the company skill', () => {
-  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira', mcp: { site: 'x.atlassian.net', boardId: '34', startField: 'customfield_10015' } });
+test('buildSyncPrompt with mcp names the granted Jira tools, never a harness tool string', () => {
+  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira', mcp: MCP });
+  assert.match(p, /Jira tools granted to this run \(MCP server atlassian\)/);
   assert.match(p, /"x\.atlassian\.net" as cloudId/);
   assert.match(p, /addOrEditJiraIssueWorklog/);
   assert.match(p, /listJiraIssueTransitions/);
   assert.match(p, /boardId: 34/);
+  assert.doesNotMatch(p, /mcp__/);
   assert.doesNotMatch(p, /company Jira skill/);
 });
 
-test('agentAdapter with mcp passes MCP_TOOLS then the extra tools, and no skill dirs', () => {
-  const seen: { tools: string[]; dirs: string[] }[] = [];
-  const commandFor = (h: string, action: { tools: string[]; dirs: string[] }) => { seen.push(action); return { cmd: process.execPath, args: ['-e', ''] }; };
-  agentAdapter({ file: tmpFile(), harness: 'claude', commandFor, tools: ['Bash'], skillDir: '/s', mcp: { site: 'x.atlassian.net', boardId: '34', startField: 'customfield_10015' } }).sync();
-  assert.deepEqual(seen[0]!.tools, [...MCP_TOOLS, 'Bash']);
-  assert.deepEqual(seen[0]!.dirs, []);
+test('agentAdapter with mcp grants one mcp write grant and keeps the extra tools; the skill path grants the skill dir', () => {
+  const seen: { grants: unknown[]; extraTools: string[] }[] = [];
+  const commandFor = (h: string, action: { grants: unknown[]; extraTools: string[] }) => { seen.push(action); return { cmd: process.execPath, args: ['-e', ''] }; };
+  agentAdapter({ file: tmpFile(), harness: 'claude', commandFor, tools: ['Bash'], skillDir: '/s', mcp: MCP }).sync();
+  assert.deepEqual(seen[0]!.grants, [{ kind: 'mcp', server: 'atlassian', access: 'write' }]);
+  assert.deepEqual(seen[0]!.extraTools, ['Bash']);
+  agentAdapter({ file: tmpFile(), harness: 'claude', commandFor, tools: [], skillDir: '/s' }).sync();
+  assert.deepEqual(seen[1]!.grants, [{ kind: 'skill-dir', path: '/s' }]);
+});
+
+test('agentAccess: an mcp tracker exposes its read tools and site; the skill path exposes none', () => {
+  assert.deepEqual(agentAdapter({ file: tmpFile(), harness: 'claude', mcp: MCP }).agentAccess(), {
+    via: 'tools',
+    tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }],
+    site: 'x.atlassian.net',
+  });
+  assert.deepEqual(agentAdapter({ file: tmpFile(), harness: 'claude', skill: 'company-jira' }).agentAccess(), { via: 'none' });
 });

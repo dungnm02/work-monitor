@@ -9,6 +9,7 @@ import { HARNESSES } from '../../../lib/harnesses/index.js';
 import { childEnv } from '../../../lib/harnesses/shared.js';
 import type { RawIssue } from '../board/board.ts';
 import { DATE_RE } from '../board/time.ts';
+import type { ToolGrant } from '../ports/agent-cli.ts';
 import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
@@ -42,19 +43,10 @@ export const SPRINT_SHAPE = `{
 Times are seconds (original estimate, remaining estimate, time spent, time spent incl. sub-tasks). Dates are YYYY-MM-DD.
 statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.`;
 
-// Atlassian MCP tools the mcp sync run may call headless. executeWrite is the generic write gateway (needed for
-// addOrEditJiraIssueWorklog); executeDestructive is deliberately left out.
-export const MCP_TOOLS = [
-  'mcp__atlassian__getAccessibleAtlassianResources',
-  'mcp__atlassian__discover',
-  'mcp__atlassian__executeRead',
-  'mcp__atlassian__executeWrite',
-  'mcp__atlassian__searchJiraIssuesUsingJql',
-  'mcp__atlassian__transitionJiraIssue',
-  'mcp__atlassian__editJiraIssue',
-];
+// Atlassian MCP tools live in the claude adapter: the core only asks for a neutral mcp grant (docs/11 4.3).
 
 export interface McpConfig {
+  server: string;
   site: string;
   boardId: string;
   startField: string;
@@ -69,10 +61,10 @@ interface SyncPromptInput {
   mcp?: McpConfig | null;
 }
 
-// mcp: null = the company skill path (unchanged); { site, boardId, startField } = the Atlassian MCP path.
+// mcp: null = the company skill path (unchanged); { server, site, boardId, startField } = the MCP path.
 export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }: SyncPromptInput): string {
   const reach = mcp
-    ? [`Reach Jira only through the Atlassian MCP tools (mcp__atlassian__*). Use "${mcp.site}" as cloudId in every call. Do not use a browser, curl or any other way to reach Jira.`]
+    ? [`Reach Jira only through the Jira tools granted to this run (MCP server ${mcp.server}). Use "${mcp.site}" as cloudId in every call. Do not use a browser, curl or any other way to reach Jira.`]
     : [
       `Use the company Jira skill${skill ? ` (named "${skill}")` : ''} — it reads Jira through a browser. Do not use any other way to reach Jira.`,
       ...(skillDir ? [`The skill's instructions are in ${path.join(skillDir, 'SKILL.md')}: read that file first and follow it; its scripts are in ${skillDir}.`] : []),
@@ -143,7 +135,7 @@ export interface AgentOptions {
   skill?: string | null;
   skillDir?: string | null;
   tools?: string[];
-  commandFor?: (harness: string, action: { sync: boolean; tools: string[]; dirs: string[] }, platform: NodeJS.Platform) => SpawnSpec;
+  commandFor?: (harness: string, action: { sync: boolean; grants: ToolGrant[]; extraTools: string[] }, platform: NodeJS.Platform) => SpawnSpec | { unsupported: string };
   platform?: NodeJS.Platform;
   onDone?: () => void;
   mcp?: McpConfig | null;
@@ -173,6 +165,8 @@ export function agentAdapter({ file, harness, skill, skillDir, tools = [], comma
 
   return {
     name: 'agent',
+    // A sync through MCP tools also lets the skill runs read the tracker; the company skill path does not.
+    agentAccess: () => (mcp ? { via: 'tools', tools: [{ kind: 'mcp', server: mcp.server, access: 'read' }], site: mcp.site } : { via: 'none' }),
     async getSprint(): Promise<SprintData> {
       if (!fs.existsSync(file)) throw new Error('Chưa đồng bộ — bấm "Tải lại sprint" để agent lấy sprint từ Jira');
       const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { sprint?: SprintData['sprint']; issues?: unknown } | null;
@@ -189,11 +183,21 @@ export function agentAdapter({ file, harness, skill, skillDir, tools = [], comma
     pending,
     pendingTransitions,
     syncState: () => ({ syncing, lastSync, syncError, pending: pending() }),
-    // Returns false when a sync is already running; otherwise starts one and returns true at once.
+    // Returns false when a sync is already running or the harness cannot grant what the sync needs; otherwise starts one and returns true at once.
     sync() {
       if (syncing) return false;
       fs.mkdirSync(dir, { recursive: true });
-      const cmd = (commandFor || harnessCommand)(harness, { sync: true, tools: mcp ? [...MCP_TOOLS, ...tools] : tools, dirs: skillDir && !mcp ? [skillDir] : [] }, platform || process.platform) as SpawnSpec;
+      // Neutral grants: an mcp server for the MCP path, else the skill folder the run may read.
+      const grants: ToolGrant[] = mcp
+        ? [{ kind: 'mcp', server: mcp.server, access: 'write' }]
+        : skillDir ? [{ kind: 'skill-dir', path: skillDir }] : [];
+      const cmd = (commandFor || harnessCommand)(harness, { sync: true, grants, extraTools: tools }, platform || process.platform);
+      // The adapter cannot honour a grant: report it instead of running without the Jira write tools.
+      if ('unsupported' in cmd) {
+        syncError = `Harness ${harness} không dùng được: ${cmd.unsupported}`;
+        onDone();
+        return false;
+      }
       // A synchronous spawn throw (bad command) leaves nothing marked as running.
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       syncing = true;

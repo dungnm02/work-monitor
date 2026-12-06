@@ -88,6 +88,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
 
   return {
     name: 'rest',
+    agentAccess: () => ({ via: 'context-files' }),
     // adjustEstimate=new and auto both verified on the home site (2026-11-29).
     async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
       const adjust = remainingMinutes != null ? `adjustEstimate=new&newEstimate=${remainingMinutes}m` : 'adjustEstimate=auto';

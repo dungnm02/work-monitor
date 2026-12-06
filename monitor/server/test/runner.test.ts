@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
-import type { CommandFor, RunnerConfig } from '../src/runner/index.ts';
+import type { CommandFor, HarnessCommand, RunnerConfig } from '../src/runner/index.ts';
+import type { AgentTrackerAccess } from '../src/ports/issue-tracker.ts';
+import type { SpawnSpec } from '../../lib/harnesses/shared.js';
 import type { Action } from '../src/runner/actions.ts';
 import type { Session } from '../src/runner/sessions.ts';
 import { HARNESSES, QUERY } from '../../lib/harnesses/index.js';
@@ -54,17 +56,19 @@ interface SetupOptions {
   harness?: string;
   commandFor?: CommandFor;
   config?: Partial<RunnerConfig>;
+  trackerAccess?: AgentTrackerAccess;
 }
 
-function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {} }: SetupOptions = {}) {
+function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {}, trackerAccess }: SetupOptions = {}) {
   const { root, repo } = tempRepo();
   const events: RunEvent[] = [];
   let resolveEnd: (ev: RunEvent) => void = () => {};
   const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net', ...extra } as RunnerConfig,
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, ...extra } as RunnerConfig,
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor,
+    ...(trackerAccess ? { trackerAccess } : {}),
   });
   return { root, repo, events, ended, runner };
 }
@@ -273,36 +277,46 @@ const flagValues = (args: string[], name: string): string[] => {
   return end < 0 ? rest : rest.slice(0, end);
 };
 
+// A supported command (the adapter accepted every grant); tests that expect a refusal check the union directly.
+const spec = (c: HarnessCommand): SpawnSpec => {
+  if ('unsupported' in c) throw new Error(c.unsupported);
+  return c;
+};
+
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
-  const impl = flagValues(harnessCommand('claude', ACTIONS.implement, 'linux').args, '--allowedTools');
+  const trackerAccess: AgentTrackerAccess = { via: 'tools', tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }], site: 'site.atlassian.net' };
+  const impl = flagValues(spec(harnessCommand('claude', ACTIONS.implement, 'linux')).args, '--allowedTools');
   for (const t of ['Bash(npm run verify)', 'Bash(git diff *)', 'Bash(npx vitest *)', 'Bash(npm run *)']) assert.ok(impl.includes(t), t);
-  const analyze = flagValues(harnessCommand('claude', ACTIONS.analyze, 'linux').args, '--allowedTools');
+  const analyze = flagValues(spec(harnessCommand('claude', { ...ACTIONS.analyze, trackerAccess }, 'linux')).args, '--allowedTools');
   assert.ok(analyze.includes('mcp__atlassian__getJiraIssue') && analyze.includes('mcp__atlassian__searchJiraIssuesUsingJql'));
+  assert.ok(!analyze.includes('mcp__atlassian__executeWrite'), 'doc actions only get the read tools');
   assert.ok(analyze.includes('Bash(git log *)'), 'every run reads git');
   assert.ok(!analyze.includes('Bash(npm run *)') && !analyze.includes('Bash(npm run verify)'), 'doc runs get no dev tools');
-  assert.ok(flagValues(harnessCommand('claude', ACTIONS.review, 'linux').args, '--allowedTools').includes('Bash(npm run verify)'), 'review may verify');
-  const deny = flagValues(harnessCommand('claude', ACTIONS.implement, 'linux').args, '--disallowedTools');
+  assert.ok(flagValues(spec(harnessCommand('claude', ACTIONS.review, 'linux')).args, '--allowedTools').includes('Bash(npm run verify)'), 'review may verify');
+  const deny = flagValues(spec(harnessCommand('claude', ACTIONS.implement, 'linux')).args, '--disallowedTools');
   for (const t of ['Bash(git push *)', 'Bash(rm *)', 'Bash(curl *)', 'Bash(npm install *)', 'Bash(npm publish *)']) assert.ok(deny.includes(t), t);
-  assert.ok(!harnessCommand('claude', { sync: true, tools: [] }, 'linux').args.includes('--disallowedTools'), 'sync runs keep their own tool list');
-  const extra = harnessCommand('claude', { ...ACTIONS.analyze, extraTools: ['WebFetch'], dirs: ['/skills/x'] }, 'linux').args;
+  assert.ok(!spec(harnessCommand('claude', { sync: true, grants: [] }, 'linux')).args.includes('--disallowedTools'), 'sync runs keep their own grant list');
+  const extra = spec(harnessCommand('claude', { ...ACTIONS.analyze, extraTools: ['WebFetch'], skillDirs: ['/skills/x'] }, 'linux')).args;
   assert.ok(flagValues(extra, '--allowedTools').includes('WebFetch'), 'RUNNER_EXTRA_TOOLS');
   assert.deepEqual(flagValues(extra, '--add-dir'), ['/skills/x']);
   const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k]?.docs);
   assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'plan', 'review'],'design / plan agents read Jira comments too (WM-23)');
-  assert.ok(!harnessCommand('claude', ACTIONS.implement, 'linux').args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
-  const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
+  assert.ok(!spec(harnessCommand('claude', ACTIONS.implement, 'linux')).args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
+  const g = spec(harnessCommand('gemini', ACTIONS.analyze, 'win32'));
   assert.equal(g.verbatim, true);
   assert.equal(g.env?.GEMINI_CLI_TRUST_WORKSPACE, 'true');
   assert.equal(g.args[3], '"gemini --approval-mode auto_edit -p "Follow the instructions given on stdin exactly.""');
-  assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, 'linux').args, ['--approval-mode', 'auto_edit', '-p', 'Follow the instructions given on stdin exactly.']);
+  assert.deepEqual(spec(harnessCommand('gemini', ACTIONS.analyze, 'linux')).args, ['--approval-mode', 'auto_edit', '-p', 'Follow the instructions given on stdin exactly.']);
   assert.throws(() => harnessCommand('cursor', ACTIONS.analyze), /không hỗ trợ/);
+  // A tracker that asks for MCP on a harness with capabilities.mcp: none -> unsupported, the runner must not spawn.
+  assert.deepEqual(harnessCommand('gemini', { ...ACTIONS.analyze, trackerAccess }, 'linux'), { unsupported: 'gemini cannot grant MCP server atlassian' });
 });
 
 test('per-agent model flag: claude before the variadic --allowedTools, gemini after the approval mode', () => {
-  const c = harnessCommand('claude', { ...ACTIONS.implement, model: 'sonnet' }, 'linux');
+  const c = spec(harnessCommand('claude', { ...ACTIONS.implement, model: 'sonnet' }, 'linux'));
   assert.deepEqual(c.args.slice(6, 8), ['--model', 'sonnet']);
   assert.ok(c.args.indexOf('--model') < c.args.indexOf('--allowedTools'));
-  assert.deepEqual(harnessCommand('gemini', { ...ACTIONS.analyze, model: 'sonnet' }, 'linux').args, ['--approval-mode', 'auto_edit', '-m', 'sonnet', '-p', 'Follow the instructions given on stdin exactly.']);
+  assert.deepEqual(spec(harnessCommand('gemini', { ...ACTIONS.analyze, model: 'sonnet' }, 'linux')).args, ['--approval-mode', 'auto_edit', '-m', 'sonnet', '-p', 'Follow the instructions given on stdin exactly.']);
 });
 
 test('agents file: a disabled skill refuses to start; harness and model come from the file', async () => {
@@ -314,7 +328,7 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
   let resolveEnd: (ev: RunEvent) => void = () => {};
   const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: null, agentsFile } as RunnerConfig,
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, agentsFile } as RunnerConfig,
     appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
   });
@@ -325,19 +339,34 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
   assert.deepEqual(seen, [{ h: 'gemini', model: 'sonnet' }]);
 });
 
-test('prompt carries the Jira site + issue URL only for doc-reading actions with a valid base', () => {
-  const p = (action: Action, jiraBase: string | null) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', jiraBase });
-  const analyze = p(ACTIONS.analyze, 'https://site.atlassian.net/');
-  assert.match(analyze, /^Jira site \(use as cloudId\): site\.atlassian\.net$/m);
-  assert.match(analyze, /^Jira issue: https:\/\/site\.atlassian\.net\/browse\/ABC-1$/m);
-  assert.doesNotMatch(p(ACTIONS.analyze, null), /Jira site|Jira issue/);
-  assert.doesNotMatch(p(ACTIONS.implement, 'https://site.atlassian.net'), /Jira site/);
-  assert.match(p(ACTIONS.plan, 'https://site.atlassian.net'), /^Jira issue: /m,'plan agents get the issue link too (WM-23)');
-  assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira site|Jira issue/);
+test('runner refuses to spawn when the adapter cannot grant what the run asks for', async () => {
+  const { events, ended, runner } = setup({ commandFor: () => ({ unsupported: 'gemini cannot grant MCP server atlassian' }) });
+  const info = await runner.start({ key: 'ABC-122', title: 'x', action: 'analyze' });
+  const end = await ended;
+  assert.equal(end.exitCode, -1);
+  assert.match(String(end.error), /^Harness gemini không dùng được: gemini cannot grant MCP server atlassian$/);
+  assert.equal(events.filter((e) => e.event === 'run-start').length, 1);
+  assert.equal(runner.isRunning('ABC-122'), false);
+  assert.equal(fs.existsSync(path.join(info.dir, '.agent-work', 'ABC-122', 'status.jsonl')), false);
+});
+
+test('prompt: one tracker line per access kind, only for doc-reading actions', () => {
+  const p = (action: Action, extra: Record<string, unknown> = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', ...extra });
+  const files = p(ACTIONS.analyze, { trackerAccess: { via: 'context-files' } });
+  assert.match(files, /^The task's tracker context is in \.agent-work\/ABC-1\/context\/\. No tracker tools are available in this run\.$/m);
+  const tools = p(ACTIONS.analyze, { trackerAccess: { via: 'tools', tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }], site: 'site.atlassian.net' } });
+  assert.match(tools, /^If \.agent-work\/ABC-1\/context\/ is missing or does not answer something, use the tracker tools granted to this run\. Tracker site: site\.atlassian\.net\. Issue: ABC-1\.$/m);
+  const noSite = p(ACTIONS.analyze, { trackerAccess: { via: 'tools', tools: [], site: null } });
+  assert.match(noSite, /^If .*use the tracker tools granted to this run\. Issue: ABC-1\.$/m);
+  const none = p(ACTIONS.analyze, { trackerAccess: { via: 'none' } });
+  assert.match(none, /^No tracker tools are available in this run\. Write anything missing as an open question\.$/m);
+  assert.doesNotMatch(p(ACTIONS.analyze), /tracker/, 'no access object -> no claim');
+  assert.doesNotMatch(p(ACTIONS.implement, { trackerAccess: { via: 'tools', tools: [], site: null } }), /tracker tools/);
+  assert.doesNotMatch(p(ACTIONS.plan, { trackerAccess: { via: 'none' } }), /Jira site|Jira issue/);
 });
 
 test('prompt: skill is referenced by path, inlined only when the adapter needs it', () => {
-  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main', jiraBase: null };
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main' };
   const pointer = buildPrompt(base);
   assert.ok(pointer.includes(`Follow the skill instructions in ${path.join('/s', 'SKILL.md')}. Read it first.`));
   assert.doesNotMatch(pointer, /SKILL BODY/);
@@ -347,7 +376,7 @@ test('prompt: skill is referenced by path, inlined only when the adapter needs i
 });
 
 test('prompt: a resumed session gets only the headless line and the note', () => {
-  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main', jiraBase: 'https://site.atlassian.net', contextAt: '2026-12-01T01:00:00.000Z', resume: true };
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main', contextAt: '2026-12-01T01:00:00.000Z', resume: true };
   const headless = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
   assert.equal(buildPrompt(base), headless);
   const withNote = buildPrompt({ ...base, note: 'Chỉ sửa UI' });
@@ -356,7 +385,7 @@ test('prompt: a resumed session gets only the headless line and the note', () =>
 });
 
 test('prompt: a resume for an adapter without sessionNotFound keeps the task key and skill pointer, never the skill text', () => {
-  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: 'Chỉ sửa UI', base: 'main', jiraBase: null, resume: true, resumeKey: true };
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: 'Chỉ sửa UI', base: 'main', resume: true, resumeKey: true };
   const p = buildPrompt(base);
   assert.match(p, /^Task key: ABC-1$/m);
   assert.ok(p.includes(`Follow the skill instructions in ${path.join('/s', 'SKILL.md')}. Read it first.`));
@@ -367,13 +396,13 @@ test('prompt: a resume for an adapter without sessionNotFound keeps the task key
 
 test('prompt: primary inputs, fallback and the based-on line copied from Current versions', () => {
   const versions = ['analysis.md@aaaaaaa', 'design.md@bbbbbbb'];
-  const p = (action: Action, extra: { versions?: string[] } = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, ...extra });
+  const p = (action: Action, extra: { versions?: string[] } = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 'T', base: 'main', ...extra });
   const plan = p(ACTIONS.plan, { versions });
   assert.match(plan, /^Primary inputs: design\.md, analysis\.md \(in \.agent-work\/ABC-1\/\)\.$/m);
   assert.match(plan, /^Fallback: context\/; open it only when a primary input is missing or does not answer something\.$/m);
   assert.match(plan, /^Current versions: analysis\.md@aaaaaaa, design\.md@bbbbbbb$/m);
   assert.ok(plan.includes('Write <!-- based-on: analysis.md@aaaaaaa, design.md@bbbbbbb --> as the first line of every doc you write.'));
-  assert.match(p(ACTIONS.analyze), /^Fallback: the Jira \/ Confluence tools \(MCP\)/m);
+  assert.match(p(ACTIONS.analyze), /^No fallback: the primary inputs are enough\.$/m);
   assert.match(p(ACTIONS.implement), /^Fallback: design\.md/m);
   assert.match(p(ACTIONS['test-checklist']), /^Skill input: ABC-1 mode=checklist$/m);
   assert.doesNotMatch(p(ACTIONS['test-checklist']), /Primary inputs|Current versions|based-on/, 'not in the §2.3 table');
@@ -382,7 +411,7 @@ test('prompt: primary inputs, fallback and the based-on line copied from Current
 
 test('prompt: a resumed session gets the delta lines too, never the skill text', () => {
   const deltas = ['This is a re-review. Old findings in review-design.md.', 'analysis.md has changed; see changes/analysis.md.diff.'];
-  const p = buildPrompt({ skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.design, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, resume: true, versions: ['analysis.md@aaaaaaa'], deltas });
+  const p = buildPrompt({ skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.design, key: 'ABC-1', title: 'T', base: 'main', resume: true, versions: ['analysis.md@aaaaaaa'], deltas });
   assert.match(p, /^This is a re-review\. Old findings in review-design\.md\.$/m);
   assert.match(p, /^analysis\.md has changed; see changes\/analysis\.md\.diff\.$/m);
   assert.match(p, /^Current versions: analysis\.md@aaaaaaa$/m, 'the resumed writer refreshes its based-on line');
@@ -400,7 +429,7 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-101', 'prompt.txt'), 'utf8');
   assert.match(prompt, /Skill input: ABC-101 mode=analyze/);
   assert.match(prompt, /BA doc: https:\/\/wiki\/x/);
-  assert.match(prompt, /Jira site \(use as cloudId\): site\.atlassian\.net/, 'start threads config.jiraBase');
+  assert.match(prompt, /^No tracker tools are available in this run\. Write anything missing as an open question\.$/m, 'no tracker access -> the none line');
   assert.match(prompt, /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./, 'skill is referenced, not inlined');
   assert.doesNotMatch(prompt, /name: requirement-analyzer/, 'SKILL.md content is not inlined');
   assert.deepEqual(events.map((e) => e.event), ['run-start', 'run-end']);
@@ -769,16 +798,14 @@ test('config: Claude Code by default, review reuses the main harness unless set'
   const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' })!;
   assert.deepEqual([work.harness, work.reviewHarness], ['gemini', 'gemini']);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' })!.reviewHarness, 'claude');
-  assert.equal(home.jiraBase, null);
-  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', JIRA_BASE_URL: 'https://x.atlassian.net' })!.jiraBase, 'https://x.atlassian.net');
 });
 
 test('claude session flags go before the variadic flags; gemini ignores the session', () => {
   const base = ['-p', 'Follow the instructions given on stdin exactly.', '--permission-mode', 'acceptEdits', '--output-format', 'json'];
-  const tools = harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(6);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
-  assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args.slice(0, 6), base);
+  const tools = spec(harnessCommand('claude', ACTIONS.analyze, 'linux')).args.slice(6);
+  assert.deepEqual(spec(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false })).args, [...base, '--session-id', ID, ...tools]);
+  assert.deepEqual(spec(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true })).args, [...base, '--resume', ID, ...tools]);
+  assert.deepEqual(spec(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null)).args.slice(0, 6), base);
   for (const p of ['win32', 'linux'] as const) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
 });
 
@@ -932,11 +959,11 @@ test('session: cancel during the fallback child ends the run once, canceled', as
 
 test('opencode: --auto, --agent and -s flags; session id parsed from the JSON events', () => {
   const base = ['run', '--archived', '--format', 'json'];
-  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux').args, [...base, QUERY], 'no auto, agent or session by default');
-  assert.deepEqual(harnessCommand('opencode', { ...ACTIONS.analyze, opencodeAuto: true }, 'linux').args, [...base, '--auto', QUERY]);
-  assert.deepEqual(harnessCommand('opencode', { ...ACTIONS.analyze, agent: 'build' }, 'linux').args, [...base, '--agent', 'build', QUERY]);
-  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: true }).args, [...base, '-s', SES_ID, QUERY]);
-  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: false }).args, [...base, QUERY], 'a new harness session gets no -s');
+  assert.deepEqual(spec(harnessCommand('opencode', ACTIONS.analyze, 'linux')).args, [...base, QUERY], 'no auto, agent or session by default');
+  assert.deepEqual(spec(harnessCommand('opencode', { ...ACTIONS.analyze, opencodeAuto: true }, 'linux')).args, [...base, '--auto', QUERY]);
+  assert.deepEqual(spec(harnessCommand('opencode', { ...ACTIONS.analyze, agent: 'build' }, 'linux')).args, [...base, '--agent', 'build', QUERY]);
+  assert.deepEqual(spec(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: true })).args, [...base, '-s', SES_ID, QUERY]);
+  assert.deepEqual(spec(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: false })).args, [...base, QUERY], 'a new harness session gets no -s');
   assert.equal(HARNESSES.opencode?.sessionId?.('{"type":"step_start","sessionID":"ses_abc123def"}'), 'ses_abc123def');
   assert.equal(HARNESSES.opencode?.sessionId?.('TypeError: boom'), null);
 });
@@ -1333,7 +1360,7 @@ test('gitAsync: a git call past its timeout rejects with a readable message (Vie
 test('context: the cached task context is copied into the worktree and the prompt names it', async () => {
   const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
   writeContext(ctxRoot, 'ABC-101', { description: 'Mô tả cached', comments: [], pages: [] }, new Date('2026-12-01T01:00:00Z'));
-  const { events, ended, runner } = setup({ config: { contextRoot: ctxRoot } });
+  const { events, ended, runner } = setup({ config: { contextRoot: ctxRoot }, trackerAccess: { via: 'context-files' } });
   const info = await runner.start({ key: 'ABC-101', title: 'Màn hình', action: 'analyze' });
   const end = await ended;
   assert.equal(end.exitCode, 0);
@@ -1341,7 +1368,7 @@ test('context: the cached task context is copied into the worktree and the promp
   assert.match(fs.readFileSync(path.join(work, 'context', 'jira.md'), 'utf8'), /Mô tả cached/);
   assert.ok(fs.existsSync(path.join(work, 'context', 'index.json')));
   const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
-  assert.match(prompt, /Jira description, comments, sub-task descriptions\/comments and linked Confluence pages \(fetched 2026-12-01T01:00:00\.000Z\) are in \.agent-work\/ABC-101\/context\/\. Read them instead of calling Jira\/Confluence tools; call the tools only for something missing there\./);
+  assert.match(prompt, /Jira description, comments, sub-task descriptions\/comments and linked Confluence pages \(fetched 2026-12-01T01:00:00\.000Z\) are in \.agent-work\/ABC-101\/context\/\. Read them there\./);
   assert.equal(events.filter((e) => e.event === 'run-end').length, 1);
 });
 
@@ -1356,9 +1383,10 @@ test('context: no cached folder means no prompt line and no warning', async () =
   assert.doesNotMatch(runner.logTail('ABC-102') ?? '', /# context:/);
 });
 
-test('context: buildPrompt adds the context line only with a fetchedAt; config carries WORK_MONITOR_CONTEXT_DIR', () => {
-  const base = { skillText: 'SKILL', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main', jiraBase: null };
+test('context: buildPrompt adds the context line only with a fetchedAt and context-files access; config carries WORK_MONITOR_CONTEXT_DIR', () => {
+  const base = { skillText: 'SKILL', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main' };
   assert.doesNotMatch(buildPrompt(base), /Jira description, comments/);
-  assert.match(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z' }), /\(fetched 2026-12-01T01:00:00\.000Z\)/);
+  assert.match(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z', trackerAccess: { via: 'context-files' } }), /\(fetched 2026-12-01T01:00:00\.000Z\)/);
+  assert.doesNotMatch(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z', trackerAccess: { via: 'tools', tools: [], site: null } }), /Jira description, comments/);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', WORK_MONITOR_CONTEXT_DIR: '/c' })!.contextRoot, '/c');
 });

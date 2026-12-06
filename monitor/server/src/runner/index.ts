@@ -8,6 +8,8 @@ import { commitAll } from '../docs/doc-history.ts';
 import { HARNESSES, QUERY, getHarness } from '../../../lib/harnesses/index.js';
 import { childEnv } from '../../../lib/harnesses/shared.js';
 import type { AdapterRun, SpawnSpec } from '../../../lib/harnesses/shared.js';
+import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
+import type { ToolGrant } from '../ports/agent-cli.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
 import { editorCommand, editorEnv } from './editor.ts';
 import { git } from './git.ts';
@@ -36,7 +38,6 @@ export interface RunnerConfig {
   skillsDir: string;
   localFiles: string[];
   extraTools: string[];
-  jiraBase: string | null;
   contextRoot: string;
   editor: string;
   diffIgnore: string[];
@@ -49,8 +50,9 @@ export interface RunnerConfig {
 // What a harness command needs from an action; a sync Jira run passes only the sync fields.
 export interface CommandAction extends Partial<Action> {
   sync?: boolean;
-  tools?: string[];
-  dirs?: string[];
+  grants?: ToolGrant[];
+  skillDirs?: string[];
+  trackerAccess?: AgentTrackerAccess;
   model?: string | null;
   agent?: string | null;
   opencodeAuto?: boolean;
@@ -59,16 +61,29 @@ export interface CommandAction extends Partial<Action> {
 
 export type RunAction = Action & CommandAction;
 
-export type CommandFor = (harness: string, action: RunAction, platform: NodeJS.Platform, session: Session | null) => SpawnSpec;
+export type HarnessCommand = SpawnSpec | { unsupported: string };
+
+export type CommandFor = (harness: string, action: RunAction, platform: NodeJS.Platform, session: Session | null) => HarnessCommand;
+
+// The board's per-action rules as neutral grants; an mcp read grant only when the tracker is reachable through tools.
+function skillGrants(action: CommandAction): ToolGrant[] {
+  const grants: ToolGrant[] = [{ kind: 'shell', command: 'git-read' }]; // every run reads git
+  if (action.verify || action.review) grants.push({ kind: 'shell', command: 'verify' }); // coding runs and reviews
+  if (action.verify) grants.push({ kind: 'shell', command: 'dev' });
+  if (action.docs && action.trackerAccess?.via === 'tools') grants.push(...action.trackerAccess.tools);
+  for (const dir of action.skillDirs || []) grants.push({ kind: 'skill-dir', path: dir });
+  return grants;
+}
 
 // Thin wrapper: turn the runner's action into the neutral `run` that the harness adapter turns into a command line.
-export function harnessCommand(harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): SpawnSpec {
+export function harnessCommand(harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): HarnessCommand {
   const h = getHarness(harness);
+  const grants = action.sync ? action.grants || [] : skillGrants(action);
+  const nativeTools = action.extraTools || [];
   const run: AdapterRun = action.sync
-    // Sync runs (jira/agent.ts): only the tools they are given, no session.
-    ? { sync: true, query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], dirs: action.dirs || [], repo: false } // sync runs in the sprint-file folder, not a repo
-    // Every run reads git; coding runs get dev tools; review runs may run verify to check the code they read.
-    : { query: QUERY, model: action.model || null, agent: action.agent || null, opencodeAuto: !!action.opencodeAuto, session: h.sessions ? session : null, allow: { verify: !!action.verify || !!action.review, docs: !!action.docs, git: true, dev: !!action.verify }, tools: action.extraTools || [], dirs: action.dirs || [] };
+    // Sync runs (jira/agent.ts): only the grants they are given, no session.
+    ? { sync: true, query: QUERY, model: null, session: null, grants, nativeTools, repo: false } // sync runs in the sprint-file folder, not a repo
+    : { query: QUERY, model: action.model || null, agent: action.agent || null, opencodeAuto: !!action.opencodeAuto, session: h.sessions ? session : null, grants, nativeTools };
   return h.command(run, platform);
 }
 
@@ -101,6 +116,8 @@ export interface CreateRunnerOptions {
   appendEvent: (ev: Record<string, unknown>) => void;
   onChange?: () => void;
   commandFor?: CommandFor;
+  // How the tracker adapter lets an agent reach it; absent = no tracker tools.
+  trackerAccess?: AgentTrackerAccess;
   now?: () => number;
 }
 
@@ -129,7 +146,7 @@ interface RunState {
 }
 
 
-export function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand, now = () => Date.now() }: CreateRunnerOptions) {
+export function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
@@ -174,11 +191,11 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
     const skillDir = path.join(config.skillsDir, action.skill);
     const skillText = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
     const inlineSkill = !!(adapter && adapter.inlineSkill);
-    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, jiraBase: config.jiraBase, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas });
+    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas });
     // An adapter without sessionNotFound cannot tell a pruned session from a new one: keep the key + pointer on resume.
     const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !(adapter && adapter.sessionNotFound), versions: history.versions, deltas: history.deltas });
-    // The skill folder sits outside the worktree: --add-dir lets the agent read the files bundled with the skill.
-    const runAction: RunAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, dirs: [skillDir], extraTools: config.extraTools || [] };
+    // The skill folder sits outside the worktree: a skill-dir grant lets the agent read the files bundled with the skill.
+    const runAction: RunAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, skillDirs: [skillDir], trackerAccess, extraTools: config.extraTools || [] };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
     const sessionMode = adapter && adapter.sessions; // true: runner-made UUID | 'harness': id read from the output
     const sessionful = !!sessionMode && !action.review;
@@ -262,6 +279,8 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
     const spawnOnce = (s: Session | null, note: string) => {
       resetUsage();
       const cmd = commandFor(harness, runAction, process.platform, s);
+      // Never spawn without the grant: the adapter said it cannot give this run what it was asked for.
+      if ('unsupported' in cmd) throw new Error(`Harness ${harness} không dùng được: ${cmd.unsupported}`);
       const stdinText = s && s.resume ? resumePrompt : prompt;
       out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });

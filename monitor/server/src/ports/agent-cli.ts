@@ -21,6 +21,8 @@ export interface AgentRunRequest {
   profile: string | null; // OpenCode --agent
   session: { id: string; resume: boolean } | null;
   grants: ToolGrant[];
+  // Tool names in the harness's own format, written by the user (RUNNER_EXTRA_TOOLS / JIRA_SYNC_TOOLS).
+  nativeTools: string[];
   cwd: { path: string; isRepo: boolean };
   purpose: 'skill' | 'tracker-sync'; // tracker-sync: no skill tool block-list
 }

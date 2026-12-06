@@ -5,18 +5,23 @@
 //   name                 string, used in RUNNER_HARNESS, ⚙ Agents and agents.json
 //   bin                  string, the CLI command; doctor runs `<bin> --version`
 //   permissions          { scoped: bool, inspect?: string }
-//       scoped true  = the board's per-action rules (allow.verify / allow.docs, nothing else) are enforced through the command line
+//       scoped true  = the board's grants (shell / mcp, nothing else) are enforced through the command line
 //       scoped false = the harness's own config decides what the agent may run; the board cannot restrict it (board warning, declaration via AGENT-SETUP step 5b)
 //       inspect      optional, read-only way for the setup agent to see that config
-//   command(run, platform) -> { cmd, args, env?, verbatim? }
-//       run = { query, model, session, allow: { verify, docs }, tools, dirs }
+//   capabilities         { mcp: 'by-name' | 'own-config' | 'none' }
+//       by-name      = the adapter turns a { kind: 'mcp', server, access } grant into the harness's own tool names (claude)
+//       own-config   = the harness's config decides which MCP servers it can reach; the grant is accepted and ignored
+//       none         = the adapter cannot grant MCP tools; an mcp grant returns { unsupported }
+//   command(run, platform) -> { cmd, args, env?, verbatim? } | { unsupported: string }
+//       run = { query, model, session, grants, nativeTools? }
 //         query    constant text; the real prompt always goes through stdin
 //         model    model name (already checked) or null
 //         session  { id, resume } or null (only when the adapter has sessions: true)
-//         allow    verify: may run `npm run verify`; docs: may read Jira / Confluence
-//         tools    tool names in the harness's own format (JIRA_SYNC_TOOLS)
-//         dirs     extra folders the run may read (JIRA_SYNC_SKILL_DIR); [] when none
+//         grants   neutral permissions: { kind: 'shell', command: 'verify' | 'git-read' | 'dev' },
+//                  { kind: 'mcp', server, access: 'read' | 'write' }, { kind: 'skill-dir', path }
+//         nativeTools  tool names in the harness's own format, user-written (RUNNER_EXTRA_TOOLS / JIRA_SYNC_TOOLS)
 //         repo     false when the cwd is not a git repo (the Jira sync run); otherwise absent
+//       { unsupported } = the adapter cannot honour a grant; the runner / sync fails instead of spawning
 //   sessions             optional, true = the runner passes session { id, resume } (id is a UUID made by the runner)
 //   sessionNotFound(text, id)  optional, true when a resume failed because the session is gone -> runner retries once with a new session
 //   usageLimit(text)     optional, { resets } when the output is a quota-limit message, otherwise null

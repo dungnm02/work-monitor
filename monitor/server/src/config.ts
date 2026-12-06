@@ -11,6 +11,7 @@ import type { RunnerConfig } from './runner/index.ts';
 export const MONITOR_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export interface McpConfig {
+  server: string;
   site: string;
   boardId: string;
   startField: string;
@@ -61,11 +62,12 @@ function scriptTimeoutMs(value: string | undefined): number {
 }
 
 // JIRA_ADAPTER=mcp: the sync run reaches Jira through the Atlassian MCP; the site and board come from env, no token.
+// The server name is the one the user gave in their MCP config; the S7 rename to TRACKER_AGENT_TOOLS comes later.
 function mcpConfig(env: NodeJS.ProcessEnv): McpConfig {
   for (const k of ['JIRA_BASE_URL', 'JIRA_BOARD_ID']) {
     if (!env[k]) throw new Error(`Thiếu biến môi trường ${k}`);
   }
-  return { site: new URL(env.JIRA_BASE_URL as string).host, boardId: env.JIRA_BOARD_ID as string, startField: env.JIRA_START_FIELD || 'customfield_10015' };
+  return { server: env.JIRA_MCP_SERVER || 'atlassian', site: new URL(env.JIRA_BASE_URL as string).host, boardId: env.JIRA_BOARD_ID as string, startField: env.JIRA_START_FIELD || 'customfield_10015' };
 }
 
 export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraConfig {
@@ -115,8 +117,6 @@ export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Runne
     localFiles: (env.RUNNER_LOCAL_FILES || '').split(/\s+/).filter(Boolean),
     // Comma-separated: tool patterns contain spaces, e.g. "Bash(npm test *),WebFetch".
     extraTools: (env.RUNNER_EXTRA_TOOLS || '').split(',').map((t) => t.trim()).filter(Boolean),
-    // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
-    jiraBase: env.JIRA_BASE_URL || null,
     // Task context cache: copied into each task worktree before a run (WORK_MONITOR_CONTEXT_DIR overrides, for tests).
     contextRoot: contextRoot(env),
     editor: env.RUNNER_EDITOR || 'code',

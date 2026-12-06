@@ -2,6 +2,7 @@
 // getSprint -> { sprint, issues: [raw issue] }; the raw issue shape is RawIssue in board/board.ts.
 import type { RawIssue, Sprint } from '../board/board.ts';
 import type { ContextComment, ContextPage } from '../context/task-context.ts';
+import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import { jiraConfigFromEnv, type JiraConfig } from '../config.ts';
 import { agentAdapter } from './agent.ts';
 import { mockAdapter } from './mock.ts';
@@ -43,6 +44,8 @@ export interface JiraAdapter {
   sync?(): boolean;
   syncState?(): { syncing: boolean; lastSync: string | null; syncError: string | null; pending: number };
   pendingTransitions?(): Map<string | undefined, string | undefined>;
+  // How an agent run may reach the tracker: from the context files, through granted tools, or not at all.
+  agentAccess(): AgentTrackerAccess;
 }
 
 export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void } = {}): JiraAdapter {

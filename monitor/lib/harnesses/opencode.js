@@ -15,6 +15,7 @@ module.exports = {
   // Observed on 2.4.3: `-s <ses id>` continues that session; the flag also claims to create a missing one (unverified).
   // Permissions: observed, per-run config (OPENCODE_CONFIG_CONTENT) did not override the global rules and OPENCODE_CONFIG hung, so the board cannot scope them.
   permissions: { scoped: false, inspect: 'run `opencode debug config` (read-only): the permissions rules for edit, shell and MCP tools' },
+  capabilities: { mcp: 'own-config' },
   sessions: 'harness',
   // No inlineSkill: observed on 2.4.5 that opencode reads <skillDir>/SKILL.md outside the worktree, so the prompt keeps the pointer.
   sessionId: (output) => {
@@ -29,7 +30,7 @@ module.exports = {
     if (run.model) args.push('-m', run.model); // provider/model#variant (observed)
     // The runner only resumes harness-issued ids (sessions: 'harness'); the chars are checked before they reach argv.
     if (run.session && run.session.resume) args.push('-s', run.session.id);
-    // allow.verify / allow.docs / tools / dirs: not mapped. OpenCode has no per-run permission flag; its own config decides.
+    // grants / nativeTools: not mapped. OpenCode has no per-run permission flag; its own config decides.
     args.push(run.query); // the real prompt goes on stdin (observed: stdin is read together with this constant message)
     return shim('opencode', args, platform); // on Windows opencode is an npm .cmd shim
   },

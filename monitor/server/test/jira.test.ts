@@ -257,5 +257,13 @@ test('adapterFromEnv JIRA_ADAPTER=mcp builds the agent adapter (name stays agent
   const a = adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_BASE_URL: 'https://acme.atlassian.net', JIRA_BOARD_ID: '34', JIRA_SPRINT_FILE: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-mcp-')), 'sprint.json') }) as AgentAdapter;
   assert.equal(a.name, 'agent');
   assert.equal(typeof a.sync, 'function');
+  assert.deepEqual(a.agentAccess(), { via: 'tools', tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }], site: 'acme.atlassian.net' });
   assert.throws(() => adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_BASE_URL: 'https://acme.atlassian.net' }), /JIRA_BOARD_ID/);
+});
+
+test('agentAccess: rest and mock save the context files; JIRA_MCP_SERVER renames the MCP server', () => {
+  assert.deepEqual(restAdapter(cfg).agentAccess(), { via: 'context-files' });
+  assert.deepEqual(mockAdapter().agentAccess(), { via: 'context-files' });
+  const mcp = adapterFromEnv({ JIRA_ADAPTER: 'mcp', JIRA_MCP_SERVER: 'company', JIRA_BASE_URL: 'https://acme.atlassian.net', JIRA_BOARD_ID: '34', JIRA_SPRINT_FILE: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-mcp-')), 'sprint.json') }) as AgentAdapter;
+  assert.deepEqual(mcp.agentAccess(), { via: 'tools', tools: [{ kind: 'mcp', server: 'company', access: 'read' }], site: 'acme.atlassian.net' });
 });

@@ -71,6 +71,8 @@ function parseJson(out: string): unknown {
 export function scriptAdapter({ sprint, worklog, transition, context, timeoutMs = DEFAULT_TIMEOUT_MS }: ScriptConfig = {}): JiraAdapter {
   const adapter: JiraAdapter = {
     name: 'script',
+    // With a context command the board saves the tracker context; without one the agent has no tracker access at all.
+    agentAccess: () => (context ? { via: 'context-files' } : { via: 'none' }),
     async getSprint(): Promise<SprintData> {
       const out = await run(sprint, 'JIRA_SCRIPT_SPRINT', {}, timeoutMs);
       const data = parseJson(out) as { sprint?: SprintData['sprint']; issues?: unknown } | null;

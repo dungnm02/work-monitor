@@ -11,6 +11,7 @@ export function mockAdapter(file = path.join(MOCK_DIR, 'sprint.json'), contextFi
   const moves = new Map<string, TransitionTarget>(); // key -> statusCategory set by transition(); in memory only, applied on the next getSprint
   return {
     name: 'mock',
+    agentAccess: () => ({ via: 'context-files' }),
     async getSprint(): Promise<SprintData> {
       const data = JSON.parse(fs.readFileSync(file, 'utf8')) as SprintData;
       for (const it of data.issues || []) {
