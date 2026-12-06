@@ -23,3 +23,6 @@ monitor/web/dist/
 test-results/
 playwright-report/
 monitor/e2e/.tmp/
+
+# Log of the live board when started detached
+monitor/board.log
