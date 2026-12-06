@@ -8,6 +8,18 @@ export interface PullRequest {
   url: string;
   author: string;
   draft: boolean;
+  // Head commit: pullRequest() always sets it; list entries may not carry it.
+  headSha?: string;
+}
+
+// One comment already on the PR: an inline review comment, a review body, or a general issue comment.
+export interface PullRequestComment {
+  author: string;
+  path: string | null;
+  line: number | null;
+  body: string;
+  createdAt: string;
+  kind: 'review' | 'inline' | 'issue';
 }
 
 // A runtime list, not only a type: config.ts validates CODE_HOST without repeating a service name.
@@ -20,5 +32,9 @@ export interface CodeHost {
   // Is gh installed and logged in?
   available(): Promise<{ ok: true } | { ok: false; reason: string }>;
   pullRequests(q: { reviewRequested?: true; author?: '@me'; head?: string }): Promise<PullRequest[]>;
+  // One PR by URL or number; headSha is set (docs/13 §5.1 step 2).
+  pullRequest(urlOrNumber: string | number): Promise<PullRequest>;
   pullRequestDiff(number: number): Promise<string>;
+  // Comments already on the PR, oldest first (docs/13 §5.1 step 4); none throws unsupported.
+  pullRequestComments(number: number): Promise<PullRequestComment[]>;
 }

@@ -1,5 +1,6 @@
 // Prompt text for one headless run: the task facts, the inputs to read, and the skill to follow.
 import path from 'node:path';
+import type { PullRequestComment } from '../ports/code-host.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Action } from './actions.ts';
 
@@ -16,6 +17,50 @@ function trackerLines(action: Action, access: AgentTrackerAccess | undefined, ke
 
 const HEADLESS = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
 
+// What a peer code review reads besides the diff (docs/13 §5.1 step 4). null = not a peer review.
+export interface PeerPrompt {
+  pr?: { number: number; url: string; title: string; headSha: string | null } | null;
+  branch?: string | null;
+  what?: string | null;
+  why?: string | null;
+  implementKey?: string | null;
+  comments?: boolean; // pr-comments.md was written
+  // Re-review (docs/13 §5.1a): the diff starts at this short sha, and previous-findings.md may be there.
+  reReview?: { from: string; findings: boolean } | null;
+  // Why this re-review still reads the full PR diff (force-push, or a forced same-head run).
+  fullDiffReason?: string | null;
+}
+
+export interface ImplementTask {
+  key: string;
+  what?: string | null;
+  why?: string | null;
+  analyze?: string | null;
+}
+
+const oneLine = (text: string | null | undefined): string => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+// One block per comment on the PR (docs/13 §5.1 step 4): author, kind, path:line, body.
+export function formatPrComments(comments: PullRequestComment[]): string {
+  if (!comments.length) return '# Existing PR comments\n\nNo comments yet.\n';
+  const blocks = comments.map((c, i) => {
+    const where = c.kind === 'inline' && c.path ? `${c.path}${c.line != null ? `:${c.line}` : ''}` : c.kind;
+    return `## ${i + 1}. @${c.author} · ${where}${c.createdAt ? ` · ${c.createdAt}` : ''}\n\n${c.body.trim()}\n`;
+  });
+  return `# Existing PR comments (do not repeat them)\n\n${blocks.join('\n')}`;
+}
+
+// What/Why/Analyze of the linked implement task's Analyze sub-task (docs/13 §5.1 step 4).
+export function formatImplementTask(task: ImplementTask): string {
+  const section = (title: string, text: string | null | undefined): string => `## ${title}\n\n${text?.trim() || '_(empty)_'}\n`;
+  const sections = [
+    section('What needs to be done', task.what),
+    section('Why it must be done', task.why),
+    section('Analyze', task.analyze),
+  ].join('\n');
+  return `# Implement task ${task.key}\n\n${sections}`;
+}
+
 export interface PromptOptions {
   skillText: string;
   skillDir: string;
@@ -31,13 +76,14 @@ export interface PromptOptions {
   resumeKey?: boolean;
   versions?: string[];
   deltas?: string[];
+  peer?: PeerPrompt | null;
 }
 
 // A resumed session already holds the skill text: send only the new input. An adapter without
 // sessionNotFound (OpenCode silently creates a missing session) also gets the task key and the
 // one-line skill pointer again, so the resumed run still knows its task; never the skill text.
 // `versions` (`file@sha`) and `deltas` (re-review / changed-input lines) come from the task history repo.
-export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, trackerAccess, contextAt, resume, resumeKey, versions = [], deltas = [] }: PromptOptions): string {
+export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, trackerAccess, contextAt, resume, resumeKey, versions = [], deltas = [], peer = null }: PromptOptions): string {
   // A resumed writer must refresh its based-on line too, so the versions go on both prompts.
   const current = versions.length ? [
     `Current versions: ${versions.join(', ')}`,
@@ -59,6 +105,23 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
       ? `Fallback: ${action.fallback}; open it only when a primary input is missing or does not answer something.`
       : 'No fallback: the primary inputs are enough.',
   ] : [];
+  const peerLines = peer ? [
+    peer.pr
+      ? `Pull request #${peer.pr.number} "${oneLine(peer.pr.title)}" (${peer.pr.url}) at head ${peer.pr.headSha}: this run's worktree is that commit, read only.`
+      : peer.branch
+        ? `Pull request branch: ${peer.branch} (CODE_HOST=none: diff.patch holds the fallback diff).`
+        : '',
+    peer.what ? `Review sub-task What: ${oneLine(peer.what)}` : '',
+    peer.why ? `Review sub-task Why: ${oneLine(peer.why)}` : '',
+    peer.comments ? `Existing comments on the PR are in .agent-work/${key}/pr-comments.md. Do not repeat them; cite "as @x noted" and say whether each was addressed.` : '',
+    peer.implementKey ? `The linked implement task ${peer.implementKey} is summarized in .agent-work/${key}/implement-task.md (its Analyze sub-task's What/Why/Analyze).` : '',
+    peer.reReview
+      ? peer.reReview.findings
+        ? `Re-review: only changes since ${peer.reReview.from}; previous findings in .agent-work/${key}/previous-findings.md. Mark each old finding Resolved / Still open before new findings.`
+        : `Re-review: only changes since ${peer.reReview.from}.`
+      : '',
+    peer.fullDiffReason ? `Full PR diff: ${peer.fullDiffReason}` : '',
+  ].filter((l) => l !== '') : [];
   return [
     HEADLESS,
     `Task key: ${key}`,
@@ -69,6 +132,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
     trackerLines(action, trackerAccess, key),
     trackerAccess?.via === 'context-files' && contextAt ? `Jira description, comments, sub-task descriptions/comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them there.` : '',
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
+    ...peerLines,
     note ? `Note from the human:\n${note}` : '',
     ...deltas,
     // inlineSkill: the adapter cannot read outside the worktree, so the prompt carries the skill text itself.

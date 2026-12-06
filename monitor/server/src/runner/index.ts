@@ -5,12 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
+import type { CodeHost, PullRequest, PullRequestComment } from '../ports/code-host.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
 import { historyBefore } from './history.ts';
-import { buildPrompt } from './prompt.ts';
+import { buildPrompt, formatImplementTask, formatPrComments, type ImplementTask, type PeerPrompt } from './prompt.ts';
 import { readSessions, saveSession, savedSession, type Session } from './sessions.ts';
 import { usageLimit } from './usage.ts';
 import { copyContext, copyLocalFiles, diffExcludes, ensureWorktree, prBranch, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
@@ -98,6 +99,32 @@ interface RunStatus {
   statusMtime?: string;
 }
 
+// Re-review of a PR (docs/13 §5.1a): the head the last successful review read, kept next to the task docs. The
+// event log is not used because run-start is written even for a run that failed before reading the code.
+const REVIEWED_HEAD = 'reviewed-head';
+const HEAD_SHA_RE = /^[0-9a-f]{40}$/;
+const reviewedHeadFile = (work: string): string => path.join(work, REVIEWED_HEAD);
+
+// The file holds "<sha> <PR url>": a head left by another PR linked to this card never counts.
+function readReviewedHead(work: string, url: string): string | null {
+  try {
+    const [sha, from] = fs.readFileSync(reviewedHeadFile(work), 'utf8').trim().split(/\s+/);
+    return sha && HEAD_SHA_RE.test(sha) && from === url ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+// The last review's own findings doc: review-<target>.md, or the legacy name older task dirs still use.
+function previousFindingsText(work: string, target: string): string | null {
+  for (const file of [`review-${target}.md`, 'review-findings.md']) {
+    try {
+      return fs.readFileSync(path.join(work, file), 'utf8');
+    } catch { /* try the next name */ }
+  }
+  return null;
+}
+
 function readStatus(dir: string, key: string, sinceMs: number): RunStatus {
   const file = path.join(dir, '.agent-work', key, 'status.jsonl');
   try {
@@ -115,6 +142,8 @@ export interface CreateRunnerOptions {
   agents: AgentCliRegistry;
   vcs: Vcs;
   editor: Editor;
+  // CODE_HOST=gh: a peer code review reads the PR link instead of a hand-typed branch. Absent = the none fallback.
+  codeHost?: CodeHost | null;
   appendEvent: (ev: Record<string, unknown>) => void;
   onChange?: () => void;
   commandFor?: CommandFor;
@@ -132,6 +161,12 @@ interface StartOptions {
   target?: string | null;
   mode?: string;
   branch?: string | null;
+  // Peer code review inputs (docs/13 §5.1), read from the card and the sprint by the caller.
+  pr?: string | null;
+  review?: { what?: string | null; why?: string | null } | null;
+  implement?: ImplementTask | null;
+  // Description warnings from the board (docs/13 §3): the first lines of the run log.
+  warnings?: string[];
 }
 
 interface RunState {
@@ -148,35 +183,78 @@ interface RunState {
 }
 
 
-export function createRunner({ config, agents, vcs, editor, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
+export function createRunner({ config, agents, vcs, editor, codeHost = null, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
   const command = commandFor ?? harnessCommand.bind(null, agents);
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
   const timeoutMin = config.timeoutMin || 60;
 
-  async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch }: StartOptions) {
+  async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch, warnings = [], pr = null, review = null, implement = null }: StartOptions) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
     const known = ACTIONS[actionId];
     if (!known) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
     const action: Action = actionId === 'review' ? { ...known, ...reviewRun(target, mode) } : known;
     const agent = agentSettings(config.agentsFile, action.skill, action.review ? config.reviewHarness : config.harness, agents.names());
     if (!agent.enabled) throw new Error(`Agent ${action.skill} đang tắt — bật lại trong ⚙ Agents`);
-    // Validated before any git call: a bad branch must not leave a worktree or a run behind.
     const isPeer = mode === 'peer';
-    const prBranchName = isPeer && action.diff ? prBranch(branch) : null;
-    // Fetched before the run guard below: since start() is async, a guard checked before an await could be passed twice.
-    const prPatch = prBranchName ? await vcs.branchDiff(config.repo, config.base, prBranchName, diffExcludes(config.diffIgnore)) : null;
+    const peerCode = isPeer && !!action.diff;
+    // Peer code review (docs/13 §5.1): with CODE_HOST=gh the PR link decides the commit; the typed branch stays the
+    // CODE_HOST=none fallback. Every remote call happens before the run guard, so two starts cannot pass it while awaiting.
+    let prInfo: PullRequest | null = null;
+    let prHeadSha: string | null = null;
+    let prComments: PullRequestComment[] = [];
+    let prBranchName: string | null = null;
+    let prPatch: string | null = null;
+    // Re-review (docs/13 §5.1a): the old head when the diff can start there, plus why a full diff is needed after all.
+    let reReview: string | null = null;
+    let previousFindings: string | null = null;
+    let fullDiffLog: string | null = null;
+    let fullDiffReason: string | null = null;
+    const reviewWork = path.join(config.worktreeRoot, `review-${key}`, '.agent-work', key);
+    if (peerCode && codeHost?.capabilities.pullRequests && pr) {
+      const pulled = await codeHost.pullRequest(pr);
+      if (!pulled.headSha) throw new Error(`PR ${pulled.url} không có head sha — không xác định được bản cần review`);
+      const head = pulled.headSha;
+      const lastHead = readReviewedHead(reviewWork, pulled.url);
+      // Same head: nothing new to review, unless the note asks for a full re-review.
+      if (lastHead === head) {
+        if (!/\bforce\b/i.test(note || '')) throw new Error(`PR chưa có commit mới kể từ lần review trước (${head.slice(0, 7)})`);
+        fullDiffLog = 'same head: review lại toàn bộ (ghi chú force)';
+        fullDiffReason = 'the head has not changed since the last review and the note asks for a full re-review';
+      }
+      await vcs.fetchRef(config.repo, pulled.head);
+      prComments = await codeHost.pullRequestComments(pulled.number);
+      prInfo = pulled;
+      prHeadSha = head;
+      if (!fullDiffLog && lastHead) {
+        // The old head is still in this PR's history: review only the commits since it. A force-push needs the whole PR.
+        if (vcs.isAncestor(config.repo, lastHead, head)) {
+          reReview = lastHead;
+          previousFindings = previousFindingsText(reviewWork, target || 'code');
+        } else {
+          fullDiffLog = 'force-push: review lại toàn bộ';
+          fullDiffReason = `the last reviewed commit ${lastHead.slice(0, 7)} is not in this PR's history (force-push)`;
+        }
+      }
+      if (!reReview) prPatch = await codeHost.pullRequestDiff(pulled.number);
+    } else {
+      prBranchName = isPeer && action.diff ? prBranch(branch) : null;
+      prPatch = prBranchName ? await vcs.branchDiff(config.repo, config.base, prBranchName, diffExcludes(config.diffIgnore)) : null;
+    }
     if (runs.has(key)) throw new Error(`${key} đang có agent chạy`);
 
-    // A peer review reads the main repo: no task worktree, no local-file copy into it.
-    const dir = isPeer ? config.repo : ensureWorktree(vcs, { repo: config.repo, base: config.base, root: config.worktreeRoot, key, title }).dir;
+    // A peer review reads the main repo (fallback) or its own detached PR worktree: no task branch, no local-file copy.
+    const dir = prHeadSha
+      ? vcs.reviewWorktree(config.repo, config.worktreeRoot, key, prHeadSha).dir
+      : isPeer ? config.repo : ensureWorktree(vcs, { repo: config.repo, base: config.base, root: config.worktreeRoot, key, title }).dir;
     wtCache = null;
     // Before diff.patch, so the copied files never show up as untracked changes.
     const localWarn = isPeer ? [] : copyLocalFiles(vcs, config.repo, dir, config.localFiles || []);
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
+    if (reReview && prHeadSha) prPatch = vcs.diffRange(dir, reReview, prHeadSha, diffExcludes(config.diffIgnore));
     if (prPatch != null) {
       fs.writeFileSync(path.join(work, 'diff.patch'), prPatch);
     } else if (action.diff) {
@@ -184,6 +262,13 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
       const patch = diff.patch + (diff.untracked.length ? `\n\n# Untracked files (read them directly):\n${diff.untracked.join('\n')}\n` : '');
       fs.writeFileSync(path.join(work, 'diff.patch'), patch);
     }
+    // Extra peer-review inputs (docs/13 §5.1 step 4): the comments already on the PR and the linked implement task.
+    if (prInfo) fs.writeFileSync(path.join(work, 'pr-comments.md'), formatPrComments(prComments));
+    if (implement) fs.writeFileSync(path.join(work, 'implement-task.md'), formatImplementTask(implement));
+    // The old findings, so the reviewer marks each Resolved / Still open (docs/13 §5.1a). A full re-review drops a
+    // copy left by an earlier round, so the reviewer never marks findings this run did not ask about.
+    if (previousFindings != null) fs.writeFileSync(path.join(work, 'previous-findings.md'), previousFindings);
+    else fs.rmSync(path.join(work, 'previous-findings.md'), { force: true });
 
     // Task history repo: commit manual edits, number the run, prepare the version / delta prompt lines.
     const history = historyBefore(vcs, work, key, actionId, action, target);
@@ -193,9 +278,26 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
     const skillDir = path.join(config.skillsDir, action.skill);
     const skillText = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
     const inlineSkill = !cli.capabilities.readsOutsideCwd;
-    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas });
+    // A peer code review names only the inputs this run wrote (docs/13 §5.1 step 4).
+    const peerInputs = peerCode
+      ? ['diff.patch', ...(prInfo ? ['pr-comments.md'] : []), ...(previousFindings != null ? ['previous-findings.md'] : []), ...(implement ? ['implement-task.md'] : [])]
+      : null;
+    const promptAction: Action = peerInputs ? { ...action, inputs: peerInputs } : action;
+    const peerPrompt: PeerPrompt | null = peerInputs
+      ? {
+        pr: prInfo && prHeadSha ? { number: prInfo.number, url: prInfo.url, title: prInfo.title, headSha: prHeadSha } : null,
+        branch: prBranchName,
+        what: review?.what ?? null,
+        why: review?.why ?? null,
+        implementKey: implement?.key ?? null,
+        comments: prInfo != null,
+        reReview: reReview ? { from: reReview.slice(0, 7), findings: previousFindings != null } : null,
+        fullDiffReason,
+      }
+      : null;
+    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, base: prInfo?.base || config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas, peer: peerPrompt });
     // An adapter without sessionNotFound cannot tell a pruned session from a new one: keep the key + pointer on resume.
-    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !cli.parse.sessionNotFound, versions: history.versions, deltas: history.deltas });
+    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, resume: true, resumeKey: !cli.parse.sessionNotFound, versions: history.versions, deltas: history.deltas, peer: peerPrompt });
     // The skill folder sits outside the worktree: a skill-dir grant lets the agent read the files bundled with the skill.
     const runAction: RunAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, skillDirs: [skillDir], trackerAccess, extraTools: config.extraTools || [], cwd: dir };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
@@ -211,6 +313,12 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
     const startedAt = now();
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
     const out = fs.createWriteStream(log);
+    for (const w of warnings) out.write(`${w}\n`);
+    // The fallback must be visible in the log (docs/13 §5.1 step 5).
+    if (peerCode && !prInfo) out.write(`# chế độ dự phòng: ${codeHost?.capabilities.pullRequests ? 'không đọc được link PR' : 'CODE_HOST=none'}\n`);
+    // Re-review scope and the reason for a full diff (docs/13 §5.1a).
+    if (reReview && prHeadSha) out.write(`# re-review: diff ${reReview.slice(0, 7)}..${prHeadSha.slice(0, 7)}${previousFindings != null ? '; previous findings in previous-findings.md' : ''}\n`);
+    if (fullDiffLog) out.write(`# ${fullDiffLog}\n`);
     for (const w of localWarn) out.write(`# local files: ${w}\n`);
     if (ctx.warning) out.write(`# context: ${ctx.warning}\n`);
     for (const w of history.warnings) out.write(`# history: ${w}\n`);
@@ -218,7 +326,8 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
     lastLog.set(key, log);
 
     const base = { source: 'runner', task: key, repo: path.basename(config.repo), cwd: dir, action: actionId, harness };
-    appendEvent({ ...base, event: 'run-start' });
+    // The exact PR commit this review read (docs/13 §5.1a): later rounds compare against it.
+    appendEvent({ ...base, event: 'run-start', ...(prHeadSha ? { headSha: prHeadSha } : {}) });
 
     const run: RunState = { child: null, action: actionId, harness, startedAt, log, canceled: false, timedOut: false, lastOutputAt: startedAt, sessionId: null, sentChars: 0 };
     runs.set(key, run);
@@ -329,6 +438,14 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
           if (!sess) out.write(sessLine({ id: run.sessionId, resume: false }));
         } catch (e) { out.write(`# session: not saved: ${(e as Error).message}\n`); }
       }
+      // A successful PR review marks its head reviewed (docs/13 §5.1a); a failed or stopped run must not.
+      if (prHeadSha && exitCode === 0 && !error && !run.canceled && !run.timedOut) {
+        try {
+          fs.writeFileSync(reviewedHeadFile(work), `${prHeadSha} ${prInfo?.url ?? ''}\n`);
+        } catch (e) {
+          out.write(`# reviewed-head: ${(e as Error).message}\n`);
+        }
+      }
       const st = readStatus(dir, key, startedAt);
       // One version per run; a failed history commit is logged, never fatal (the run already happened).
       try {
@@ -420,8 +537,12 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
     return dir ? worktreeDiffAsync(vcs, dir, config.base, { ignore: config.diffIgnore }) : null;
   }
-  // The diff.patch the last run left in the main repo (peer review has no worktree). Read only; the caller cuts it.
-  const patchFile = (key: string) => (KEY_RE.test(key || '') ? path.join(config.repo, '.agent-work', key, 'diff.patch') : null);
+  // The diff.patch of the last review: the review worktree when a PR was read, else the main repo (CODE_HOST=none).
+  const patchFile = (key: string) => {
+    if (!KEY_RE.test(key || '')) return null;
+    const review = path.join(config.worktreeRoot, `review-${key}`, '.agent-work', key, 'diff.patch');
+    return fs.existsSync(review) ? review : path.join(config.repo, '.agent-work', key, 'diff.patch');
+  };
   function hasPatch(key: string): boolean {
     const file = patchFile(key);
     return !!file && fs.existsSync(file);
@@ -429,6 +550,19 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
   function patch(key: string): string | null {
     const file = patchFile(key);
     try { return file ? fs.readFileSync(file, 'utf8') : null; } catch { return null; }
+  }
+  // A Done review needs no more rounds: drop its read-only worktree (docs/13 §5.1c). Best effort, logged.
+  function removeReviewWorktree(key: string): void {
+    if (!KEY_RE.test(key || '')) return;
+    const dir = path.join(config.worktreeRoot, `review-${key}`);
+    if (!fs.existsSync(dir)) return;
+    try {
+      vcs.removeWorktree(config.repo, dir);
+      wtCache = null;
+      console.log(`[runner] removed review worktree ${dir}`);
+    } catch (e) {
+      console.error(`[runner] could not remove review worktree ${dir}: ${(e as Error).message}`);
+    }
   }
   function openEditor(key: string): { dir: string } {
     const dir = KEY_RE.test(key || '') && worktreeMap().get(key);
@@ -458,6 +592,7 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
     hasLog: (key: string, dir?: string | null) => !!logFile(key, dir),
     hasPatch,
     patch,
+    removeReviewWorktree,
     resumable,
     worktreeMap,
     diff,

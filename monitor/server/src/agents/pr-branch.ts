@@ -9,11 +9,6 @@ export interface BranchCandidates {
   error: string | null;
 }
 
-// "Review Implement — ABC-095 Dark mode" -> "ABC-095": the reviewed task, never the review card's own key.
-export function implementKey(title: string | null | undefined, ownKey: string): string | null {
-  return (String(title || '').match(/[A-Z][A-Z0-9]+-\d+/g) || []).find((k) => k !== ownKey) || null;
-}
-
 // Branch names (without refs/heads/) whose PR head contains `key` case-insensitively, sorted, max 10.
 // Never throws: a code host error comes back as a readable string, and the caller still lets the human type a branch.
 export async function branchCandidates(codeHost: CodeHost, key: string | null): Promise<BranchCandidates> {

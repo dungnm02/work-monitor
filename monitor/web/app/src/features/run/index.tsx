@@ -5,6 +5,7 @@ import { useDialogActions } from '../../app/dialog';
 import { Diff, Editor, Log, Play, Stop } from '../../app/icons';
 import { useToast } from '../../app/toast';
 import { BTN_PRIMARY, BTN_SECONDARY, CARD_BTN } from '../../app/ui';
+import { blockingReason, missingOf } from '../../board/MissingFields';
 import { COLS } from '../../board/columns';
 import { useCardMove } from '../../board/dnd/useCardMoves';
 import { postTracked } from '../activity/store';
@@ -19,16 +20,27 @@ interface Action {
 interface RunnerMenu {
   actions: Action[];
   offAgents: string[];
+  codeHost?: string;
 }
 
 // The runner's actions and which agents are switched off; undefined when the runner is off.
-const runnerMenu = (state: BoardState): RunnerMenu | undefined =>
-  state.runner?.enabled
-    ? {
-        actions: (state.runner.actions ?? []) as Action[],
-        offAgents: (state.runner.agents ?? []).filter((a) => !a.enabled).map((a) => a.name),
-      }
-    : undefined;
+const runnerMenu = (state: BoardState): RunnerMenu | undefined => {
+  const runner = state.runner;
+  if (!runner?.enabled) return undefined;
+  // CODE_HOST crosses the JSON boundary; read it defensively so a board built by an older server still type-checks.
+  const codeHost = (runner as { codeHost?: unknown }).codeHost;
+  return {
+    actions: (runner.actions ?? []) as Action[],
+    offAgents: (runner.agents ?? []).filter((a) => !a.enabled).map((a) => a.name),
+    codeHost: typeof codeHost === 'string' ? codeHost : undefined,
+  };
+};
+
+// The PR link of a review card (docs/13 §5.1); a string from the server, anything else is no PR.
+const prOf = (card: Card): string | null => {
+  const pr = (card as { pr?: unknown }).pr;
+  return typeof pr === 'string' ? pr : null;
+};
 
 // The old board's card actions: plain muted buttons, a bordered ⋯ menu, and the accent ▶ action; all 32 px high.
 const MENU = `${BTN_SECONDARY} ${CARD_BTN}`;
@@ -46,9 +58,9 @@ const SKILL_GROUP: Record<string, string> = {
 };
 const groupName = (skill: string): string => SKILL_GROUP[skill] ?? skill;
 
-function Btn({ onClick, title, primary, children }: { onClick: () => void; title?: string; primary?: boolean; children: ReactNode }) {
+function Btn({ onClick, title, primary, disabled, children }: { onClick: () => void; title?: string; primary?: boolean; disabled?: boolean; children: ReactNode }) {
   return (
-    <button type="button" title={title} onClick={onClick} className={`${primary ? BTN_PRIMARY : BTN_SECONDARY} ${CARD_BTN}`}>
+    <button type="button" title={title} disabled={disabled} onClick={onClick} className={`${primary ? BTN_PRIMARY : BTN_SECONDARY} ${CARD_BTN}`}>
       {children}
     </button>
   );
@@ -76,14 +88,19 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   const tracked = (...args: Parameters<typeof postTracked>) =>
     void postTracked(...args).then((out) => {
       if (!out.ok) toast(out.detail || args[3]);
+      else if (out.warnings?.length) toast(out.warnings.join(' · '));
     });
   if (!menu || card.column === 'done') return null;
 
   const { key } = card;
+  // A review card with a block description field may not start: the reason stays visible, not only in a tooltip.
+  const blocked = card.type === 'review' ? blockingReason(missingOf(card)) : null;
+  const isBlocked = (id: string) => !!blocked && id === 'review';
   // The server sends card.actions for every card; a card without it shows every action.
   const allowed = (id: string) => !card.actions || card.actions.includes(id);
-  // A code review fetches a PR branch, so the note dialog asks for it.
-  const needsBranch = (action: string) => action === 'review' && card.type === 'review' && card.reviewKind === 'code';
+  // CODE_HOST=gh and a PR link: the server reads the PR, so no branch is typed. Otherwise a code review asks for one.
+  const usesPr = (action: string) => action === 'review' && card.type === 'review' && card.reviewKind === 'code' && menu.codeHost === 'gh' && !!prOf(card);
+  const needsBranch = (action: string) => action === 'review' && card.type === 'review' && card.reviewKind === 'code' && !usesPr(action);
   const label = (id: string) => menu.actions.find((a) => a.id === id)?.label ?? id;
   const skillOf = (id: string) => menu.actions.find((a) => a.id === id)?.skill ?? '';
   const run = (note: string, branch?: string) => {
@@ -125,6 +142,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
     <RunNoteDialog
       request={request}
       branchRequired={request !== null && needsBranch(request.action)}
+      pr={request !== null && usesPr(request.action) ? prOf(card) : null}
       onClose={() => setRequest(null)}
       onSubmit={run}
     />
@@ -148,7 +166,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   const suggest = card.suggest && allowed(card.suggest) ? card.suggest : null;
   const cont = suggest !== null && resumable.includes(suggest);
   const primary = suggest ? (
-    <Btn primary title={`${skillOf(suggest)}${cont ? ' · Tiếp tục phiên trước' : ''}`} onClick={() => setRequest({ key, action: suggest })}>
+    <Btn primary disabled={isBlocked(suggest)} title={`${skillOf(suggest)}${cont ? ' · Tiếp tục phiên trước' : ''}`} onClick={() => setRequest({ key, action: suggest })}>
       <Play />
       {`${cont ? '↻ ' : ''}${label(suggest)}`}
     </Btn>
@@ -165,6 +183,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
     return (
       <DropdownMenu.Item
         key={`${id}|${session ?? 'continue'}`}
+        disabled={isBlocked(id)}
         onSelect={() => setRequest({ key, action: id, session })}
         className={isSuggested ? `${ITEM} font-bold` : ITEM}
       >
@@ -177,6 +196,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   return (
     <>
       {primary}
+      {blocked && <span className="text-xs font-semibold text-danger">{`⛔ ${blocked}`}</span>}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger data-act="run-menu" className={MENU}>⋯ Chạy agent</DropdownMenu.Trigger>
         <DropdownMenu.Portal>

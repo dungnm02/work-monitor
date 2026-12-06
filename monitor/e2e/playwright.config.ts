@@ -38,6 +38,8 @@ export default defineConfig({
       RUNNER_WORKTREE_ROOT: path.join(__dirname, '.tmp', 'runner', 'repo-worktrees'),
       RUNNER_HARNESS: 'claude',
       RUNNER_AGENTS_FILE: path.join(__dirname, '.tmp', 'agents.json'),
+      // The fake gh in .tmp/fakebin answers `gh pr view` (review-flow.spec.ts); nothing reaches GitHub.
+      CODE_HOST: 'gh',
       EDITOR_KIND: 'command',
       EDITOR_COMMAND: 'echo',
       PATH: `${path.join(__dirname, '.tmp', 'fakebin')}${path.delimiter}${process.env.PATH ?? ''}`,

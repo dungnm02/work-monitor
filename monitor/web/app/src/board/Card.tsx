@@ -7,6 +7,7 @@ import { CardActions } from '../features/run';
 import { ContextStatus } from './ContextRefresh';
 import { DocLinks } from './DocLinks';
 import { ago, minutesSince, safeHttpUrl } from './format';
+import { MissingChip, missingOf } from './MissingFields';
 import { PhaseStrip } from './PhaseStrip';
 import { TimeBadge } from './TimeBadge';
 
@@ -87,6 +88,7 @@ function CardBody({ card }: { card: CardData }) {
         {card.step && !card.stepLabel && <span className={`${CHIP} bg-chip`}>{card.step}</span>}
         {card.blocked && <span className={`${CHIP} bg-chip`}>⛔ Kẹt</span>}
         {card.urgent && <span className={`${CHIP} bg-chip`}>🔥 Xin quyền</span>}
+        <MissingChip missing={missingOf(card)} />
         {card.time && <TimeBadge time={card.time} />}
       </div>
       <button

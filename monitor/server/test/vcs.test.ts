@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { gitCli } from '../src/services/vcs/git-cli.ts';
 
-const { history } = gitCli();
+const VCS = gitCli();
+const { history } = VCS;
 const { ensure: ensureRepo, commitAll, versions, show, diff, findCommit, headOf, archive } = history;
 
 const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'vcs-history-test-')));
@@ -247,4 +248,68 @@ test('git never walks up into an outer repo when the task dir has no .git', () =
   assert.throws(() => commitAll(dir, 'run 1'));
   assert.equal(headOf(dir, 'design.md'), null);
   assert.throws(() => git(outer, 'rev-parse', 'HEAD')); // the outer repo got no commit
+});
+
+// A repo with two commits and a root for review worktrees.
+function reviewRepo() {
+  const root = tmp();
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'user.email', 't@t');
+  git(repo, 'config', 'user.name', 't');
+  write(repo, 'app.js', 'v1\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'v1');
+  const v1 = git(repo, 'rev-parse', 'HEAD');
+  write(repo, 'app.js', 'v2\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'v2');
+  return { root, repo, v1, v2: git(repo, 'rev-parse', 'HEAD') };
+}
+
+test('reviewWorktree: detached at the sha, reused and moved on the next round, then removed', () => {
+  const { root, repo, v1, v2 } = reviewRepo();
+  const wtRoot = path.join(root, 'wt');
+  const first = VCS.reviewWorktree(repo, wtRoot, 'ABC-1', v1);
+  assert.equal(path.resolve(first.dir), path.resolve(wtRoot, 'review-ABC-1'));
+  assert.equal(git(first.dir, 'rev-parse', 'HEAD'), v1);
+  assert.equal(git(first.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD', 'detached, not a branch');
+  assert.equal(fs.readFileSync(path.join(first.dir, 'app.js'), 'utf8').replace(/\r\n/g, '\n'), 'v1\n');
+
+  const again = VCS.reviewWorktree(repo, wtRoot, 'ABC-1', v2);
+  assert.equal(again.dir, first.dir, 'the existing review worktree is reused');
+  assert.equal(git(again.dir, 'rev-parse', 'HEAD'), v2, 'moved to the new head');
+  assert.equal(fs.readFileSync(path.join(again.dir, 'app.js'), 'utf8').replace(/\r\n/g, '\n'), 'v2\n');
+
+  VCS.removeWorktree(repo, again.dir);
+  assert.equal(fs.existsSync(again.dir), false);
+  assert.equal(VCS.worktrees(repo).some((w) => path.resolve(w.dir) === path.resolve(again.dir)), false);
+});
+
+test('isAncestor and diffRange: the commits between two PR heads, excludes applied', () => {
+  const { root, repo, v1, v2 } = reviewRepo();
+  assert.equal(VCS.isAncestor(repo, v1, v2), true);
+  assert.equal(VCS.isAncestor(repo, v2, v1), false);
+  assert.equal(VCS.isAncestor(repo, v1, '0'.repeat(40)), false, 'an unknown sha is not an ancestor');
+  assert.equal(VCS.isAncestor(repo, 'bad', v2), false, 'a malformed sha never reaches git');
+
+  const wt = VCS.reviewWorktree(repo, path.join(root, 'wt'), 'ABC-1', v2).dir;
+  const patch = VCS.diffRange(wt, v1, v2, []);
+  assert.match(patch, /^diff --git a\/app\.js b\/app\.js$/m);
+  assert.match(patch, /^-v1$/m);
+  assert.match(patch, /^\+v2$/m);
+  assert.equal(VCS.diffRange(wt, v1, v2, [':(exclude,glob)app.js']), '');
+  for (const sha of ['', 'abc', 'g'.repeat(40)]) assert.throws(() => VCS.diffRange(wt, sha, v2, []), /không hợp lệ/, sha);
+});
+
+test('reviewWorktree: a bad key or sha is refused before any git call; removeWorktree never deletes an unknown dir', () => {
+  const { root, repo, v1 } = reviewRepo();
+  const wtRoot = path.join(root, 'wt');
+  for (const key of ['', '../x', 'ABC-1/../x', 'abc-1']) assert.throws(() => VCS.reviewWorktree(repo, wtRoot, key, v1), /không hợp lệ/, key);
+  for (const sha of ['', 'abc', 'not-a-sha', 'v1']) assert.throws(() => VCS.reviewWorktree(repo, wtRoot, 'ABC-1', sha), /không hợp lệ/, sha);
+  const other = path.join(root, 'keep');
+  fs.mkdirSync(other);
+  VCS.removeWorktree(repo, other);
+  assert.equal(fs.existsSync(other), true);
 });

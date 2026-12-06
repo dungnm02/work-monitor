@@ -53,12 +53,14 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
   "issues": [
     { "key": "ABC-101", "summary": "title", "subtask": false, "statusCategory": "new | indeterminate | done",
       "parentKey": null, "url": "https://jira.example/browse/ABC-101", "description": "plain text, giữ mọi URL",
+      "links": [{ "type": "Relates", "key": "ABC-095" }],
       "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30" }
   ]
 }
 ```
 
 - Thời gian tính bằng **giây**. Ngày theo dạng `YYYY-MM-DD`. Trường nào không đọc được thì để `null`.
+- `links` (không bắt buộc, mặc định `[]`): mọi liên kết issue của issue đó, cả hai chiều. Mỗi phần tử có `type` là tên loại liên kết trên Jira (ví dụ `Relates`) và `key` là issue còn lại. Phần tử thiếu `type` hoặc `key` bị bỏ; `links` sai kiểu thành `[]`. Monitor không bao giờ lỗi vì `links`.
 - Không có sprint đang chạy thì trả `{ "sprint": null, "issues": [] }`.
 - Monitor lọc kết quả như adapter `agent`: bỏ issue không có `key`, trường sai kiểu thành `null`.
 - Stdout không phải JSON, hoặc không có mảng `issues`, thì monitor báo `Script sprint trả về sai định dạng` và board giữ sprint đọc được lần trước.

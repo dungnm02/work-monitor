@@ -48,6 +48,8 @@ test('doc wide + TOC', async ({ page }) => {
 });
 
 test('zoom', async ({ page }) => {
+  // A wide diagram puts streamdown's fullscreen toolbar off-screen at the default 1280 px viewport.
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.goto('/');
   const drawer = await openCard(page, 'ABC-101');
   // The Tài liệu tab shows only the first doc; design.md opens from the doc chip in the overview.

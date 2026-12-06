@@ -6,6 +6,7 @@ import { CardStatus } from '../../board/Card';
 import { ContextRefresh } from '../../board/ContextRefresh';
 import { DocLinks } from '../../board/DocLinks';
 import { ago, safeHttpUrl } from '../../board/format';
+import { MissingList, missingOf } from '../../board/MissingFields';
 import { PhaseStrip } from '../../board/PhaseStrip';
 import { TimeBadge } from '../../board/TimeBadge';
 import { CardActions } from '../run';
@@ -36,6 +37,7 @@ function CardOverview({ card, open }: { card: Card; open: (request: DialogReques
       </div>
       <PhaseStrip card={card} />
       <CardStatus card={card} />
+      <MissingList missing={missingOf(card)} />
       <DocLinks card={card} />
       <div className="flex justify-between gap-1.5 text-xs text-muted">
         <span>{card.reason}</span>

@@ -169,6 +169,21 @@ test('normaliseIssues: drops null / keyless issues, nulls bad dates and numbers,
   assert.deepEqual(normaliseIssues([{ key: 'ABC-2', due: '2026-12-03' }]), [{ key: 'ABC-2', due: '2026-12-03' }]);
 });
 
+test('normaliseIssues: links keep good {type, key} pairs, drop bad entries, absent stays absent', () => {
+  assert.deepEqual(normaliseIssues([{ key: 'ABC-1', links: [{ type: 'Relates', key: 'ABC-2' }, { type: '', key: 'ABC-3' }, { type: 'Relates' }, { key: 'ABC-4' }, null, 'x', [1]] }]), [
+    { key: 'ABC-1', links: [{ type: 'Relates', key: 'ABC-2' }] },
+  ]);
+  assert.deepEqual(normaliseIssues([{ key: 'ABC-2', links: 'nope' }]), [{ key: 'ABC-2', links: [] }]);
+  assert.deepEqual(normaliseIssues([{ key: 'ABC-3' }]), [{ key: 'ABC-3' }]);
+});
+
+test('buildSyncPrompt asks for links and keeps the description whole', () => {
+  const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl' });
+  assert.match(p, /"links": \[\{ "type": "Relates", "key": "ABC-095" \}\]/);
+  assert.match(p, /plain text, keep every URL, line breaks and section headings/);
+  assert.match(p, /"key" the other issue/);
+});
+
 test('getSprint: issues [null] from a malformed sprint file are filtered out', async () => {
   const file = tmpFile();
   fs.writeFileSync(file, JSON.stringify({ sprint: null, issues: [null] }));
@@ -223,6 +238,7 @@ test('buildSyncPrompt with mcp names the granted Jira tools, never a harness too
   assert.match(p, /addOrEditJiraIssueWorklog/);
   assert.match(p, /listJiraIssueTransitions/);
   assert.match(p, /boardId: 34/);
+  assert.match(p, /"issuelinks"/, 'the MCP search asks for links too');
   assert.doesNotMatch(p, /mcp__/);
   assert.doesNotMatch(p, /company Jira skill/);
 });

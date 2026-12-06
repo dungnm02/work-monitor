@@ -93,4 +93,11 @@ describe('activity store', () => {
     const out = await store.postTracked('Mở editor · ABC-101', '/api/open-editor', { key: 'ABC-101' }, 'Không mở được editor');
     expect(out.detail).toBe('Không mở được editor');
   });
+
+  it('postTracked returns the run-start warnings of a successful POST', async () => {
+    const store = await freshStore();
+    postJson.mockResolvedValueOnce({ ok: true, warnings: ['⚠ ABC-101 Plan: thiếu Design', 3, null] });
+    const out = await store.postTracked('Chạy plan · ABC-101', '/api/run', { key: 'ABC-101' }, 'Không chạy được agent');
+    expect(out).toEqual({ ok: true, detail: '', warnings: ['⚠ ABC-101 Plan: thiếu Design'] });
+  });
 });

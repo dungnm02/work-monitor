@@ -1,0 +1,191 @@
+# 13 — Luồng peer-review và mẫu description sub-task
+
+**Trạng thái:** đã duyệt 2026-12-06. R0 xong. Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
+
+## 1. Bối cảnh
+
+Task implement và task review là hai task riêng trên Jira:
+- **Task implement** (task cha) có các sub-task theo pha: Analyze, Design, Plan, Code…
+- **Task review** (task cha có tên "Review…") có các sub-task review: review design và review code. Mỗi sub-task review có quan hệ **relates to** tới task implement mà nó review.
+
+Hiện tại board đang có 5 vấn đề:
+1. **Nhận diện review sai trong một số trường hợp.** Board chỉ dựa vào tên: regex `/review/i` khớp cả "Preview".
+2. **Phải đoán task implement.** Board tìm mã task trong tên thẻ review (`implementKey`) thay vì dùng liên kết.
+3. **Review code bắt người dùng tự gõ nhánh.** Nhánh được gõ hoặc chọn bằng tay. Agent sau đó chạy ngay trong repo chính (`RUNNER_REPO`), không có worktree.
+4. **Review design thiếu đầu vào.** `design.md` và `analysis.md` là file của người viết, không có trên máy người review.
+5. **Context không có chuẩn.** Description viết tự do, nên agent thiếu gì thì không ai biết.
+
+## 2. Mẫu description (chỉ cho sub-task, task cha không cần)
+
+```
+**What needs to be done:**
+
+**Why it must be done:**
+
+**Analyze:**
+
+**Related documents:**
+- BA:
+- UI:
+- Design:
+
+**PR:**
+```
+
+**Quy tắc đọc:**
+- Một mục được nhận ra theo **chữ** của tiêu đề, không phân biệt hoa thường. Cách đọc bỏ qua `*`, `**`, `h3.` (Jira REST v2 trả wiki markup: chữ đậm là `*…*`). Viết "What need to be done" cũng được chấp nhận.
+- Nội dung của một mục là phần nằm giữa tiêu đề đó và tiêu đề kế tiếp. BA, UI và Design là các dòng `- BA:`, `- UI:`, `- Design:`.
+- `N/A`, viết riêng một mình, nghĩa là cố ý để trống. Khi đó mục được tính là đã điền.
+- Mục **Design** và **PR** phải chứa một URL. Với Design, URL phải là link Confluence (thuộc host mà `DocSource.canRead()` chấp nhận). Với PR, URL phải là link pull request.
+
+## 3. Mục bắt buộc theo loại sub-task
+
+✅ bắt buộc, thiếu thì chỉ cảnh báo · ⛔ bắt buộc, thiếu thì chặn chạy · ➖ không cần · N/A được chấp nhận ở những ô có ghi.
+
+| Mục | Analyze | Design | Implement | Self test | Review design | Review code |
+|---|---|---|---|---|---|---|
+| What needs to be done | ✅ | ➖ \* | ➖ \* | ➖ \* | ✅ | ✅ |
+| Why it must be done | ✅ | ➖ \* | ➖ \* | ➖ \* | ✅ | ✅ |
+| Analyze | ✅ người dùng tự điền trước khi chạy Analyze | ➖ | ➖ | ➖ | ➖ | ➖ |
+| BA | ✅ (được N/A) | ➖ | ➖ | ➖ | ➖ | ➖ |
+| UI | ✅ (được N/A) | ➖ | ➖ | ➖ | ➖ | ➖ |
+| Design | ➖ | ✅ trước khi chạy Plan (task size S được N/A) | ➖ | ➖ | ⛔ link Confluence | ➖ |
+| PR | ➖ | ➖ | ✅ khi chuyển sang review | ➖ | ➖ | ⛔ link PR |
+
+Cột là **pha** của sub-task (`JIRA_PHASES`, mặc định Analyze, Design, Implement, Self test). Jira không có sub-task Plan riêng (Plan chạy trong pha Implement): link Design nằm ở sub-task Design — nơi design được viết — và được kiểm trước khi chạy Plan. Pha đặt thêm qua `JIRA_PHASES` không có mục bắt buộc ngoài What/Why (lấy từ Analyze khi trống).
+
+\* Để trống được: board lấy What/Why từ sub-task Analyze của cùng task (đã chốt).
+
+**Thời điểm kiểm tra:** mỗi sub-task chỉ được kiểm tra **ngay trước khi chạy hành động của nó** (Analyze, Plan, Review…). Board không báo trước những mục chưa tới lượt. Riêng PR của sub-task Code được kiểm khi thẻ chuyển sang bước review.
+
+**Cách cảnh báo:**
+- **Trên thẻ:** chip ⚠ ghi sub-task nào thiếu mục nào, ví dụ "Plan: thiếu Design". Chip không chỉ dùng màu để báo (WCAG 1.4.1).
+- **Trong drawer:** danh sách các mục thiếu, kèm link mở thẳng sub-task đó trên Jira. Board **không ghi** vào description trên Jira.
+- **Khi chạy:** ô ✅ thì board vẫn cho chạy và ghi cảnh báo vào log run. Ô ⛔ thì nút bị vô hiệu, kèm lý do.
+
+## 4. Nhận diện thẻ peer-review
+
+Một sub-task là thẻ review khi thoả cả hai điều kiện:
+- Tên có **từ** review đứng riêng (`\breview\b`, không phân biệt hoa thường) và không có từ fix.
+- Có quan hệ relates to tới một issue. Issue đó là **task implement** mà sub-task review.
+
+Thẻ review nào thiếu liên kết vẫn hiện trên board, kèm cảnh báo "Thiếu liên kết relates to tới task implement". `implementKey` (đoán theo tên) bị bỏ.
+
+**Thay đổi ở port IssueTracker:** mỗi issue thêm trường `links: { type: string; key: string }[]`. Trường `type` là tên loại liên kết trên Jira, ví dụ `Relates`.
+
+| Adapter | Lấy liên kết từ |
+|---|---|
+| rest | Thêm `issuelinks` vào `fields=` của truy vấn sprint. Lấy `type.name` và `inwardIssue`/`outwardIssue`.key |
+| script | Hợp đồng JSON (docs/08) thêm `links` (không bắt buộc, mặc định là `[]`) |
+| agent (công ty) | `SPRINT_SHAPE` thêm `links`. Description đổi thành "plain text, keep every URL, line breaks and section headings" |
+| mock | Fixture thêm liên kết cho các thẻ review |
+
+## 5. Luồng peer-review mới
+
+### 5.1 Review code
+1. Board đọc link PR trong mục **PR** của sub-task review code. Thiếu thì ⛔.
+2. Board gọi `CodeHost.pullRequest(url)` để lấy `{ number, head, base, … }` (`gh pr view <url> --json …`), rồi gọi `CodeHost.pullRequestDiff(number)` để lấy diff.
+3. **Không chạy trong repo chính nữa.** `Vcs` fetch nhánh `head` rồi tạo một **worktree review** riêng, đặt tại `RUNNER_WORKTREE_ROOT/review-<KEY>`. Worktree này checkout nhánh PR ở trạng thái detached và chỉ dùng để đọc. Agent đọc code đầy đủ ở đúng phiên bản của PR.
+4. Đầu vào cho reviewer gồm:
+   - `diff.patch` (diff của PR);
+   - What/Why của sub-task review;
+   - What/Why/Analyze của **task implement được liên kết** (phần description của sub-task Analyze);
+   - `pr-comments.md`: comment theo dòng, các review và comment chung đã có trên PR (`CodeHost.pullRequestComments`). Reviewer không nêu lại ý đã có; đồng ý thì trỏ lại ("as @x noted in …"); kiểm tra comment cũ đã được sửa chưa.
+5. Với `CODE_HOST=none`, board không đọc được link PR. Trường hợp này giữ cách hiện tại: người dùng gõ hoặc chọn nhánh, rồi board lấy diff bằng git. Board ghi rõ là đang dùng chế độ dự phòng.
+
+### 5.1a Review lại sau khi tác giả sửa
+- Mỗi lần review, board lưu **SHA head** đã review (trong lịch sử `.agent-work/<KEY>/`).
+- Lần sau diff là `SHA cũ..head mới`, kèm findings lần trước để reviewer đánh dấu cái nào đã sửa, cái nào còn.
+- SHA cũ không còn trong lịch sử (force-push) → review lại toàn bộ, ghi rõ lý do trong kết quả.
+
+### 5.1b Comment đề xuất và gửi lên PR
+1. Reviewer ghi findings có cấu trúc: file, dòng, mức độ (Blocker/Major/Minor/Nit), nội dung, gợi ý sửa. **Mọi nội dung sẽ lên PR viết bằng tiếng Anh.**
+2. Drawer thẻ review hiện **"Comment đề xuất"**: mỗi comment sửa được, có ô chọn gửi/bỏ, và nút **"Sai"** để ghi lý do (lý do lưu vào lịch sử review; lần review sau reviewer đọc nó và không lặp lại).
+3. Nút **"Gửi lên PR (n comment)"** → hộp xác nhận hiện đúng nội dung sẽ gửi → board gửi **một** review gồm các comment theo dòng và một đoạn tóm tắt (`CodeHost.submitReview`, bản gh: `gh api …/pulls/{n}/reviews`).
+4. Kiểu review: chỉ **Comment** hoặc **Request changes**. Board **không bao giờ Approve**.
+5. Đoạn tóm tắt kết thúc bằng một dòng ghi nhận AI (chỉ ở tóm tắt, không ở từng comment), ví dụ: `_Drafted with AI (Claude Code / <harness>), reviewed and edited by @<user> before posting._` (`Co-Authored-By` chỉ có nghĩa trong commit.)
+6. Finding gắn vào dòng nằm ngoài diff (GitHub từ chối) → chuyển vào đoạn tóm tắt kèm `file:dòng`.
+7. Không có cú bấm của người dùng thì không có gì được gửi ra ngoài.
+
+### 5.1c Worktree review
+Giữ đến khi sub-task review chuyển Done (Jira báo done, hoặc kéo sang Done) để dùng cho các vòng review sau; khi đó board xoá. Worktree chỉ đọc nên xoá an toàn.
+
+### 5.2 Review design
+1. Board đọc link Confluence trong mục **Design**. Thiếu, hoặc link nằm ngoài host đọc được, thì ⛔.
+2. Board gọi `DocSource.page(url)` để lấy nội dung trang, ghi thành `context/design-page.md` trong thư mục làm việc của run.
+3. Đầu vào cho reviewer gồm: trang design, What/Why của sub-task review, và What/Why/Analyze cùng BA/UI của task implement được liên kết.
+4. Run không cần mở code.
+
+### 5.3 Đóng review
+Giữ nguyên như hiện tại. Board đề xuất chuyển sub-task review sang done, và chuyển task cha "Review…" sang done khi mọi review con đã xong. Người dùng vẫn phải xác nhận.
+
+### 5.4 Hiểu PR trước, review sau (chống lệ thuộc AI)
+
+Người dùng luôn review song song với AI. Khi có nhiều PR, dễ bỏ review kỹ và dựa hết vào AI. Ưu tiên theo thứ tự: (1) người dùng **hiểu 100%** PR, (2) biết phần **nguy hiểm** để tự review, (3) phần **lặt vặt** vẫn được bảo đảm sạch.
+
+**A. PR tour và nhãn rủi ro** (AI chuẩn bị trước, luôn bật)
+1. Mục đích: What/Why từ Jira đối chiếu với code; code làm khác hoặc thừa so với yêu cầu thì báo.
+2. Bản đồ thay đổi: file gom theo mối quan tâm, xếp theo thứ tự nên đọc (types/data → logic → UI → test).
+3. Tour từng nhóm: trước / sau / vì sao; sơ đồ mermaid cho luồng phức tạp. Mỗi nhóm có ô "Đã hiểu".
+4. Nhãn mỗi hunk: 🔴 tự đọc (state, async/race, bảo mật, hợp đồng API, xử lý lỗi, hiệu năng, logic nghiệp vụ) · 🟡 đọc lướt · 🟢 lặt vặt (đổi tên, format, import, file sinh, lockfile). Người dùng nâng 🟢 → 🔴 bằng một cú bấm.
+
+**B. Review mù** (mặc định, bỏ qua được)
+1. Findings của AI được tạo nhưng **ẩn** cho tới khi người dùng bấm "Mở kết quả AI".
+2. Người dùng tự review các phần 🔴 và comment trên GitHub như bình thường.
+3. Khi mở: board đọc comment của người dùng trên PR (`pullRequestComments`) và so với findings: ✅ cả hai thấy · ⚠️ AI thấy, người bỏ sót · 💡 người thấy, AI bỏ sót (dữ liệu cải thiện skill reviewer). Sau đó chọn comment AI để gửi theo 5.1b.
+4. "Bỏ qua review mù" luôn có; mỗi lần bỏ qua được ghi lại, board hiện tỉ lệ PR review mù / tổng PR.
+5. Không có câu hỏi tự kiểm (người dùng đã chốt: không cần).
+
+**C. Sổ phủ** (luôn bật, chỉ cảnh báo)
+- Mỗi hunk ở đúng một trạng thái: 🔴 người đã review (tích) · 🟢 máy đã xác minh — cần **bằng chứng tất định** (lint / typecheck / test / `npm run verify` pass trong worktree review) kèm lý do cụ thể của AI · 🟡 người chủ động chấp nhận không đọc (ghi lại).
+- Board hiện độ phủ, ví dụ `42 hunk · 🔴 6/8 · 🟢 30 (verify pass) · 🟡 4 chưa xử lý`.
+- Chuyển sang Done khi chưa phủ đủ: **chỉ cảnh báo**, không khoá.
+- Phần lặt vặt (console.log, code chết, đặt tên, i18n, a11y): checklist AI + công cụ tất định.
+
+**Hàng đợi khi nhiều PR:** xếp theo điểm rủi ro (số hunk 🔴, kích thước) kèm ước lượng thời gian.
+
+**Luồng một PR:** AI chuẩn bị (tour, nhãn, verify, findings ẩn) → người đọc tour, tích "Đã hiểu" → tự review 🔴, comment trên GitHub → mở kết quả AI, so sánh, chọn comment gửi (5.1b) → Done (cảnh báo nếu sổ phủ chưa đủ).
+
+## 6. Thay đổi theo port
+
+| Port | Thay đổi |
+|---|---|
+| IssueTracker | `links` trên mỗi issue (mục 4) |
+| CodeHost | Thêm `pullRequest(urlOrNumber)` (`gh pr view`), `pullRequestComments(number)` (đọc), `submitReview(number, { body, event: 'COMMENT' \| 'REQUEST_CHANGES', comments: [{ path, line, body }] })` (ghi; capability `review: true`). Bản `none` trả `unsupported` |
+| Vcs | Thêm `fetchBranch(repo, branch)` và `reviewWorktree(repo, root, key, ref)`: worktree ở trạng thái detached, tạo lại được, xoá được |
+| DocSource | Không đổi (`page(url)` đã có) |
+| board/ (thuần) | Thêm `descriptionSections(text)`, `requiredFor(subtaskKind, ctx)`, `missingFields(…)`. Chỉ là hàm thuần, không I/O |
+
+Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Test kiến trúc (docs/11) vẫn giữ nguyên.
+
+## 7. Kế hoạch theo bước
+
+| Bước | Nội dung | Kiểm tra |
+|---|---|---|
+| R0 | `descriptionSections` và `missingFields`, kèm bảng quy tắc ở mục 3 | Unit test với description dạng wiki markup, ADF đã chuyển sang text, có N/A, thiếu mục |
+| R1 | `links` trong IssueTracker (rest, script, agent, mock), nhận diện review bằng `\breview\b` + relates to, bỏ `implementKey` | Test classify (bắt được "Preview"), test adapter, fixture e2e |
+| R2 | UI: chip ⚠, danh sách thiếu trong drawer, chặn ⛔, cảnh báo ✅ trong log run | e2e và kiểm a11y |
+| R3 | Review code từ PR: `CodeHost.pullRequest`, worktree review (giữ đến Done), đầu vào từ task được liên kết, `pr-comments.md` | `gh` giả trong e2e, test runner |
+| R3b | Review phần thay đổi: lưu SHA đã review, diff `SHA cũ..head`, findings cũ, xử lý force-push | test runner với repo giả có 2 vòng commit |
+| R3c | Comment đề xuất: findings có cấu trúc, drawer sửa/bỏ/"Sai", xác nhận, `submitReview` (Comment / Request changes, không Approve), dòng ghi nhận AI ở tóm tắt, tiếng Anh | `gh` giả ghi lại payload, e2e |
+| R6 | PR tour + nhãn rủi ro: reviewer xuất `tour.json` (nhóm, thứ tự, giải thích, nhãn từng hunk + lý do), drawer hiển thị tour, ô "Đã hiểu", nâng 🟢 → 🔴 | test parser tour.json, e2e |
+| R7 | Sổ phủ: trạng thái từng hunk, bằng chứng verify, độ phủ trên thẻ, cảnh báo khi Done | test board, e2e |
+| R8 | Review mù: ẩn findings, "Mở kết quả AI", so sánh với comment của người dùng trên PR, tỉ lệ bỏ qua, hàng đợi theo rủi ro | `gh` giả trả comment, e2e |
+| R4 | Review design từ link Confluence qua DocSource | `DocSource` giả, test runner |
+| R5 | Tài liệu: docs/08 (`links`), docs/10, docs/11, skill `reviewer` (đầu vào peer, findings có cấu trúc, tiếng Anh, đọc `pr-comments.md` và lý do "Sai"), skill sync ở công ty (thêm `links` và giữ dòng tiêu đề) | — |
+
+## 8. Chưa kiểm chứng
+
+- Jira công ty có trả `issuelinks` qua kênh agent sync không, và tên loại liên kết có đúng là `Relates` không.
+- Description sau khi qua skill sync ở công ty có còn giữ xuống dòng và dòng tiêu đề không.
+- `gh pr view <url> --json number,headRefName,baseRefName,…` khi truyền vào một URL đầy đủ (lượt test H5 ở docs/12 kiểm tra một phần).
+
+## 9. Khi kết quả review sai: sửa ở đâu
+
+| Cái sai | Làm gì |
+|---|---|
+| Một finding sai | Bấm "Sai" + lý do: comment không gửi, lý do vào lịch sử review |
+| Cả lượt lệch hướng | Chạy lại Review kèm ghi chú |
+| Reviewer sai lặp lại một kiểu | Sửa checklist trong `.agents/skills/reviewer/SKILL.md` hoặc bài học trong `AGENTS.md` của repo FE |
+| Code của PR sai thật | Đó là comment cho tác giả; tác giả sửa rồi review phần thay đổi (5.1a) |
+| Board / tool sai | Báo mã thẻ + hiện tượng; đọc log run rồi sửa code |

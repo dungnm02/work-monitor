@@ -148,6 +148,41 @@ describe('CardActions', () => {
     expect(within(dialog).getByRole('button', { name: 'Chạy' })).toBeEnabled();
   });
 
+  it('shows the PR instead of a branch for a code review when CODE_HOST=gh', async () => {
+    getJson.mockResolvedValue({
+      pr: { number: 95, title: 'Dark mode', head: 'feature/ABC-095-dark-mode', headSha: 'a'.repeat(40), url: 'https://github.com/acme/app/pull/95' },
+      error: null,
+    });
+    renderActions(
+      reviewCard({ reviewKind: 'code', pr: 'https://github.com/acme/app/pull/95' } as Partial<CardData>),
+      stateWith({ ...RUNNER, codeHost: 'gh' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('textbox', { name: 'Nhánh PR' })).toBeNull();
+    expect(await within(dialog).findByText('PR #95 · Dark mode')).toBeInTheDocument();
+    expect(within(dialog).getByText(/feature\/ABC-095-dark-mode/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Ghi "force" vào ghi chú/)).toBeInTheDocument();
+    expect(getJson).toHaveBeenCalledWith('/api/review-pr?key=ABC-101');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+    expect(postJson.mock.calls[0]?.[1]).toMatchObject({ action: 'review' });
+    expect(postJson.mock.calls[0]?.[1].branch).toBeUndefined();
+  });
+
+  it('shows a gh error as text on the PR card and still lets the run start', async () => {
+    getJson.mockResolvedValue({ pr: null, error: 'gh: boom' });
+    renderActions(
+      reviewCard({ reviewKind: 'code', pr: 'https://github.com/acme/app/pull/95' } as Partial<CardData>),
+      stateWith({ ...RUNNER, codeHost: 'gh' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('gh: boom')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+  });
+
   it('asks for no branch before a design review', async () => {
     renderActions(reviewCard({ reviewKind: 'design' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
@@ -238,6 +273,28 @@ describe('CardActions', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
     await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
     expect(postJson.mock.calls[0]?.[1]).toMatchObject({ key: 'ABC-101', action: 'analyze', session: 'new' });
+  });
+
+  it('disables Review on a review card with a block field and shows the reason', () => {
+    renderActions(reviewCard({
+      missing: [{
+        issue: 'ABC-112',
+        label: 'Review Implement — ABC-095 Dark mode',
+        url: 'https://jira.example/browse/ABC-112',
+        items: [{ field: 'pr', level: 'block', reason: 'Thiếu PR (link pull request)' }],
+      }],
+    }));
+    expect(screen.getByRole('button', { name: 'Review code' })).toBeDisabled();
+    expect(screen.getByText('⛔ Thiếu PR (link pull request) — điền vào ABC-112 trên Jira')).toBeInTheDocument();
+  });
+
+  it('toasts the run-start description warnings', async () => {
+    postJson.mockResolvedValueOnce({ ok: true, warnings: ['⚠ ABC-101 Phân tích: thiếu BA'] });
+    renderActions(abc101());
+    fireEvent.click(screen.getByRole('button', { name: /Phân tích/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('⚠ ABC-101 Phân tích: thiếu BA');
   });
 
   it('toasts the server reason when a run is refused, besides the activity row', async () => {

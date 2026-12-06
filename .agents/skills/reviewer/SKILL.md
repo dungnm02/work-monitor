@@ -11,11 +11,12 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Ap
 - Target: `target=design|plan|code`. Mode: `self` (author, before sending the work on) · `peer` (reviewer on someone else's work). Peer + plan is not used.
 - **Design** — primary: `design.md` + `analysis.md`. Fallback: `context/`, only to check the original AC. Mode `peer` on a review card: the design page (Confluence) of the Task Implement linked by "relates to" to the parent Task Review. Find it with the tracker tools granted to this run, if any, or in `context/` if the board saved it.
 - **Plan** — primary: `.agent-work/<TASK-KEY>/PLAN.md` + `design.md`. No fallback.
-- **Code** — task key or PR number. Primary: the task's diff + `.agent-work/<TASK-KEY>/PLAN.md`. Mode `self`: `git diff <base-branch>...HEAD`. Mode `peer`: `.agent-work/<TASK-KEY>/diff.patch`, prepared by the runner from the PR branch; if it is missing, use the diff the human gives you. No fallback.
+- **Code** — task key or PR number. Primary: the task's diff + `.agent-work/<TASK-KEY>/PLAN.md`. Mode `self`: `git diff <base-branch>...HEAD`. Mode `peer` on a review card: the run's worktree is the PR head, read only. Its inputs are `.agent-work/<TASK-KEY>/diff.patch`, `.agent-work/<TASK-KEY>/pr-comments.md` (comments already on the PR), `.agent-work/<TASK-KEY>/implement-task.md` (the linked implement task's Analyze sub-task: What/Why/Analyze), and the review sub-task's What/Why from the prompt. `pr-comments.md` exists only when the board can read the PR (`CODE_HOST=gh`); without it, use the diff the human gives you. No fallback.
 - **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. On a re-review, refresh that line. No line when the prompt has none.
 
 ## Process
 1. **Read the source.** Design: summarize the acceptance criteria from the BA docs — read the original source, not just the design. Plan: read PLAN.md as a tough reviewer; do not edit it. Code: read the code around each change, not only the diff.
+   - **Code, mode peer:** read `implement-task.md` to know what the task asked for, then `pr-comments.md` before writing anything. Do not repeat a point already on the PR; if you agree with one, refer to it as "as @<author> noted" (with its `file:line`). Check whether each earlier comment was addressed and say so — a resolved point is not a finding.
 2. **Check** the target against the checklist below. Design: each item Pass / Fail / Unclear.
 3. **Draft** a comment with severity for every Fail / Unclear item (design, plan) or every finding (code).
 
@@ -82,7 +83,9 @@ Target `code`:
 Severity: Blocker / Major / Minor / Nit. No issues → write "No comments" (design, plan) or "No findings" (code).
 Only report findings you can tie to a specific line of code; no generic concerns (code).
 
-**Re-review:** when the prompt says this is a re-review, `review-<target>.md` holds the old findings and `changes/` holds the diff since that review. Check each old finding against `changes/` and mark it **Resolved** or **Still open** in a `## Re-review` section; then review the changes themselves. Read the full files when the diff is not enough. For `target=code`, `changes/` holds only `PLAN.md` when it changed: re-read the full current `diff.patch` instead. Do not rewrite the earlier sections — refresh only the `based-on` line.
+**Re-review:** when the prompt says this is a re-review, `review-<target>.md` holds the old findings and `changes/` holds the diff since that review. Check each old finding against `changes/` and mark it **Resolved** or **Still open** in a `## Re-review` section; then review the changes themselves. Read the full files when the diff is not enough. For `target=code`, `changes/` holds only `PLAN.md` when it changed: read the current `diff.patch` instead. Do not rewrite the earlier sections — refresh only the `based-on` line.
+
+**Re-review of a PR:** when the prompt says `previous-findings.md` exists, read it first. Put `## Re-review` before `## Findings` / `## Drafted comments`: one row per old finding — `#`, `Status` (`Resolved` / `Still open` / `Not applicable`), `Evidence` (`file:line`, or why it is gone). Mark every old finding before writing a new one. A still-open finding keeps its old row; do not repeat it in `## Findings`. When the prompt says `diff.patch` is the full PR diff (force-push, or a forced same-head run), review it as a first review and still mark the old findings in `## Re-review`.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.

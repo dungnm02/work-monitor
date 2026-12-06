@@ -107,6 +107,15 @@ test('timeBadge: priority order and level = worst', () => {
   assert.equal(b.label, 'OE 8h · hạn T2 · quá hạn');
 });
 
+test('timeBadge: card flags show on the chip, also without time data', () => {
+  const noLink = { id: 'no-implement-link', level: 'warn' as const, text: 'Thiếu liên kết relates to tới task implement' };
+  assert.deepEqual(timeBadge({ column: 'todo', flags: [noLink] }, { today: TODAY }), { text: '', label: noLink.text, level: 'warn', flags: [noLink] });
+  assert.equal(timeBadge({ column: 'todo', oe: 8, flags: [noLink] }, { today: TODAY })!.label, `OE 8h · ${noLink.text}`, 'appended to the time text');
+  const b = badge({ flags: [noLink] })!;
+  assert.deepEqual(b.flags, [noLink]);
+  assert.equal(b.level, 'warn');
+});
+
 test('capacity: totals, Done counted in committed/logged but not remaining', () => {
   const cards = [
     { column: 'doing', oe: 8, logged: 2, remaining: 6 },

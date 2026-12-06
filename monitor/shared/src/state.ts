@@ -22,6 +22,18 @@ export type Phase = z.infer<typeof PhaseSchema>;
 export const ProposalSchema = z.object({ issue: z.string(), label: z.string(), to: z.string() }).passthrough();
 export type Proposal = z.infer<typeof ProposalSchema>;
 
+// A reason shown on the time chip (tooltip, and the first one in the chip text).
+export const FlagSchema = z.object({ id: z.string(), level: z.enum(['plain', 'info', 'warn', 'danger']), text: z.string() }).passthrough();
+export type Flag = z.infer<typeof FlagSchema>;
+
+// A description field a due sub-task is missing (docs/13 §3): warn still runs, block does not.
+export const MissingItemSchema = z.object({ field: z.string(), level: z.enum(['warn', 'block']), reason: z.string() });
+export type MissingItem = z.infer<typeof MissingItemSchema>;
+
+// One due sub-task of a card whose description misses fields.
+export const MissingSchema = z.object({ issue: z.string(), label: z.string(), url: z.string().nullish(), items: z.array(MissingItemSchema) });
+export type Missing = z.infer<typeof MissingSchema>;
+
 // Agent docs are files (open in the doc dialog); Jira/Confluence links are external (http(s) only, checked by the UI).
 // source 'context' marks a cached task-context file (file under context/); its href is the original page, or null.
 // stale (agent docs only, server.js): the reason a based-on input changed since this doc was written (docs/09 §2.7).
@@ -36,7 +48,7 @@ export const TimeBadgeSchema = z
     text: z.string(),
     label: z.string(),
     level: z.string(),
-    flags: z.array(z.object({ id: z.string(), level: z.string(), text: z.string() }).passthrough()),
+    flags: z.array(FlagSchema),
   })
   .passthrough()
   .nullable();
@@ -57,6 +69,14 @@ export const CardSchema = z
     // Review cards only: what is reviewed (design page or PR code), and the parent Task Review.
     reviewKind: z.enum(['design', 'code']).nullish(),
     parentKey: z.string().nullish(),
+    // Review cards only: the task this review is for, from its first relates-to link (docs/13 §4); null without one.
+    implementKey: z.string().nullish(),
+    // Review cards only: the pull-request link in the review sub-task's PR section (docs/13 §5.1); null without one.
+    pr: z.string().nullish(),
+    // Warnings the board computed for the card (the time chip shows them).
+    flags: z.array(FlagSchema).optional(),
+    // Due sub-tasks whose description misses a required field (docs/13 §3). [] / absent = nothing missing.
+    missing: z.array(MissingSchema).optional(),
     phases: z.array(PhaseSchema),
     // The task's own status on Jira (the parent in the transition dialog).
     statusCategory: z.enum(['new', 'indeterminate', 'done']).optional(),
@@ -176,6 +196,8 @@ export const RunnerInfoSchema = z.union([
       repo: z.string().nullish(),
       harness: z.string().nullish(),
       reviewHarness: z.string().nullish(),
+      // CODE_HOST: 'gh' can read a PR link, 'none' falls back to a hand-typed branch (docs/13 §5.1 step 5).
+      codeHost: z.string().optional(),
       harnesses: z.array(z.string()).optional(),
       harnessInfo: z.record(z.string(), z.unknown()).optional(),
       actions: z.array(z.object({ id: z.string(), label: z.string(), skill: z.string() }).passthrough()).optional(),
