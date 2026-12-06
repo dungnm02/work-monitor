@@ -1,4 +1,4 @@
-// Schemas for GET /api/state and the SSE stream. Field types follow monitor/lib/board.js (buildBoard) and server.js (state()).
+// Schemas for GET /api/state and the SSE stream. Field types follow monitor/server/src/board/board.ts (buildBoard) and server.js (state()).
 // Objects are .passthrough(): a field the server adds later must not blank the board. Fields the server may omit are optional.
 import { z } from 'zod';
 
@@ -82,7 +82,7 @@ export const CardSchema = z
     loggedTotal: hours,
     due: z.string().nullish(),
     start: z.string().nullish(),
-    analyzerSize: z.number().nullish(),
+    analyzerSize: z.string().nullish(),
     analyzed: z.boolean().optional(),
     time: TimeBadgeSchema.optional(),
     stall: StallSchema.optional(),
