@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } from '../src/board/board.ts';
+import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf, typicalDuration } from '../src/board/board.ts';
 import { gitCli } from '../src/services/vcs/git-cli.ts';
 import { suggestAction } from '../src/runner/index.ts';
 import type { Board, BoardEvent, Card, RawIssue, Sprint, StatusCategory } from '../src/board/board.ts';
@@ -80,7 +80,8 @@ test('permission notification is urgent; skill status sets step and blocked', ()
   assert.equal(c['ABC-102']!.step, 'P7');
   assert.equal(c['ABC-102']!.mode, 'write');
   assert.equal(c['ABC-103']!.blocked, true);
-  assert.equal(c['ABC-105']!.column, 'others');
+  assert.equal(c['ABC-105']!.column, 'doing');
+  assert.deepEqual(c['ABC-105']!.waiting, { reason: 'Wait for PR review', since: '2026-11-29T10:00:00Z' });
 });
 
 test('idle notification after Stop keeps the skill step; permission notification still wins', () => {
@@ -282,6 +283,55 @@ test('usage-limit run-end -> you, not blocked, reset text verbatim', () => {
   assert.deepEqual([c['ABC-102']!.blocked, c['ABC-102']!.reason], [false, 'Hết quota harness — thử lại sau']);
 });
 
+test('typical duration: median of the last 10 successful runs of one action; fewer than 3 -> null', () => {
+  const run = (task: string, start: string, end: string, extra: Record<string, unknown> = {}): BoardEvent[] => [
+    { ts: start, task, event: 'run-start', action: 'implement', harness: 'claude' },
+    { ts: end, task, event: 'run-end', action: 'implement', harness: 'claude', exitCode: 0, ...extra },
+  ];
+  const three = [
+    ...run('ABC-201', '2026-11-29T10:00:00Z', '2026-11-29T10:00:10Z'),
+    ...run('ABC-202', '2026-11-29T10:00:00Z', '2026-11-29T10:00:40Z'),
+    ...run('ABC-203', '2026-11-29T10:00:00Z', '2026-11-29T10:00:30Z'),
+  ];
+  assert.equal(typicalDuration(three, 'implement'), 30000);
+  assert.equal(typicalDuration(three, 'plan'), null, 'other action');
+  assert.equal(typicalDuration(three.slice(0, 4), 'implement'), null, '2 samples');
+  const skipped = [
+    ...three,
+    ...run('ABC-204', '2026-11-29T10:00:00Z', '2026-11-29T10:00:01Z', { exitCode: 1 }),
+    ...run('ABC-205', '2026-11-29T10:00:00Z', '2026-11-29T10:00:02Z', { canceled: true }),
+    ...run('ABC-206', '2026-11-29T10:00:00Z', '2026-11-29T10:00:02Z', { timedOut: true }),
+  ];
+  assert.equal(typicalDuration(skipped, 'implement'), 30000, 'failed, canceled and timed-out runs are not samples');
+  const many = Array.from({ length: 12 }, (_, i) => run(`ABC-3${String(i).padStart(2, '0')}`, '2026-11-29T10:00:00Z', `2026-11-29T10:00:${String(i + 1).padStart(2, '0')}Z`)).flat();
+  assert.equal(typicalDuration(many, 'implement'), 7500, 'last 10 samples only: 3..12 s -> 7.5 s');
+});
+
+test('lastRun: newest run-end per card with outcome, last step, reason/hint and next/output', () => {
+  const start = (task: string, ts: string): BoardEvent => ({ ts, task, event: 'run-start', action: 'implement', harness: 'claude' });
+  const events: BoardEvent[] = [
+    start('ABC-101', '2026-11-29T10:00:00Z'),
+    { ts: '2026-11-29T10:03:00Z', task: 'ABC-101', event: 'run-end', action: 'implement', harness: 'claude', exitCode: 0, statusMtime: '2026-11-29T10:02:00Z', status: { status: 'needs-human', next: 'review', output: 'PLAN.md' }, steps: [{ step: 1, of: 4 }, { step: 2, of: 4 }] },
+    start('ABC-101', '2026-11-29T10:10:00Z'),
+    { ts: '2026-11-29T10:12:00Z', task: 'ABC-101', event: 'run-end', action: 'implement', harness: 'claude', exitCode: 1, failReason: 'Hết quota harness', failHint: 'Đăng nhập lại CLI claude rồi chạy lại', steps: [{ step: 3, of: 4 }] },
+    start('ABC-102', '2026-11-29T10:00:00Z'),
+    { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-end', action: 'plan', exitCode: 0 },
+    { ts: '2026-11-29T10:06:00Z', task: 'ABC-103', event: 'run-end', action: 'analyze', exitCode: 1, canceled: true },
+    start('ABC-104', '2026-11-29T10:00:00Z'),
+    { ts: '2026-11-29T10:06:00Z', task: 'ABC-104', event: 'run-end', action: 'analyze', exitCode: 1, failReason: 'boom' },
+  ];
+  const c = Object.fromEntries(board(events).cards.map((x) => [x.key, x]));
+  assert.deepEqual(c['ABC-101']!.lastRun, {
+    action: 'implement', harness: 'claude', startedAt: '2026-11-29T10:10:00Z', endedAt: '2026-11-29T10:12:00Z',
+    outcome: 'failed', steps: { step: 3, of: 4 }, reason: 'Hết quota harness', hint: 'Đăng nhập lại CLI claude rồi chạy lại', next: null, output: null,
+  });
+  assert.equal(c['ABC-102']!.lastRun?.outcome, 'done');
+  assert.equal(c['ABC-102']!.lastRun?.steps, null);
+  assert.equal(c['ABC-103']!.lastRun?.outcome, 'canceled');
+  assert.equal(c['ABC-104']!.lastRun?.outcome, 'failed');
+  assert.equal(c['ABC-105']!.lastRun, null, 'never ran');
+});
+
 test('local events promote a Jira To Do task (Jira lags behind)', () => {
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'move', column: 'doing' }]);
   assert.equal(col(b, 'ABC-102'), 'doing');
@@ -289,20 +339,72 @@ test('local events promote a Jira To Do task (Jira lags behind)', () => {
 
 test('WIP: 3rd card is blocked, moves inside the WIP area are fine', () => {
   const b = board();
-  assert.equal(canMove(b, 'ABC-102', 'doing').ok, false);
+  const refused = canMove(b, 'ABC-102', 'doing');
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, 'Đã đủ 2 slot. Xong hoặc đánh dấu 1 việc "đang chờ" trước.');
   assert.equal(canMove(b, 'ABC-101', 'you').ok, true);
-  assert.equal(canMove(b, 'ABC-102', 'others').ok, true);
+  assert.equal(canMove(b, 'ABC-102', 'done').ok, true);
 });
 
 test('WIP: at most one review even when a slot is free', () => {
   const issues = mock.issues.map((i) => (i.key === 'ABC-101' ? { ...i, statusCategory: 'new' as const } : i));
-  const extraReview: RawIssue = { key: 'ABC-120', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'indeterminate' };
-  const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-120', event: 'move', column: 'others' }], [...issues, extraReview]);
+  const extraReview: RawIssue = { key: 'ABC-120', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'new' };
+  const b = board([], [...issues, extraReview]);
   assert.equal(b.wip.slots, 1);
   const r = canMove(b, 'ABC-120', 'doing');
   assert.equal(r.ok, false);
   assert.match(r.reason!, /review/i);
   assert.equal(canMove(b, 'ABC-102', 'doing').ok, true);
+});
+
+test('wait on/off: from todo or ai it parks in doing, from you or doing it stays', () => {
+  const waitOn = (task: string, ts: string, reason?: string): BoardEvent => ({ ts, task, event: 'wait', on: true, ...(reason !== undefined && { reason }) });
+  const waitOff = (task: string, ts: string): BoardEvent => ({ ts, task, event: 'wait', on: false });
+  const cardOf = (events: BoardEvent[], key = 'ABC-102') => board(events).cards.find((c) => c.key === key)!;
+
+  let c = cardOf([waitOn('ABC-102', '2026-11-29T10:00:00Z', 'Chờ BA trả lời')]);
+  assert.deepEqual([c.column, c.waiting], ['doing', { reason: 'Chờ BA trả lời', since: '2026-11-29T10:00:00Z' }]);
+  c = cardOf([waitOn('ABC-102', '2026-11-29T10:00:00Z', '  ')]);
+  assert.equal(c.waiting?.reason, 'Chờ người khác', 'blank reason falls back');
+
+  c = cardOf([waitOn('ABC-102', '2026-11-29T10:00:00Z'), waitOff('ABC-102', '2026-11-29T10:05:00Z')]);
+  assert.deepEqual([c.column, c.waiting], ['doing', null], 'wait off keeps the column');
+
+  c = cardOf([
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-103', event: 'prompt' },
+    waitOn('ABC-103', '2026-11-29T10:05:00Z'),
+  ], 'ABC-103');
+  assert.equal(c.column, 'doing', 'from ai it parks in doing');
+
+  c = cardOf([
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-103', event: 'Stop' },
+    waitOn('ABC-103', '2026-11-29T10:05:00Z'),
+  ], 'ABC-103');
+  assert.deepEqual([c.column, c.waiting?.reason], ['you', 'Chờ người khác'], 'from you it stays');
+});
+
+test('wait is cleared by a later prompt, run-start, or a move to done / todo', () => {
+  const waited: BoardEvent = { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'wait', on: true, reason: 'Chờ review' };
+  const check = (event: BoardEvent, column: string) => {
+    const c = board([waited, event]).cards.find((x) => x.key === 'ABC-102')!;
+    assert.deepEqual([c.column, c.waiting], [column, null]);
+  };
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'prompt' }, 'ai');
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-start', action: 'analyze', harness: 'claude' }, 'ai');
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'move', column: 'done' }, 'done');
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'move', column: 'todo' }, 'todo');
+});
+
+test('legacy move to the removed others column parks the card waiting, never fails', () => {
+  const c = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'move', column: 'others' }]).cards.find((x) => x.key === 'ABC-102')!;
+  assert.deepEqual([c.column, c.waiting], ['doing', { reason: 'Chờ người khác', since: '2026-11-29T10:00:00Z' }]);
+});
+
+test('waiting cards free a WIP slot and sort last inside their column', () => {
+  const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'wait', on: true, reason: 'Chờ BA' }]);
+  assert.equal(b.wip.slots, 1, 'the waiting card is not counted');
+  assert.equal(canMove(b, 'ABC-102', 'doing').ok, true);
+  assert.deepEqual(b.cards.filter((c) => c.column === 'doing').map((c) => c.key), ['ABC-111', 'ABC-101']);
 });
 
 test('"Chờ bạn" priority: blocked > approvals > rest', () => {

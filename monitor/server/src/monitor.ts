@@ -2,7 +2,7 @@
 import type { ServerResponse } from 'node:http';
 import { declPath, declSummary, readDeclarations } from '../../lib/harness-decl.js';
 import { appendEvent, readEvents } from '../../lib/events.js';
-import { buildBoard, phaseFor, stallInfo, type BoardEvent, type Card, type RawIssue } from './board/board.ts';
+import { buildBoard, phaseFor, stallInfo, typicalDuration, type BoardEvent, type Card, type RawIssue } from './board/board.ts';
 import { descriptionSections } from './board/description.ts';
 import { calibration, capacity, daysOffFor, failedOutboxIds as restoredOutboxIds, localDate, timeBadge, weekOf } from './board/time.ts';
 import type { Config } from './config.ts';
@@ -42,9 +42,10 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   let lastJson = '';
   let lastState: ReturnType<typeof buildState> | null = null;
   const clients = new Set<ServerResponse>();
+  let boardEvents: BoardEvent[] = []; // newest events, so a running row can carry its action's typical duration
 
   const runnerConfig = config.runner;
-  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, codeHost, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
+  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, codeHost, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast(), typicalMsFor: (action) => typicalDuration(boardEvents, action) });
 
   // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
   // The core joins the Jira part with the pages of every link the DocSource can read.
@@ -126,6 +127,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   function buildState() {
     // The JSON boundary: events.jsonl lines are trusted to the shape the board reads (a corrupt line is skipped on read).
     const events = readEvents(config.eventsPath) as BoardEvent[];
+    boardEvents = events;
     const board = buildBoard({ ...jira, events, classifyOpts: config.classify, jiraBase: config.jiraBaseUrl, wip: config.wip, confluenceHost: (url) => docs.canRead(url) });
     const failures = adapter.failures?.(events) ?? [];
     const failureRows = failures.map((f) => ({ ...f, text: failureText(f) }));
@@ -172,6 +174,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
         const r = running.find((x) => x.key === c.key);
         c.silent = !!(r && r.silent);
         c.lastOutputAt = r ? r.lastOutputAt : null;
+        if (r) c.progress = { action: r.action, harness: r.harness, startedAt: r.startedAt, steps: r.steps, typicalMs: r.typicalMs };
       }
     }
     return {

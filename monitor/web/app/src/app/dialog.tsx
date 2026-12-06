@@ -24,6 +24,7 @@ export type DialogRequest =
   | { kind: 'card'; key: string }
   | { kind: 'doc'; key: string; file: string }
   | { kind: 'log'; key: string }
+  | { kind: 'progress'; key: string }
   | { kind: 'diff'; key: string }
   | { kind: 'report' }
   | { kind: 'worklog'; key: string; date?: string }
@@ -39,6 +40,7 @@ const TITLES: Record<DialogKind, string> = {
   card: 'Tổng quan',
   doc: 'Tài liệu',
   log: 'Log',
+  progress: 'Tiến độ',
   diff: 'Diff',
   report: 'Báo cáo',
   worklog: 'Log giờ',
@@ -74,6 +76,7 @@ const DIALOGS: { [K in DialogKind]: ComponentType<DialogProps<K>> } = {
   card: lazy(() => import('../features/card').then((m) => ({ default: m.CardDialog }))),
   doc: lazy(() => loadDoc().then((m) => ({ default: m.DocDialog }))),
   log: lazy(() => import('../features/log').then((m) => ({ default: m.LogDialog }))),
+  progress: lazy(() => import('../features/progress').then((m) => ({ default: m.ProgressDialog }))),
   diff: lazy(() => import('../features/diff').then((m) => ({ default: m.DiffDialog }))),
   report: lazy(() => import('../features/report').then((m) => ({ default: m.ReportDialog }))),
   worklog: lazy(() => import('../features/worklog').then((m) => ({ default: m.WorklogDialog }))),
@@ -186,7 +189,7 @@ function drawerTabs(key: string, card: Card | undefined): DrawerTab[] {
   const file = card?.docs.map((d) => (typeof d.file === 'string' ? d.file : null)).find((f) => f !== null);
   const tabs: DrawerTab[] = [{ kind: 'card', label: 'Tổng quan', request: { kind: 'card', key } }];
   if (file) tabs.push({ kind: 'doc', label: 'Tài liệu', request: { kind: 'doc', key, file } });
-  if (card?.hasLog) tabs.push({ kind: 'log', label: 'Log', request: { kind: 'log', key } });
+  if (card?.running || card?.lastRun || card?.hasLog) tabs.push({ kind: 'progress', label: 'Tiến độ', request: { kind: 'progress', key } });
   if (card?.worktree || card?.hasPatch) tabs.push({ kind: 'diff', label: 'Diff', request: { kind: 'diff', key } });
   tabs.push({ kind: 'worklog', label: 'Giờ', request: { kind: 'worklog', key } });
   return tabs;

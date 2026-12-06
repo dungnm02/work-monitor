@@ -34,7 +34,7 @@ test('ensureRepo: creates the repo, the .gitignore and the local identity; a sec
   const dir = tmp();
   assert.equal(ensureRepo(dir), true);
   assert.ok(fs.existsSync(path.join(dir, '.git')));
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl', 'progress.jsonl']);
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   assert.equal(git(dir, 'config', 'user.email'), 'work-monitor');
   assert.equal(ensureRepo(dir), false);
@@ -44,7 +44,7 @@ test('ensureRepo: an existing .gitignore keeps its own lines and gets only the m
   const dir = tmp();
   write(dir, '.gitignore', 'node_modules/\nruns/');
   ensureRepo(dir);
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl']);
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl', 'progress.jsonl']);
 });
 
 test('ensureRepo: a .git file pointing to an outer repo is replaced, and the outer repo is untouched', () => {
@@ -112,11 +112,12 @@ test('commitAll: sha on a change, null when nothing changed, ignored files never
   assert.notEqual(second, first);
 });
 
-test('commitAll: runner bookkeeping (sessions.json, status.jsonl) is never committed', () => {
+test('commitAll: runner bookkeeping (sessions.json, status.jsonl, progress.jsonl) is never committed', () => {
   const dir = tmp();
   ensureRepo(dir);
   write(dir, 'sessions.json', '{}\n');
   write(dir, 'status.jsonl', '{}\n');
+  write(dir, 'progress.jsonl', '{"step":1,"of":2,"label":"x"}\n');
   write(dir, 'a.md', 'a\n');
   commitAll(dir, 'run 1 · analyze');
   assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort(), ['.gitignore', 'a.md']);

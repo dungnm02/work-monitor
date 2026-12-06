@@ -5,7 +5,7 @@ import { canMove } from '../board/board.ts';
 import { cardWorklogs, DATE_RE, dayDrafts, draftHours, jiraStarted, localDate, logDates } from '../board/time.ts';
 import { appendEvent, readEvents } from '../../../lib/events.js';
 import { KEY_RE } from '../runner/actions.ts';
-import { DATE_REASON, HOURS_REASON, KEY_REASON, MoveBody, OutboxBody, REMAINING_REASON, SUB_TASK_REASON, TransitionBody, WorklogBody } from '../../../shared/src/api.ts';
+import { DATE_REASON, HOURS_REASON, KEY_REASON, MoveBody, OutboxBody, REMAINING_REASON, SUB_TASK_REASON, TransitionBody, WaitBody, WorklogBody } from '../../../shared/src/api.ts';
 import { getRoute, messageOf, postRoute, send, type Ctx, type Route } from '../http/router.ts';
 
 const WORKLOG_EVENT_WARNING = 'Đã log vào Jira, nhưng không ghi được event — nháp có thể bị trùng';
@@ -132,6 +132,14 @@ export const jiraRoutes: Route[] = [
     const check = canMove(monitor.state(), body.key, body.column);
     if (!check.ok) return send(res, 409, check);
     appendEvent({ source: 'board', event: 'move', task: body.key, column: body.column }, config.eventsPath);
+    monitor.broadcast();
+    return send(res, 200, { ok: true });
+  }),
+  // Mark a card waiting for someone else (it frees its WIP slot) or stop waiting.
+  postRoute('/api/wait', WaitBody, ({ res, monitor, config }, body) => {
+    if (!monitor.state().cards.some((c) => c.key === body.key)) return send(res, 404, { ok: false, reason: `Không có thẻ ${body.key}` });
+    const reason = body.reason || 'Chờ người khác';
+    appendEvent({ source: 'board', event: 'wait', task: body.key, on: body.on, ...(body.on && { reason }) }, config.eventsPath);
     monitor.broadcast();
     return send(res, 200, { ok: true });
   }),

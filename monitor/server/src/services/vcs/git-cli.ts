@@ -142,8 +142,8 @@ async function diffAsync(dir: string, { base, exclude, timeoutMs }: DiffQuery & 
 
 const SHA_RE = /^[0-9a-f]{7,40}$/;
 // .git.broken-*: a repaired .git is renamed inside the task dir; never commit its old object store.
-// sessions.json holds harness session ids; status.jsonl is runner bookkeeping: neither is a version.
-const HISTORY_IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl'];
+// sessions.json holds harness session ids; status.jsonl / progress.jsonl are runner bookkeeping: neither is a version.
+const HISTORY_IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl', 'progress.jsonl'];
 
 // The task dir sits inside the FE repo's worktree: never let git walk up and commit there instead.
 const docGit = (dir: string, args: string[], opts: ExecFileSyncOptions = {}): string | Buffer => execFileSync('git', args, {
@@ -226,7 +226,7 @@ function ensureRepo(dir: string): boolean | { recreated: true } {
 function commitAll(dir: string, message: string): string | null {
   if (!docText(dir, ['status', '--porcelain']).trim()) return null;
   // Repos made before these files were ignored still track them: drop them from the index once.
-  docText(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', 'sessions.json', 'status.jsonl']);
+  docText(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', 'sessions.json', 'status.jsonl', 'progress.jsonl']);
   docText(dir, ['add', '-A']);
   docText(dir, ['commit', '-q', '-m', message]);
   return docText(dir, ['rev-parse', 'HEAD']).trim();

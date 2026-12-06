@@ -11,8 +11,8 @@ test.describe('review card', () => {
     await expect(card.locator('span', { hasText: /^Review code$/ })).toBeVisible();
 
     await card.getByRole('button', { name: /Chạy agent/ }).click();
-    // One agent action, then the Chuyển sang group with the five other columns.
-    await expect(page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem')).toHaveCount(5);
+    // One agent action, the Đang chờ group, then the Chuyển sang group with the four other columns.
+    await expect(page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem')).toHaveCount(4);
     await expect(page.getByRole('menuitem')).toHaveCount(6);
     await page.getByRole('menuitem').first().click();
 

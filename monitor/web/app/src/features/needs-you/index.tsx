@@ -28,20 +28,21 @@ export interface NeedItem {
 type Need = NeedTag & { action?: NeedAction };
 type Rule = (card: Card) => Need | null;
 
-const logAction = (card: Card) => (card.hasLog ? { label: 'Xem log', request: { kind: 'log' as const, key: card.key } } : undefined);
+const progressAction = (card: Card) =>
+  card.running || card.lastRun || card.hasLog ? { label: 'Xem tiến độ', request: { kind: 'progress' as const, key: card.key } } : undefined;
 // A row whose reasons offer no action opens the card drawer instead.
 const openCard = (card: Card): NeedAction => ({ label: 'Mở thẻ', request: { kind: 'card', key: card.key } });
 
 // Priority order: the first rule's reasons come first, then the next rule's, each in board order.
 const RULES: Rule[] = [
-  (c) => (c.urgent ? { tag: 'Agent hỏi quyền', tagClass: DANGER_TAG, action: logAction(c) } : null),
-  (c) => (c.silent || c.stall ? { tag: 'Có thể treo', tagClass: DANGER_TAG, action: logAction(c) } : null),
+  (c) => (c.urgent ? { tag: 'Agent hỏi quyền', tagClass: DANGER_TAG, action: progressAction(c) } : null),
+  (c) => (c.silent || c.stall ? { tag: 'Có thể treo', tagClass: DANGER_TAG, action: progressAction(c) } : null),
   (c) =>
     c.column === 'you'
       ? {
           tag: 'Đến lượt bạn',
           tagClass: YOU_TAG,
-          action: c.worktree ? { label: 'Xem diff', request: { kind: 'diff', key: c.key } } : logAction(c),
+          action: c.worktree ? { label: 'Xem diff', request: { kind: 'diff', key: c.key } } : progressAction(c),
         }
       : null,
   (c) =>

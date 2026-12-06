@@ -7,10 +7,10 @@ import { descriptionSections, missingFields, pullRequestUrl, type Missing, type 
 
 export { taskKeyFromBranch };
 
-export type Column = 'todo' | 'ai' | 'you' | 'doing' | 'others' | 'done';
+export type Column = 'todo' | 'ai' | 'you' | 'doing' | 'done';
 export type { Card };
 
-export const COLUMNS: Column[] = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
+export const COLUMNS: Column[] = ['todo', 'ai', 'you', 'doing', 'done'];
 const WIP_COLUMNS = new Set<string>(['ai', 'you', 'doing']);
 
 export type StatusCategory = 'new' | 'indeterminate' | 'done';
@@ -77,12 +77,21 @@ export interface BoardStatus {
   status?: string;
   step?: string | null;
   next?: string | null;
+  output?: string | null;
   skill?: string | null;
   mode?: string | null;
   target?: string | null;
   note?: string | null;
   size?: string | null;
   findings?: unknown;
+}
+
+// One progress.jsonl line on a run-end event: the numbered step, its mode's step count, the label, first-seen time.
+export interface BoardProgressStep {
+  step: number;
+  of: number;
+  label?: string;
+  at?: string;
 }
 
 // One line of events.jsonl (hook events, runner run-start / run-end, manual moves).
@@ -103,7 +112,13 @@ export interface BoardEvent {
   canceled?: boolean;
   exitCode?: number | null;
   limit?: { resets?: string | null } | null;
+  steps?: BoardProgressStep[];
+  failReason?: string;
+  failHint?: string;
   column?: string;
+  // wait: true marks the card waiting (reason shown, frees a WIP slot); false clears it.
+  on?: boolean;
+  reason?: string;
   // Outbox lines: the queued write, the line's failure event and a retry relation.
   id?: string;
   newId?: string;
@@ -124,16 +139,46 @@ interface StatusFields {
   size: string | null;
 }
 
+// A card waiting for someone else: why, and since when. It keeps its column but frees a WIP slot.
+export interface Waiting {
+  reason: string;
+  since: string;
+  [field: string]: unknown;
+}
+
 // What an event implies for its card: the column, the reason shown, and the status fields it carried.
+// waiting: undefined inherits the previous value; null clears it; an object sets it.
 export interface Implied extends Partial<StatusFields> {
   column: string;
   reason: string;
   urgent?: boolean;
   blocked?: boolean;
   stepAt?: string;
+  waiting?: Waiting | null;
 }
 
 type TaskState = Implied & { ts: string; repo?: string | null };
+
+// What the card shows about its newest run-end: outcome, the last step reached, and the status line's next/output.
+interface RunEndState {
+  action: string;
+  harness: string | null;
+  startedAt: string | null;
+  endedAt: string;
+  outcome: string;
+  steps: { step: number; of: number } | null;
+  reason?: string;
+  hint?: string;
+  next: string | null;
+  output: string | null;
+  [field: string]: unknown;
+}
+
+interface RunStart {
+  action?: string;
+  harness?: string;
+  ts: string;
+}
 
 export interface Board {
   sprint: Sprint | null;
@@ -244,7 +289,7 @@ const LEGACY_EVENTS: Record<string, string> = { UserPromptSubmit: 'prompt', Noti
 function columnFromEvent(ev: EventLike): Implied | null {
   switch (LEGACY_EVENTS[ev.event] || ev.event) {
     case 'prompt':
-      return { column: 'ai', reason: 'AI đang chạy' };
+      return { column: 'ai', reason: 'AI đang chạy', waiting: null };
     case 'waiting': {
       const permission = ev.permission !== undefined ? !!ev.permission : /permission|quyền/i.test(ev.message || '');
       return { column: 'you', reason: permission ? 'AI đang xin quyền' : 'AI đang chờ bạn', urgent: permission };
@@ -252,16 +297,20 @@ function columnFromEvent(ev: EventLike): Implied | null {
     case 'stop':
       return fromStatus(ev);
     case 'run-start':
-      return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}` };
+      return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}`, waiting: null };
     case 'run-end':
       if (ev.status && ev.status.status) return fromStatus(ev);
       if (ev.timedOut) return { column: 'you', reason: `Quá thời gian — đã dừng ${ev.action}`, blocked: true };
       if (ev.canceled) return { column: 'you', reason: `Đã huỷ ${ev.action}` };
-      if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem log` };
+      if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem Tiến độ` };
       if (ev.limit) return { column: 'you', reason: `Hết quota harness — ${ev.limit.resets ? `reset ${ev.limit.resets}` : 'thử lại sau'}` };
-      return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem log`, blocked: true };
-    case 'move':
-      return { column: ev.column as string, reason: 'Bạn chuyển tay' };
+      return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem Tiến độ`, blocked: true };
+    case 'move': {
+      const column = ev.column as string;
+      // Old events.jsonl still holds moves to the removed column: park the card waiting instead of failing.
+      if (column === 'others') return { column: 'doing', reason: 'Chờ người khác', waiting: { reason: 'Chờ người khác', since: ev.ts || '' } };
+      return { column, reason: 'Bạn chuyển tay', ...((column === 'done' || column === 'todo') && { waiting: null }) };
+    }
     default:
       return null;
   }
@@ -270,16 +319,18 @@ function columnFromEvent(ev: EventLike): Implied | null {
 // A Stop event may carry the skill's status line (written during this run).
 function fromStatus(ev: EventLike): Implied {
   const s = ev.status;
-  if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng' };
+  if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng', waiting: null };
   const base = statusFields(s);
   switch (s.status) {
-    case 'waiting-others':
-      return { ...base, column: 'others', reason: s.next || 'Chờ người khác' };
+    case 'waiting-others': {
+      const reason = s.next || 'Chờ người khác';
+      return { ...base, column: 'doing', reason, waiting: { reason, since: ev.ts || '' } };
+    }
     case 'blocked':
     case 'failed':
-      return { ...base, column: 'you', reason: s.note || s.next || 'Bị kẹt', blocked: true };
+      return { ...base, column: 'you', reason: s.note || s.next || 'Bị kẹt', blocked: true, waiting: null };
     default: // done | needs-human
-      return { ...base, column: 'you', reason: s.next || 'AI đã xong' };
+      return { ...base, column: 'you', reason: s.next || 'AI đã xong', waiting: null };
   }
 }
 
@@ -290,6 +341,37 @@ function statusFields(s: BoardStatus): StatusFields {
   return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null, target, findings: s.findings || null, size: s.size || null };
 }
 
+// The last step the run-end's progress list holds (ordered by step), with its mode's step count.
+function lastStepOf(steps: BoardProgressStep[] | undefined): { step: number; of: number } | null {
+  if (!Array.isArray(steps)) return null;
+  let best: { step: number; of: number } | null = null;
+  for (const s of steps) {
+    const step = Number(s?.step);
+    const of = Number(s?.of);
+    if (!Number.isInteger(step) || !Number.isInteger(of) || step < 1 || of < step) continue;
+    if (!best || step >= best.step) best = { step, of };
+  }
+  return best;
+}
+
+// One run-end event -> the card's lastRun. A status line wins; failReason covers a failed run without one.
+function runEndState(ev: BoardEvent, start: RunStart | undefined): RunEndState {
+  const status = ev.status && ev.status.status ? ev.status : null;
+  const outcome = status?.status || (ev.failReason ? 'failed' : ev.canceled ? 'canceled' : ev.exitCode === 0 ? 'done' : 'failed');
+  return {
+    action: ev.action || start?.action || '',
+    harness: ev.harness || start?.harness || null,
+    startedAt: start?.ts ?? null,
+    endedAt: ev.ts,
+    outcome,
+    steps: lastStepOf(ev.steps),
+    ...(ev.failReason ? { reason: ev.failReason } : {}),
+    ...(ev.failHint ? { hint: ev.failHint } : {}),
+    next: status?.next || null,
+    output: status?.output || null,
+  };
+}
+
 // Interactive session that stays "AI đang chạy" after its last prompt for stallMin minutes -> { minutes }, else null.
 // Only a hook prompt counts: runner runs ('▶ …') have their own silence warning, and a manual move to 'ai' is not a prompt.
 function stallInfo(card: { column?: string; reason?: string | null; since?: string | null } | null | undefined, nowMs: number, stallMin: number): { minutes: number } | null {
@@ -298,6 +380,30 @@ function stallInfo(card: { column?: string; reason?: string | null; since?: stri
   if (!Number.isFinite(since)) return null;
   const minutes = (nowMs - since) / 60000;
   return minutes >= stallMin ? { minutes: Math.floor(minutes) } : null;
+}
+
+// Median duration of an action's last 10 successful runs (exit 0, not canceled / timed out), pairing each
+// run-end with the run-start of the same task. Fewer than 3 samples -> null (too noisy to show).
+function typicalDuration(events: BoardEvent[], action: string): number | null {
+  const starts = new Map<string, { ts: string; action?: string }>(); // task -> its latest run-start
+  const samples: number[] = [];
+  for (const ev of events) {
+    if (!ev || !ev.task || !ev.ts) continue;
+    if (ev.event === 'run-start') {
+      starts.set(ev.task, { ts: ev.ts, action: ev.action });
+      continue;
+    }
+    if (ev.event !== 'run-end' || ev.action !== action) continue;
+    const start = starts.get(ev.task);
+    starts.delete(ev.task); // one run-end per run-start
+    if (!start || start.action !== action || ev.canceled || ev.timedOut || ev.exitCode !== 0) continue;
+    const ms = Date.parse(ev.ts) - Date.parse(start.ts);
+    if (Number.isFinite(ms) && ms >= 0) samples.push(ms);
+  }
+  if (samples.length < 3) return null;
+  const last = samples.slice(-10).sort((a, b) => a - b);
+  const mid = Math.floor(last.length / 2);
+  return Math.round(last.length % 2 ? last[mid]! : (last[mid - 1]! + last[mid]!) / 2);
 }
 
 interface BuildBoardInput {
@@ -325,7 +431,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
   const lastPrompt = new Map<string, string>();
   const lastCwd = new Map<string, string>();
   const lastStatus = new Map<string, { fields: StatusFields; mtime: string }>(); // task -> newest status line seen, for Stops / run-ends without one
-  const lastRun = new Map<string, { action?: string; ts: string }>(); // task -> newest run-start (the action the runner started)
+  const lastRun = new Map<string, RunStart>(); // task -> newest run-start (the action the runner started)
+  const lastRunEnd = new Map<string, RunEndState>(); // task -> newest run-end, for the card's lastRun
   const ranPlan = new Set<string>(); // tasks with a run-start of plan: the design was accepted before planning
   // shortcut: events carry only the last status line of a run, so a chained run can miss the size; upgrade by reading status.jsonl.
   const analyzerSize = new Map<string, { size: string; mtime: string }>(); // task -> from requirement-analyzer, kept after later skills
@@ -337,7 +444,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (ev.event === 'prompt' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
     if (ev.event === 'run-start') {
       const run = lastRun.get(ev.task);
-      if (!run || ev.ts >= run.ts) lastRun.set(ev.task, { action: ev.action, ts: ev.ts });
+      if (!run || ev.ts >= run.ts) lastRun.set(ev.task, { action: ev.action, harness: ev.harness, ts: ev.ts });
       if (ev.action === 'plan') ranPlan.add(ev.task);
     }
     const ends = ev.event === 'stop' || ev.event === 'run-end';
@@ -358,6 +465,31 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (ends && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < (lastPrompt.get(ev.task) as string)) {
       ev = { ...ev, status: null };
     }
+    if (ev.event === 'run-end') {
+      const prev = lastRunEnd.get(ev.task);
+      if (!prev || ev.ts >= prev.endedAt) lastRunEnd.set(ev.task, runEndState(ev, lastRun.get(ev.task)));
+    }
+    // The board's wait event moves no card by itself: it only sets or clears the waiting flag.
+    if (ev.event === 'wait') {
+      const prev = lastByTask.get(ev.task);
+      if (prev && ev.ts < prev.ts) continue;
+      if (ev.on === true) {
+        const reason = typeof ev.reason === 'string' && ev.reason.trim() ? ev.reason.trim() : 'Chờ người khác';
+        // From todo / ai it parks in doing; from you / doing it stays put.
+        const column = prev && (prev.column === 'you' || prev.column === 'doing') ? prev.column : 'doing';
+        lastByTask.set(ev.task, {
+          ...(prev ?? { column: 'doing', reason: '' }),
+          column,
+          reason,
+          waiting: { reason, since: ev.ts },
+          ts: ev.ts,
+          repo: ev.repo || prev?.repo || null,
+        });
+      } else if (prev) {
+        lastByTask.set(ev.task, { ...prev, waiting: null, ts: ev.ts });
+      }
+      continue;
+    }
     let implied = columnFromEvent(ev);
     if (!implied) continue;
     // No usable status now: keep the last known step / next / skill / mode (display only, never the column).
@@ -371,7 +503,11 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const prev = lastByTask.get(ev.task);
     // A non-urgent waiting notice right after a stop adds nothing; keep the richer stop details.
     if (ev.event === 'waiting' && !implied.urgent && prev && prev.column === 'you') continue;
-    if (!prev || ev.ts >= prev.ts) lastByTask.set(ev.task, { ...implied, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
+    if (!prev || ev.ts >= prev.ts) {
+      // waiting undefined = inherit; a prompt, run-start or a move to done/todo carries null.
+      const waiting = implied.waiting !== undefined ? implied.waiting : (prev?.waiting ?? null);
+      lastByTask.set(ev.task, { ...implied, waiting, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
+    }
   }
 
   const hours: HoursFn = (s) => (s == null ? null : s / 3600);
@@ -421,6 +557,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       column,
       statusCategory: issue.statusCategory,
       reason: extra.reason || null,
+      waiting: column === 'done' ? null : extra.waiting ?? null,
       step,
       stepLabel: (step && STEP_LABELS[step]) || null,
       phases,
@@ -464,6 +601,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       due: issue.due || null,
       start: issue.start || null,
       analyzerSize: analyzerSize.get(issue.key)?.size ?? null,
+      // The newest run-end of this card (server.ts buildState adds live `progress` while it runs).
+      lastRun: lastRunEnd.get(issue.key) ?? null,
     });
   }
 
@@ -612,7 +751,8 @@ function proposalsFor(phases: Phase[], phase: string | null, { column, parent, d
 const safeUrl = (u: unknown): string | null => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 
 function wipState(cards: Card[], { limit, reviewLimit }: WipConfig): Wip {
-  const inWip = cards.filter((c) => WIP_COLUMNS.has(c.column));
+  // A waiting card sits in a WIP column but frees its slot.
+  const inWip = cards.filter((c) => WIP_COLUMNS.has(c.column) && !c.waiting);
   const reviews = inWip.filter((c) => c.type === 'review').length;
   return { slots: inWip.length, reviews, limit, reviewLimit, over: inWip.length > limit || reviews > reviewLimit };
 }
@@ -624,7 +764,7 @@ function canMove(board: Pick<Board, 'cards' | 'wip'>, key: string, to: string): 
   if (!card) return { ok: false, reason: `Không có thẻ ${key}` };
   if (!WIP_COLUMNS.has(to) || WIP_COLUMNS.has(card.column)) return { ok: true };
   const { slots, reviews, limit, reviewLimit } = board.wip;
-  if (slots >= limit) return { ok: false, reason: `Đã đủ ${limit} slot. Xong hoặc chuyển 1 việc sang "Chờ người khác" trước.` };
+  if (slots >= limit) return { ok: false, reason: `Đã đủ ${limit} slot. Xong hoặc đánh dấu 1 việc "đang chờ" trước.` };
   if (card.type === 'review' && reviews >= reviewLimit) return { ok: false, reason: `Đã có ${reviewLimit} review đang mở. Tối đa ${reviewLimit} review cùng lúc.` };
   return { ok: true };
 }
@@ -639,6 +779,12 @@ function priority(card: { blocked?: boolean | null; urgent?: boolean | null; ste
 
 function sortCards(cards: Card[]): void {
   cards.sort((a, b) => {
+    // Group by column first: the rules below compare cards inside one column.
+    const ac = COLUMNS.indexOf(a.column as Column);
+    const bc = COLUMNS.indexOf(b.column as Column);
+    if (ac !== bc) return ac - bc;
+    // Waiting cards go last inside their column.
+    if (!!a.waiting !== !!b.waiting) return a.waiting ? 1 : -1;
     if (a.column === 'you' && b.column === 'you' && priority(a) !== priority(b)) return priority(a) - priority(b);
     if (a.since && b.since && a.since !== b.since) return a.since < b.since ? -1 : 1;
     return a.key.localeCompare(b.key, undefined, { numeric: true });
@@ -701,4 +847,4 @@ function staleOf(dir: string, file: string | null | undefined, newestCommit: (di
   return stale.length ? `dựa trên ${stale.join(', ')} cũ` : null;
 }
 
-export { WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, baLinks, confluenceUrls, staleOf };
+export { WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, baLinks, confluenceUrls, staleOf, typicalDuration };

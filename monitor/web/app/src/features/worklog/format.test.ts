@@ -33,9 +33,9 @@ describe('stepEnded (old board rule)', () => {
     expect(stepEnded(undefined, card('you'))).toBeNull();
   });
 
-  it('fires when an AI step hands over to you or others, but not for quota stops or urgent cards', () => {
+  it('fires when an AI step hands over to you or leaves a waiting card, but not for quota stops or urgent cards', () => {
     expect(stepEnded('ai', card('you'))).toBe('A-1|T');
-    expect(stepEnded('ai', card('others'))).toBe('A-1|T');
+    expect(stepEnded('ai', card('doing', { waiting: { reason: 'Chờ review', since: 'T' } }))).toBe('A-1|T');
     expect(stepEnded('ai', card('you', { reason: 'Hết quota harness — x' }))).toBeNull();
     expect(stepEnded('ai', card('you', { urgent: true }))).toBeNull();
   });

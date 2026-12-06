@@ -21,6 +21,15 @@ export const MoveBody = z.object({
   column: z.string({ error: INVALID_BODY }),
 }, { error: INVALID_BODY });
 
+export const WAIT_REASON = 'Lý do chờ tối đa 120 ký tự';
+
+// Mark a card waiting for someone else (or stop waiting). The reason is trimmed here; the route defaults it.
+export const WaitBody = z.object({
+  key: z.string({ error: INVALID_BODY }),
+  on: z.boolean({ error: INVALID_BODY }),
+  reason: z.string({ error: WAIT_REASON }).trim().max(120, { error: WAIT_REASON }).optional(),
+}, { error: INVALID_BODY });
+
 export const DaysOffBody = z.object({
   days: z.array(z.string({ error: DAYS_OFF_REASON }), { error: DAYS_OFF_REASON }),
 }, { error: DAYS_OFF_REASON });
@@ -84,6 +93,7 @@ export const SkillBody = z.object({
 }, { error: INVALID_BODY });
 
 export type MoveBody = z.infer<typeof MoveBody>;
+export type WaitBody = z.infer<typeof WaitBody>;
 export type DaysOffBody = z.infer<typeof DaysOffBody>;
 export type WorklogBody = z.infer<typeof WorklogBody>;
 export type TransitionBody = z.infer<typeof TransitionBody>;

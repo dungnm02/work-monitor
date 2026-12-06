@@ -17,6 +17,10 @@ function trackerLines(action: Action, access: AgentTrackerAccess | undefined, ke
 
 const HEADLESS = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
 
+// Written by the agent while it runs, read by the runner, never the skill's final status (docs/10 §5.4).
+const progressLine = (key: string): string =>
+  `Progress (Work Monitor): when you start each numbered step of your skill mode, append one JSON line {"step":<n>,"of":<total steps of this mode>,"label":"<what you are doing, max 60 chars, in Vietnamese>"} to .agent-work/${key}/progress.jsonl. Never edit earlier lines. Skip it when the mode has no numbered steps.`;
+
 // What a peer code review reads besides the diff (docs/13 §5.1 step 4). null = not a peer review.
 export interface PeerPrompt {
   pr?: { number: number; url: string; title: string; headSha: string | null } | null;
@@ -92,6 +96,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
   if (resume) {
     return [
       HEADLESS,
+      progressLine(key),
       resumeKey ? `Task key: ${key}` : '',
       ...current,
       note ? `Note from the human:\n${note}` : '',
@@ -124,6 +129,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
   ].filter((l) => l !== '') : [];
   return [
     HEADLESS,
+    progressLine(key),
     `Task key: ${key}`,
     `Task title: ${title || '(unknown)'}`,
     `Skill input: ${key} ${action.input}`,

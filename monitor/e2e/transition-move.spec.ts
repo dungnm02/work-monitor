@@ -1,7 +1,7 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 
-// Drag & drop of cards and the days-off boxes on /, against the mock adapter. The shared fixtures
-// (prepare-fixtures.ts) give ABC-101 in "Bạn đang làm" (doing), which can move to "Chờ người khác" (others).
+// Drag & drop of cards, the waiting flag and the days-off boxes on /, against the mock adapter. The shared fixtures
+// (prepare-fixtures.ts) give ABC-101 in "Bạn đang làm" (doing); the card can be dragged and marked "đang chờ".
 
 // The days-off boxes sit in the Capacity popover of the header.
 async function openCapacity(page: Page) {
@@ -10,20 +10,7 @@ async function openCapacity(page: Page) {
   await expect(page.getByTitle('Ngày nghỉ', { exact: true }).first()).toBeInViewport();
 }
 
-async function dragTo(page: Page, card: Locator, column: Locator) {
-  const from = await card.boundingBox();
-  const to = await column.boundingBox();
-  if (!from || !to) throw new Error('card or column has no box');
-  const startX = from.x + from.width / 2;
-  const startY = from.y + 20; // the card's header row, away from its buttons
-  await page.mouse.move(startX, startY);
-  await page.mouse.down();
-  await page.mouse.move(startX + 10, startY + 10, { steps: 5 }); // past the 5 px activation distance
-  await page.mouse.move(to.x + to.width / 2, to.y + 120, { steps: 20 });
-  await page.mouse.up();
-}
-
-// Runs before the drag test on purpose: a board move of ABC-101 replaces its step (the proposals come from the step's
+// Runs before the first move on purpose: a board move of ABC-101 replaces its step (the proposals come from the step's
 // phase), so the proposals are only there until the first move. The mock adapter keeps the Jira changes in memory.
 test('ABC-101 proposes two sub-task changes: confirm sends both and shows each result', async ({ page }) => {
   await page.goto('/');
@@ -66,7 +53,7 @@ test('a drag that starts in the run note does not move ABC-101', async ({ page }
   await expect(card).toBeVisible();
   // The fixture's run-end status puts ABC-101 in "Chờ bạn" (you) at start, so that is where it must stay.
   const origin = page.locator('section[data-col="you"]');
-  const others = page.locator('section[data-col="others"]');
+  const target = page.locator('section[data-col="doing"]');
   await expect(origin.locator('article[data-key="ABC-101"]')).toBeVisible();
 
   await card.getByRole('button', { name: /Chạy agent/ }).click();
@@ -76,7 +63,7 @@ test('a drag that starts in the run note does not move ABC-101', async ({ page }
   await expect(textarea).toBeVisible();
 
   const from = await textarea.boundingBox();
-  const to = await others.boundingBox();
+  const to = await target.boundingBox();
   if (!from || !to) throw new Error('note or column has no box');
   await page.mouse.move(from.x + 20, from.y + 20);
   await page.mouse.down();
@@ -87,7 +74,7 @@ test('a drag that starts in the run note does not move ABC-101', async ({ page }
   await page.keyboard.press('Escape');
   await expect(note).toHaveCount(0);
   await expect(origin.locator('article[data-key="ABC-101"]')).toBeVisible();
-  await expect(others.locator('article[data-key="ABC-101"]')).toHaveCount(0);
+  await expect(target.locator('article[data-key="ABC-101"]')).toHaveCount(0);
 });
 
 // The menu move unmounts the card from one column and mounts it in another, so the browser drops focus on the old
@@ -98,32 +85,50 @@ test('a menu move puts keyboard focus back on the moved card', async ({ page }) 
   await card.getByRole('button', { name: /Chạy agent/ }).focus();
   await page.keyboard.press('Enter');
 
-  await page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem', { name: 'Chờ người khác' }).focus();
+  await page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem', { name: 'Bạn đang làm' }).focus();
   await page.keyboard.press('Enter');
 
-  const moved = page.locator('section[data-col="others"] article[data-key="ABC-101"]');
+  const moved = page.locator('section[data-col="doing"] article[data-key="ABC-101"]');
   await expect(moved).toBeVisible();
   await expect(moved.getByRole('button', { name: /Chạy agent/ })).toBeFocused();
 
-  // Put the card back where the drag test expects it, through the same keyboard path.
+  // Put the card back where the wait test expects it, through the same keyboard path.
   await page.keyboard.press('Enter');
   await page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem', { name: 'Chờ bạn' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('section[data-col="you"] article[data-key="ABC-101"]')).toBeVisible();
 });
 
-test('drag ABC-101 to another column: it stays there after a reload', async ({ page }) => {
+test('marking ABC-101 waiting shows its chip and frees a WIP slot; Hết chờ clears it', async ({ page }) => {
   await page.goto('/');
   const card = page.locator('article[data-key="ABC-101"]');
   await expect(card).toBeVisible();
-  const others = page.locator('section[data-col="others"]');
+  await expect(page.getByText(/Slot 2\/2/)).toBeVisible();
 
-  await dragTo(page, card, others);
-  await expect(others.locator('article[data-key="ABC-101"]')).toBeVisible();
+  const mark = async (reason?: string) => {
+    await card.getByRole('button', { name: /Chạy agent/ }).click();
+    await page.getByRole('menuitem', { name: 'Đánh dấu đang chờ…' }).click();
+    const dialog = page.getByRole('dialog');
+    const input = dialog.getByRole('textbox', { name: 'Lý do chờ' });
+    await expect(input).toHaveValue('Chờ review PR');
+    if (reason) await input.fill(reason);
+    await input.press('Enter');
+    await expect(dialog).toHaveCount(0);
+  };
 
-  await page.reload();
-  await expect(page.locator('section[data-col="others"] article[data-key="ABC-101"]')).toBeVisible();
-  await expect(page.locator('section[data-col="doing"] article[data-key="ABC-101"]')).toHaveCount(0);
+  await mark();
+  await expect(card.getByTitle('Chờ review PR')).toContainText('Đang chờ · Chờ review PR');
+  await expect(page.getByText(/Slot 1\/2/)).toBeVisible();
+
+  await card.getByRole('button', { name: /Chạy agent/ }).click();
+  await page.getByRole('menuitem', { name: 'Hết chờ' }).click();
+  await expect(card.getByTitle('Chờ review PR')).toHaveCount(0);
+  await expect(page.getByText(/Slot 2\/2/)).toBeVisible();
+
+  // Leave the card waiting: the last test needs a free WIP slot.
+  await mark('Chờ BA trả lời');
+  await expect(card.getByTitle('Chờ BA trả lời')).toBeVisible();
+  await expect(page.getByText(/Slot 1\/2/)).toBeVisible();
 });
 
 test('a days-off box is saved and still ticked after a reload; it is put back afterwards', async ({ page }) => {
@@ -153,7 +158,7 @@ test('a days-off box is saved and still ticked after a reload; it is put back af
 
 // ABC-105 is a To Do task with a new parent and an Analyze sub-task (ABC-117, To Do). Starting ▶ Phân tích makes Analyze
 // the card's phase, so the board proposes Analyze → In Progress and the parent (Task (cha)) → In Progress; confirm writes both.
-// It runs last in this file: the run needs a free WIP slot, and the drag test above has just moved ABC-101 out of "Bạn đang làm".
+// It runs last in this file: the run needs a free WIP slot, and the wait test above has left ABC-101 waiting.
 test('starting Phân tích on ABC-105 proposes Analyze and the parent In Progress; confirm sends both', async ({ page }) => {
   await page.goto('/');
   const card = page.locator('article[data-key="ABC-105"]');

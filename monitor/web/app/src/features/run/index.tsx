@@ -1,10 +1,12 @@
+import * as Dialog from '@radix-ui/react-dialog';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { BoardState, Card, KeyBody, RunBody } from '@work-monitor/shared';
+import type { BoardState, Card, KeyBody, RunBody, WaitBody } from '@work-monitor/shared';
 import { Fragment, type ReactNode, useState } from 'react';
+import { ApiError, postJson } from '../../api/client';
 import { useDialogActions } from '../../app/dialog';
 import { Diff, Editor, Log, Play, Stop } from '../../app/icons';
 import { useToast } from '../../app/toast';
-import { BTN_PRIMARY, BTN_SECONDARY, CARD_BTN } from '../../app/ui';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, CARD_BTN, OVERLAY } from '../../app/ui';
 import { blockingReason, missingOf } from '../../board/MissingFields';
 import { COLS } from '../../board/columns';
 import { useCardMove } from '../../board/dnd/useCardMoves';
@@ -66,6 +68,58 @@ function Btn({ onClick, title, primary, disabled, children }: { onClick: () => v
   );
 }
 
+// Reason for parking a card as "đang chờ": a small dialog, Enter submits, Esc cancels (Radix closes on Esc).
+function WaitDialog({ keyName, open, onClose, onSubmit }: { keyName: string; open: boolean; onClose: () => void; onSubmit: (reason?: string) => void }) {
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className={`${OVERLAY} z-50`} />
+        {open && (
+          <Dialog.Content
+            aria-describedby={undefined}
+            className="fixed left-1/2 top-1/2 z-50 w-[min(420px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-[20px] border border-line bg-panel p-5 text-text shadow-card"
+          >
+            <WaitForm keyName={keyName} onClose={onClose} onSubmit={onSubmit} />
+          </Dialog.Content>
+        )}
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function WaitForm({ keyName, onClose, onSubmit }: { keyName: string; onClose: () => void; onSubmit: (reason?: string) => void }) {
+  const [reason, setReason] = useState('Chờ review PR');
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const trimmed = reason.trim();
+        onSubmit(trimmed || undefined);
+      }}
+    >
+      <Dialog.Title className="text-[17px] font-bold">{`Đánh dấu đang chờ · ${keyName}`}</Dialog.Title>
+      <label className="flex flex-col gap-1.5 text-xs text-muted">
+        Lý do chờ
+        <input autoFocus type="text" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={120} className="text-sm text-text" />
+      </label>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={BTN_GHOST}>
+          Huỷ
+        </button>
+        <button type="submit" className={BTN_PRIMARY}>
+          Đánh dấu
+        </button>
+      </div>
+    </form>
+  );
+}
+
 // The action buttons of a card (the old board's actionsHtml): ▶ suggested action, ⋯ menu per agent, Huỷ while running,
 // 📜 Log, 🔀 Diff and 📝 Editor for a card with a worktree (Editor only when `editor` is set: the board card leaves it to the drawer).
 // Nothing when the runner is off or the card is Done.
@@ -84,12 +138,18 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       }),
     );
   const [request, setRequest] = useState<RunRequest | null>(null);
+  const [waitOpen, setWaitOpen] = useState(false);
   // A refused request stays on the activity row (⚠) and is toasted with the same reason (old board's toast).
   const tracked = (...args: Parameters<typeof postTracked>) =>
     void postTracked(...args).then((out) => {
       if (!out.ok) toast(out.detail || args[3]);
       else if (out.warnings?.length) toast(out.warnings.join(' · '));
     });
+  // A refused wait is toasted with the server reason, like a refused move.
+  const wait = (on: boolean, reason?: string) =>
+    void postJson('/api/wait', { key: card.key, on, ...(on && reason ? { reason } : {}) } satisfies WaitBody).catch((err: unknown) =>
+      toast(err instanceof ApiError ? err.reason : 'Không đổi được trạng thái chờ'),
+    );
   if (!menu || card.column === 'done') return null;
 
   const { key } = card;
@@ -228,9 +288,21 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
                 </DropdownMenu.Group>
               </>
             )}
+            {(groups.size > 0 || resumable.length > 0) && <DropdownMenu.Separator className={SEPARATOR} />}
+            <DropdownMenu.Group aria-label="Đang chờ">
+              <DropdownMenu.Label className={GROUP_LABEL}>Đang chờ</DropdownMenu.Label>
+              <DropdownMenu.Item onSelect={() => setWaitOpen(true)} className={ITEM}>
+                Đánh dấu đang chờ…
+              </DropdownMenu.Item>
+              {card.waiting && (
+                <DropdownMenu.Item onSelect={() => wait(false)} className={ITEM}>
+                  Hết chờ
+                </DropdownMenu.Item>
+              )}
+            </DropdownMenu.Group>
             {move && (
               <>
-                {(groups.size > 0 || resumable.length > 0) && <DropdownMenu.Separator className={SEPARATOR} />}
+                <DropdownMenu.Separator className={SEPARATOR} />
                 <DropdownMenu.Group aria-label="Chuyển sang">
                   <DropdownMenu.Label className={GROUP_LABEL}>Chuyển sang</DropdownMenu.Label>
                   {Object.entries(COLS)
@@ -249,6 +321,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       {log}
       {worktree}
       {note}
+      <WaitDialog keyName={key} open={waitOpen} onClose={() => setWaitOpen(false)} onSubmit={(reason) => { setWaitOpen(false); wait(true, reason); }} />
     </>
   );
 }

@@ -69,8 +69,8 @@ export function buildCommands(state: BoardState | undefined, deps: CommandDeps):
     if (card.worktree) {
       task.push({ id: `task:${key}:diff`, label: `Xem diff ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'diff', key }) });
     }
-    if (card.hasLog) {
-      task.push({ id: `task:${key}:log`, label: `Xem log ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'log', key }) });
+    if (card.running || card.lastRun || card.hasLog) {
+      task.push({ id: `task:${key}:progress`, label: `Xem tiến độ ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'progress', key }) });
     }
     const url = safeHttpUrl(card.url);
     if (url) {

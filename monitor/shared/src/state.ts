@@ -63,6 +63,43 @@ export const TimeBadgeSchema = z
 
 export const StallSchema = z.object({ minutes: z.number() }).passthrough().nullable();
 
+// One progress.jsonl line (agent appends while a run goes): the numbered skill step and when the runner first saw it.
+export const RunStepSchema = z.object({ step: z.number(), of: z.number(), label: z.string(), at: z.string() }).passthrough();
+export type RunStep = z.infer<typeof RunStepSchema>;
+
+// Live progress of a running card: the steps reached and the action's typical duration (null = unknown).
+export const RunProgressSchema = z
+  .object({
+    action: z.string(),
+    harness: z.string().nullish(),
+    startedAt: z.string(),
+    steps: z.array(RunStepSchema),
+    typicalMs: z.number().nullable(),
+  })
+  .passthrough();
+export type RunProgress = z.infer<typeof RunProgressSchema>;
+
+// The newest run-end of a card: outcome, last step reached, the failure reason/hint, and the status line's next/output.
+export const LastRunSchema = z
+  .object({
+    action: z.string(),
+    harness: z.string().nullish(),
+    startedAt: z.string().nullish(),
+    endedAt: z.string(),
+    outcome: z.string(),
+    steps: z.object({ step: z.number(), of: z.number() }).nullable(),
+    reason: z.string().optional(),
+    hint: z.string().optional(),
+    next: z.string().nullish(),
+    output: z.string().nullish(),
+  })
+  .passthrough();
+export type LastRun = z.infer<typeof LastRunSchema>;
+
+// A card parked outside the WIP count while it waits for someone else: the reason shown and since when.
+export const WaitingSchema = z.object({ reason: z.string(), since: z.string() }).passthrough();
+export type Waiting = z.infer<typeof WaitingSchema>;
+
 export const CardSchema = z
   .object({
     key: z.string(),
@@ -70,6 +107,8 @@ export const CardSchema = z
     type: z.string().nullish(),
     column: z.string(),
     reason: z.string().nullish(),
+    // Set while the card waits for someone else (a skill's waiting-others status or the board's wait event).
+    waiting: WaitingSchema.nullish(),
     step: z.string().nullish(),
     stepLabel: z.string().nullish(),
     // Action ids this card may run (server.js). A card without the list shows every action.
@@ -130,6 +169,10 @@ export const CardSchema = z
     context: z
       .object({ status: z.enum(['none', 'fetching', 'ok', 'error']), fetchedAt: z.string().optional(), error: z.string().optional() })
       .optional(),
+    // While a run is going: its progress.jsonl steps and the action's typical duration.
+    progress: RunProgressSchema.optional(),
+    // The newest run-end of this card; null when it never ran.
+    lastRun: LastRunSchema.nullish(),
   })
   .passthrough();
 export type Card = z.infer<typeof CardSchema>;
@@ -216,6 +259,9 @@ export const RunningSchema = z
     startedAt: z.string(),
     lastOutputAt: z.string(),
     silent: z.boolean(),
+    // progress.jsonl steps read so far and the action's median duration of recent successful runs.
+    steps: z.array(RunStepSchema).optional(),
+    typicalMs: z.number().nullable().optional(),
   })
   .passthrough();
 export type Running = z.infer<typeof RunningSchema>;
