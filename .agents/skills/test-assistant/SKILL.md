@@ -25,12 +25,36 @@ Edge-case catalog:
 - Repeated actions: double click, back / refresh mid-flow
 - Responsive · supported browsers (per `AGENTS.md`)
 
-
 Output `test-checklist.md`:
+
+### Write for the human (docs/14)
+Write every doc this way; `docs/14-readable-docs.md` is the full spec.
+- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
+- Make each heading state its conclusion. Never write an empty section.
+- Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
+- Word budget outside `## Chi tiết`: S about 300, M about 600, L about 1000. Code, tables and mermaid do not count.
+- Write sentences of about 15 words, active voice; refer to AC-3, Q2, FR-005 instead of repeating text. No emoji. Never bold a whole sentence.
+- Re-run (a previous version exists; the prompt lists `changes/` or `Current versions`): open with `> [!TIP]` for what is new, then `## Thay đổi so với lần trước` — a table `Loại` (`+ mới` / `~ đổi` / `− đóng`), `Nội dung`, `ID` — then one line for the unchanged rest, then `## Chi tiết`.
+- Write headings and prose in Vietnamese. Keep IDs, file names, code and alert keywords unchanged.
+
 ```markdown
+# Test <TASK-KEY>
+
+<Tóm tắt ≤ 120 từ: số case; case rủi ro cao nhất.>
+
+> [!WARNING]
+> <case rủi ro cao nhất + lý do>
+
+## Checklist theo AC
 | # | AC / Type | Steps | Expected result | Result (Pass/Fail) | Evidence |
+|---|---|---|---|---|---|
+| 1 | AC-1 | | | | |
+
+## Chi tiết
+### Dữ liệu test
 ```
-Leave the last two columns **empty** for the human.
+Leave the last two columns **empty** for the human. Drop the `[!WARNING]` block when no case stands out.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.

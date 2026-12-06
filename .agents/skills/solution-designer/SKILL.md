@@ -16,46 +16,64 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/analysis.md` first.
 ## Mode `options`
 **Propose** 2–3 options. Read the real code to evaluate them; never propose something the repo cannot support.
 
-Output `design-options.md`, one block per option:
+### Write for the human (docs/14)
+Write every doc this way; `docs/14-readable-docs.md` is the full spec.
+- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
+- Make each heading state its conclusion. Never write an empty section.
+- Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
+- Word budget outside `## Chi tiết`: S about 300, M about 600, L about 1000. Code, tables and mermaid do not count.
+- Write sentences of about 15 words, active voice; refer to AC-3, Q2, FR-005 instead of repeating text. No emoji. Never bold a whole sentence.
+- Re-run (a previous version exists; the prompt lists `changes/` or `Current versions`): open with `> [!TIP]` for what is new, then `## Thay đổi so với lần trước` — a table `Loại` (`+ mới` / `~ đổi` / `− đóng`), `Nội dung`, `ID` — then one line for the unchanged rest, then `## Chi tiết`.
+- Write headings and prose in Vietnamese. Keep IDs, file names, code and alert keywords unchanged.
+
+Output `design-options.md` in this layout; headings and prose are Vietnamese:
 
 ```markdown
-## Option <A/B/C>: <short name>
-- Approach: ...
-- Affected files / modules: ...
-- Touches shared code / API contract / state management?: ...
-- Pros: ...
-- Cons / risks: ...
-- Complexity: S/M/L — reason
-```
-End the file with a research-style decision block for the option you **recommend**. A human makes the choice; you only write the recommendation.
+# Phương án <TASK-KEY>
 
-```markdown
-## Decision
-- Decision: Option <A/B/C> — <short name>
-- Rationale: why it fits the ACs / FR ids best
-- Alternatives considered: the other options and why they lose
+<Tóm tắt ≤ 120 từ: phương án đề xuất và lý do trong 1 câu; số phương án; điều cần bạn chọn.>
+
+> [!IMPORTANT]
+> Chọn Option <A/B/C>? Giả định: <…>. Sai thì: <…>.
+
+## Đề xuất: Option <A/B/C> — <tên>
+| Phương án | Công sức | Rủi ro | Ảnh hưởng | Estimate |
+|---|---|---|---|---|
+| A | | | | |
+| B | | | | |
+| C | | | | |
+
+## Chi tiết
+### Option A: <tên>
+- Cách làm: ...
+- File / module ảnh hưởng: ...
+- Chạm code dùng chung / API / state?: ...
+- Ưu: ...
+- Nhược / rủi ro: ...
+
+### Option B: <tên>
+...
 ```
+Estimate is S / M / L; a human sets the hours. A human makes the choice; you only write the recommendation.
 
 ## Mode `write`
-Extra input: the chosen option. **Write** the design page following the team template: use the template link in `AGENTS.md` if present; otherwise use the template below (spec-kit style: it merges plan, research, data model, contracts and quickstart into one file).
-Output `design.md`. **Never publish to Confluence on your own** — only when a human explicitly asks.
+Extra input: the chosen option. **Write** the design page. Apply `### Write for the human (docs/14)` above.
 
-```markdown
-# Design <TASK-KEY>
-## Summary — 3–5 lines; FR / AC ids covered
-## Technical context
-Framework · State management · API client · Testing · Constraints (mark unknowns [NEEDS CLARIFICATION])
-## Constitution check
-| Rule from AGENTS.md | Pass / Violation | Justification (violations only) |
-## Decisions
-| Decision | Rationale | Alternatives considered |
-## Data model — entities, fields, validation, state transitions (omit if none)
-## Contracts — endpoints with request / response, from Swagger / BE docs, never guessed
-## Solution & data flow — a mermaid diagram is welcome
-## Impact
-## Risks
-## Quickstart — how to check the main scenario by hand (maps to AC ids)
-```
+If the FE repo's `AGENTS.md` links a team Confluence template, that template wins for the published page. Otherwise use this layout for both the page and `design.md`. **Never publish to Confluence on your own** — only when a human explicitly asks.
+
+For a task with UI, `design.md` has these sections in order:
+- Title + 3-sentence summary; `> [!IMPORTANT]` decision; `> [!WARNING]` risk.
+- `## Cây component`: mermaid `flowchart TD`; `classDef new` / `changed` / `reused` differ by border style (thick / dashed / thin), not colour only.
+- `## Cây thư mục`: `tree` block, changed branches only; each line `+ mới`, `~ sửa` or `= dùng lại`.
+- `## Type và hàm chính`: `ts` block with props, DTO and key signatures; an AC note beside each.
+- `## Contract API`: `http` block from Swagger or BE docs. If none, label **nháp** and add `> [!WARNING]`; never guess.
+- `## State`: table state · where (local / context / store / URL / server cache) · source of truth · when reset.
+- `## Trạng thái UI`: table component × đang tải / rỗng / lỗi / không có quyền / dữ liệu dài.
+- `## Luồng chính`: mermaid `sequenceDiagram`.
+- `## Chi tiết`: rejected options; `AGENTS.md` check table; test → AC table.
+
+Add a section only when the task touches it: `## Routing`, `## Form và validate`, `## Hiệu năng`, `## Dependency mới`, `## A11y`, `## i18n`, `## Feature flag`. Stack (store, fetch library, router) comes from the FE repo's `AGENTS.md`, never guessed.
 
 If `.agent-work/<TASK-KEY>/review-design.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output.
 

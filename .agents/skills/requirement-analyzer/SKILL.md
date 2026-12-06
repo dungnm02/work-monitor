@@ -26,45 +26,73 @@ Write every output file to `.agent-work/<TASK-KEY>/`.
 Rules for the output:
 - Priority is `1` / `2` / `3`, never `P1`: P-codes are workflow step ids.
 - Acceptance scenarios are numbered `AC-1`, `AC-2`… across all stories, not restarted per story. Downstream skills use these ids.
-- Every FR traces to at least one AC; every `[NEEDS CLARIFICATION: Q<n>]` has a matching row in the BA question table.
-- Before writing, tick the spec quality checklist and fix any item that fails.
+- Every FR traces to at least one AC; every `[NEEDS CLARIFICATION: Q<n>]` has a matching row in the BA question table. Work with the assumption; never block.
+- Before writing, tick the self-check list and fix any item that fails.
 
-Output `analysis.md` (spec-kit `spec.md` format):
+### Write for the human (docs/14)
+Write every doc this way; `docs/14-readable-docs.md` is the full spec.
+- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
+- Make each heading state its conclusion. Never write an empty section.
+- Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
+- Word budget outside `## Chi tiết`: S about 300, M about 600, L about 1000. Code, tables and mermaid do not count.
+- Write sentences of about 15 words, active voice; refer to AC-3, Q2, FR-005 instead of repeating text. No emoji. Never bold a whole sentence.
+- Re-run (a previous version exists; the prompt lists `changes/` or `Current versions`): open with `> [!TIP]` for what is new, then `## Thay đổi so với lần trước` — a table `Loại` (`+ mới` / `~ đổi` / `− đóng`), `Nội dung`, `ID` — then one line for the unchanged rest, then `## Chi tiết`.
+- Write headings and prose in Vietnamese. Keep IDs, file names, code and alert keywords unchanged.
+
+Output `analysis.md` in this layout; headings and prose are Vietnamese. Put only the highest-impact questions (at most 3) in `[!IMPORTANT]`; list every question in the `## Chi tiết` table.
 
 ```markdown
-# Analysis <TASK-KEY>
-## User scenarios
-### US1 — <title> (Priority: 1)
-<plain-language description of the user journey>
-**Why this priority**: ...
-**Independent test**: how this story can be tested on its own
-**Acceptance scenarios**:
-1. **Given** ..., **When** ..., **Then** ... (AC-1)
-### Edge cases
-## Requirements
-- **FR-001**: System MUST ... (AC-1)
-- **FR-002**: ... [NEEDS CLARIFICATION: Q1]
-### Key entities   (only when the task involves data)
-## Success criteria
-- **SC-001**: measurable, technology-agnostic outcome
-## Screens / components
-## Current flow
-## Affected files
-| File | Reason |
-## Questions for BA
-| # | Question | Working assumption | Impact if wrong (Low/High) |
-## Complexity
-| Part | S/M/L | Reason |
-## Could not read
-## Spec quality checklist
-- [ ] No implementation details (frameworks, APIs, code) in scenarios / requirements
-- [ ] Every FR is testable and traces to at least one AC
-- [ ] Every [NEEDS CLARIFICATION] has a matching question Q-n
-- [ ] Success criteria are measurable
+# Phân tích <TASK-KEY>
+
+<Tóm tắt 2–4 câu, ≤ 120 từ: phạm vi, size, kết luận.>
+
+> [!IMPORTANT]
+> Q1. <câu hỏi ảnh hưởng cao>? Giả định: <…>. Sai thì: <…>.
+
+> [!WARNING]
+> <rủi ro trong 1–2 câu>
+
+## Phạm vi: <trong / ngoài, một dòng kết luận>
+| Trong phạm vi | Ngoài phạm vi |
+|---|---|
+| <…> | <…> |
+
+## Size <S|M|L> — phần nặng nhất: <…>
+| Phần | Size | Lý do |
+|---|---|---|
+| Analyze | | |
+| Design | | |
+| Implement | | |
+| Self Test | | |
+
+## Chi tiết
+### User story và AC
+#### US-1 — <tên> (priority 1)
+- Independent test: <…>
+- AC-1: <Given … When … Then …>
+### Yêu cầu (FR-001…)
+### Tiêu chí thành công (SC-001…)
+### Edge case
+### Câu hỏi cho BA
+| # | Câu hỏi | Giả định | Ảnh hưởng nếu sai (Thấp/Cao) |
+|---|---|---|---|
+### Màn hình / component bị ảnh hưởng
+### Luồng hiện tại
+### File bị ảnh hưởng
+| File | Lý do |
+|---|---|
+### Nguồn đã đọc / chưa đọc được
+### Checklist tự kiểm
+- [ ] User story có priority 1 / 2 / 3 và independent test
+- [ ] Không có chi tiết triển khai trong AC / FR
+- [ ] Mỗi FR kiểm thử được và trỏ tới ít nhất một AC
+- [ ] Mỗi [NEEDS CLARIFICATION: Q<n>] có dòng Q<n> trong bảng câu hỏi BA
+- [ ] Mỗi SC đo được
 ```
 
 ## Stop and report to a human when
-- A document cannot be read (no permission, broken link) → record it under "Could not read". **Never guess its content.**
+- A document cannot be read (no permission, broken link) → record it under "Nguồn đã đọc / chưa đọc được" in `## Chi tiết`. **Never guess its content.**
 - Documents contradict each other → turn it into a question for BA.
 
 ## Report status (Work Monitor)
@@ -74,7 +102,7 @@ As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.
 {"skill":"requirement-analyzer","mode":"<mode>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","size":"<S|M|L>","note":"<short reason, only when blocked/failed>"}
 ```
 
-`size`: overall size from your Complexity table — the largest row (`S` / `M` / `L`); `S` only when every row is S. Required in `analyze`.
+`size`: overall size from your Size table — the largest row (`S` / `M` / `L`); `S` only when every row is S. Required in `analyze`.
 
 Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
 

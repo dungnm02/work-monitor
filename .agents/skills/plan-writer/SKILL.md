@@ -9,24 +9,60 @@ Read `AGENTS.md` first. **Do not write code.**
 
 ## Input
 - Task key and mode: `write`.
-- **Primary inputs**: `.agent-work/<TASK-KEY>/design.md` (approved; may be a link) + `analysis.md` for the FR / AC ids. Fast lane: when `analysis.md` rates every Complexity row S and there is no design, `analysis.md` alone.
+- **Primary inputs**: `.agent-work/<TASK-KEY>/design.md` (approved; may be a link) + `analysis.md` for the FR / AC ids. Fast lane: when `analysis.md` rates every Size row S and there is no design, `analysis.md` alone.
 - **Fallback**: `.agent-work/<TASK-KEY>/context/`, only when a primary input is missing or does not answer something.
 - **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. No line when the prompt has none.
 
 ## Mode `write`
 Read the relevant code, then write `.agent-work/<TASK-KEY>/PLAN.md`:
 
+### Write for the human (docs/14)
+Write every doc this way; `docs/14-readable-docs.md` is the full spec.
+- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
+- Make each heading state its conclusion. Never write an empty section.
+- Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
+- Word budget outside `## Chi tiết`: S about 300, M about 600, L about 1000. Code, tables and mermaid do not count.
+- Write sentences of about 15 words, active voice; refer to AC-3, Q2, FR-005 instead of repeating text. No emoji. Never bold a whole sentence.
+- Re-run (a previous version exists; the prompt lists `changes/` or `Current versions`): open with `> [!TIP]` for what is new, then `## Thay đổi so với lần trước` — a table `Loại` (`+ mới` / `~ đổi` / `− đóng`), `Nội dung`, `ID` — then one line for the unchanged rest, then `## Chi tiết`.
+- Write headings and prose in Vietnamese. Keep IDs, file names, code and alert keywords unchanged.
+
 ```markdown
 # PLAN <TASK-KEY>
-## 1. Context — 3–5 lines, list the FR-xxx / AC-x the plan delivers
-## 2. Files to change / create
-| File | Change / Create | Reason |
-## 3. Approach — ordered steps; existing components / hooks / utils to reuse
-## 4. API — endpoints, request / response (from the docs, never guessed)
-## 5. Open questions — anything the docs leave unclear; mark each as [NEEDS CLARIFICATION: ...]; do NOT assume
-## 6. Test plan — unit tests to write + cases for manual self-test; each test / manual case names the AC id it proves
-## 7. Out of scope — what will NOT be done
+
+<Tóm tắt ≤ 120 từ: thay đổi gì, bao nhiêu file, có câu hỏi mở hay không.>
+
+> [!IMPORTANT]
+> <câu hỏi mở>? Giả định: <…>. Sai thì: <…>.
+
+## Cây thư mục: <N> file
+```tree
+src/features/foo/
++ mới  List.tsx
+~ sửa  index.tsx
+= dùng lại  useFoo.ts
 ```
+
+## Các bước
+1. <bước> — file, FR / AC
+2. ...
+
+## Test → AC
+| Test | AC |
+|---|---|
+| Unit: <tên> | AC-2 |
+
+## Chi tiết
+### Hợp đồng API
+```http
+GET /api/items
+200 { items: Item[] }
+```
+### Ngoài phạm vi
+### Ghi chú cho người implement
+```
+
+Mark unclear points as `[NEEDS CLARIFICATION: ...]`; do not assume. API comes from the docs, never guessed.
 
 If `.agent-work/<TASK-KEY>/review-plan.md` exists and is newer than your output, or the human's note gives review comments, address exactly each Blocker / Major / Minor item in it — nothing else — and list how each was handled in your output.
 
