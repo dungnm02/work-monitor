@@ -316,7 +316,9 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.deepEqual([last.remainingMinutes, last.reason], [60, undefined], 'remaining set to the auto value or lower → no reason');
   const report = await (await fetch(`${base}/api/report`)).text();
   assert.match(report, /^Báo cáo estimate/);
-  assert.match(report, /- ABC-105 .*OE 8h · đã log 2\.5h · còn 1h/);
+  // J6: ABC-117 (Analyze) is ABC-105's only phase sub-task, so the report uses its numbers; the logs above went to the parent.
+  assert.match(report, /- ABC-105 .*OE 1h · đã log 0h · còn 1h/);
+  assert.doesNotMatch(report, /- ABC-105 .*đã log 2\.5h/);
   assert.match(report, new RegExp(`· ${today}: tăng remaining lên 2h — x`));
   assert.doesNotMatch(report, /lower/);
 

@@ -80,7 +80,7 @@ test('card: phase strip, step label, time badge, cached context and ✦ doc rend
     await expect(card.getByText(phase, { exact: false }).first()).toBeVisible();
   }
   await expect(card.getByText('Bước: Self test (P10)')).toBeVisible();
-  await expect(card.getByText(/còn 3h \/ OE 8h/)).toBeVisible();
+  await expect(card.getByText(/còn 3h \/ OE 7h/)).toBeVisible(); // the sums of the phase sub-tasks (J6)
   // The board card shows 3 doc chips; the rest, the cached context included, are listed in the drawer's overview.
   await expect(card.getByRole('button', { name: /^\+\d+ tài liệu$/ })).toBeVisible();
   await card.getByRole('button', { name: 'Màn hình đăng nhập bằng SSO' }).click();

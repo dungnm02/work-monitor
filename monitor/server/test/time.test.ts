@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StepCard } from '../../shared/src/time.ts';
 import {
-  calibration, capacity, dayDrafts, daysOffFor, draftHours, estimateReport, jiraStarted, localDate, logDates,
+  calibration, capacity, cardTotals, dayDrafts, daysOffFor, draftHours, estimateReport, jiraStarted, localDate, logDates,
   mondayOnOrBefore, shouldPrompt, stepEnded, timeBadge, type TimeBadge, type TimeCard, type TimeEvent, validDaysOff,
   weekDays, weekOf, workingDays,
 } from '../src/board/time.ts';
@@ -307,6 +307,78 @@ test('estimateReport: Done uses logged, open adds remaining, raise reasons per t
     'Thực tế / OE theo size: M 1.3× (1 task)',
   ].join('\n'));
   assert.match(estimateReport([], [], { today: '2026-11-25' }), /^Báo cáo estimate \(2026-11-25\)\n\n\(chưa có task nào/);
+});
+
+// ---- J6: a card's hours come from its phase sub-tasks ----
+
+test('cardTotals: phase sub-tasks sum; the parent is only a container; no phases → the card itself', () => {
+  const phases = [
+    { id: 'analyze', label: 'Analyze', oe: 2, remaining: 0, logged: 2 },
+    { id: 'implement', label: 'Implement', oe: 4, remaining: 2, logged: 2 },
+    { id: 'selftest', label: 'Self test', oe: 1, remaining: 1, logged: 0 },
+  ];
+  assert.deepEqual(cardTotals({ oe: 99, remaining: 98, logged: 97, phases }), { oe: 7, remaining: 3, logged: 4 }, 'the parent OE / remaining / own logged are ignored');
+  assert.deepEqual(cardTotals({ oe: 99, remaining: 98, logged: 1, loggedTotal: 5, phases }), { oe: 7, remaining: 3, logged: 5 }, "logged = Jira's aggregate, so a log on the parent still counts");
+  assert.deepEqual(cardTotals({ oe: 8, remaining: 3, logged: 1 }), { oe: 8, remaining: 3, logged: 1 }, 'no phases → the card itself');
+  assert.deepEqual(cardTotals({ oe: 8, remaining: 3, logged: 1, loggedTotal: 5 }), { oe: 8, remaining: 3, logged: 5 }, 'no phases → loggedTotal first');
+  assert.deepEqual(cardTotals({ phases: [{ oe: 2 }, { oe: null, remaining: 1 }, null] }), { oe: 2, remaining: 1, logged: null }, 'a null phase counts as 0 only once another has a value');
+  assert.deepEqual(cardTotals({ phases: [{ oe: null, remaining: null, logged: null }] }), { oe: null, remaining: null, logged: null }, 'all null → null');
+});
+
+test('timeBadge: phases supply OE, logged and remaining; no "thiếu OE" when the sub-tasks have OE', () => {
+  const card: TimeCard = {
+    column: 'doing', analyzed: true,
+    oe: 99, remaining: 99, logged: 99, // parent's own numbers are ignored
+    phases: [
+      { label: 'Analyze', oe: 2, remaining: 0, logged: 2 },
+      { label: 'Implement', oe: 4, remaining: 2, logged: 2 },
+      { label: 'Self test', oe: 1, remaining: 1, logged: 0 },
+    ],
+  };
+  const b = badge(card);
+  assert.equal(b.text, 'còn 3h / OE 7h', 'the chip shows the sums');
+  assert.deepEqual(ids(b), [], 'no missing OE when every phase has one');
+  assert.equal(badge({ ...card, phases: [{ label: 'Analyze', oe: 2, remaining: 0, logged: 2 }] }).level, 'warn', 'remaining 0 still flags');
+});
+
+test('timeBadge + estimateReport: a log on a sub-task moves both by the same number', () => {
+  const card: TimeCard = {
+    key: 'A-1', title: 'T', column: 'doing',
+    phases: [
+      { label: 'Analyze', oe: 2, remaining: 0, logged: 2 },
+      { label: 'Implement', oe: 4, remaining: 0, logged: 4 },
+    ],
+  };
+  const b = badge(card);
+  assert.equal(b.text, 'còn 0h / OE 6h');
+  assert.equal(cardTotals(card).logged, 6);
+  assert.match(estimateReport([card], [], { today: '2026-12-01' }), /- A-1 T: OE 6h · đã log 6h · còn 0h · 0% so với OE/);
+});
+
+test('flag missing-oe: a partial OE names the phase; all missing keeps the hint', () => {
+  const partial = badge({
+    column: 'doing', analyzed: true,
+    phases: [{ label: 'Analyze', oe: 2, remaining: 0, logged: 2 }, { label: 'Self test' }],
+  });
+  assert.equal(partial.flags.find((f) => f.id === 'missing-oe')?.text, 'thiếu OE: Self test');
+  const all = badge({ column: 'doing', analyzed: true, analyzerSize: 'M', phases: [{ label: 'Analyze' }, { label: 'Implement', oe: 0 }] });
+  assert.equal(all.flags.find((f) => f.id === 'missing-oe')?.text, 'thiếu OE (gợi ý ~8h)');
+});
+
+test('capacity: sums the phase sub-tasks; Done still counts in committed/logged only', () => {
+  const c = capacity([
+    {
+      column: 'doing', oe: 99, remaining: 99, logged: 99,
+      phases: [{ label: 'Analyze', oe: 2, remaining: 2, logged: 0 }, { label: 'Implement', oe: 4, remaining: 1, logged: 3 }],
+    },
+    { column: 'done', oe: 1, logged: 1 },
+  ], { today: MON, daysOff: [] });
+  assert.deepEqual([c.committed, c.logged, c.remaining], [7, 4, 3]);
+});
+
+test('timeBadge: "Done chưa log" reads the phases too', () => {
+  assert.equal(badge({ column: 'done', phases: [{ label: 'Implement', oe: 4, logged: 2 }] }), null);
+  assert.deepEqual(ids(badge({ column: 'done', logged: 2, phases: [{ label: 'Implement', oe: 4 }] }) as TimeBadge), ['done-no-log'], 'the parent log alone does not count');
 });
 
 test('malformed sprint dates: TBD due returns without hanging, numeric due does not throw', () => {

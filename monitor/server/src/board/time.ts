@@ -19,11 +19,21 @@ export type TimeBadge = {
   flags: Flag[];
 };
 
+// A phase sub-task as the time math reads it.
+export interface TimePhase {
+  id?: string;
+  label?: string;
+  oe?: number | null;
+  remaining?: number | null;
+  logged?: number | null;
+}
+
 // Card fields the time math reads. Sprint dates are unknown: a malformed value is treated as no date.
 export interface TimeCard {
   key?: string;
   title?: string;
   column?: string;
+  phases?: ReadonlyArray<TimePhase | null> | null;
   oe?: number | null;
   remaining?: number | null;
   logged?: number | null;
@@ -100,7 +110,35 @@ const hoursLeft = (today: string, due: string, daysOff: readonly string[]) => wo
 
 const DONE_NO_LOG = 'Done chưa log giờ';
 
-const actualOf = (c: TimeCard) => c.loggedTotal ?? c.logged ?? 0;
+const phaseItems = (c: TimeCard): TimePhase[] => (c.phases ?? []).filter((p): p is TimePhase => !!p);
+
+// Hours of one field over the phase sub-tasks: null until a sub-task has a value; a null then counts as 0.
+function phaseSum(phases: readonly TimePhase[], pick: (p: TimePhase) => number | null | undefined): number | null {
+  let sum: number | null = null;
+  for (const p of phases) {
+    const v = pick(p);
+    if (v == null) continue;
+    sum = (sum ?? 0) + v;
+  }
+  return sum;
+}
+
+export type CardTotals = { oe: number | null; remaining: number | null; logged: number | null };
+
+// The card's hours. A card with phase sub-tasks is only a container: every number is the sum over the phases and its
+// own fields are ignored. Without phases its own fields count, loggedTotal (with sub-tasks) before logged.
+export function cardTotals(card: TimeCard): CardTotals {
+  const phases = phaseItems(card);
+  if (phases.length) {
+    return {
+      oe: phaseSum(phases, (p) => p.oe),
+      remaining: phaseSum(phases, (p) => p.remaining),
+      // Logged: Jira's aggregate (parent + every sub-task) so a log on the parent still counts; else the phases' sum.
+      logged: card.loggedTotal ?? phaseSum(phases, (p) => p.logged),
+    };
+  }
+  return { oe: card.oe ?? null, remaining: card.remaining ?? null, logged: card.loggedTotal ?? card.logged ?? null };
+}
 
 // Per analyzer size: actual logged hours / OE over Done cards that have both.
 // shortcut: only the cards the board sees (active sprint); persist Done snapshots if older sprints are needed.
@@ -108,9 +146,10 @@ export function calibration(cards: readonly TimeCard[]): Record<string, Calib> {
   const out: Record<string, Calib> = {};
   for (const c of cards) {
     const size = String(c.analyzerSize);
-    if (c.column !== 'done' || !((c.oe ?? 0) > 0) || !(actualOf(c) > 0) || !hoursForSize(size)) continue;
+    const { oe, logged } = cardTotals(c);
+    if (c.column !== 'done' || !((oe ?? 0) > 0) || !((logged ?? 0) > 0) || !hoursForSize(size)) continue;
     const s = (out[size] ??= { n: 0, oe: 0, actual: 0, ratio: 0 });
-    s.n++; s.oe += c.oe ?? 0; s.actual += actualOf(c);
+    s.n++; s.oe += oe ?? 0; s.actual += logged ?? 0;
   }
   for (const s of Object.values(out)) s.ratio = Math.round((s.actual / s.oe) * 10) / 10;
   return out;
@@ -120,14 +159,15 @@ export function calibration(cards: readonly TimeCard[]): Record<string, Calib> {
 export function estimateReport(cards: readonly TimeCard[], events: ReadonlyArray<TimeEvent | null>, { sprint, today }: { sprint?: string | null; today: string }): string {
   const lines = [`Báo cáo estimate${sprint ? ` — ${sprint}` : ''} (${today})`, ''];
   for (const c of cards) {
-    const actual = actualOf(c);
-    const oe = c.oe ?? 0;
+    const { oe: oeField, remaining, logged } = cardTotals(c);
+    const actual = logged ?? 0;
+    const oe = oeField ?? 0;
     if (!(oe > 0) && !actual) continue;
     const done = c.column === 'done';
     // Done: what it took; open: logged + remaining as the forecast.
-    const total = done ? actual : actual + (c.remaining ?? 0);
+    const total = done ? actual : actual + (remaining ?? 0);
     const parts = [oe > 0 ? `OE ${round1(oe)}h` : 'chưa có OE', `đã log ${round1(actual)}h`];
-    if (!done && c.remaining != null) parts.push(`còn ${round1(c.remaining)}h`);
+    if (!done && remaining != null) parts.push(`còn ${round1(remaining)}h`);
     if (oe > 0) parts.push(`${total > oe ? '+' : ''}${Math.round((total / oe) * 100 - 100)}% so với OE`);
     lines.push(`- ${c.key} ${c.title}${done ? ' [Done]' : ''}: ${parts.join(' · ')}`);
     for (const ev of events) {
@@ -145,10 +185,11 @@ export function estimateReport(cards: readonly TimeCard[], events: ReadonlyArray
 }
 
 export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: { today: string; daysOff?: readonly string[]; calib?: Record<string, Calib> }): TimeBadge | null {
+  const { oe, remaining, logged } = cardTotals(card);
   if (card.column === 'done') {
-    return (card.loggedTotal ?? card.logged) ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
+    return logged ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
   }
-  const { oe, remaining, logged, analyzed } = card;
+  const { analyzed } = card;
   const due = isDate(card.due) ? card.due : null; // a malformed date from the sprint file is treated as no date
   const start = isDate(card.start) ? card.start : null;
   if (oe == null && remaining == null && due == null && !analyzed) return null;
@@ -167,11 +208,18 @@ export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: {
   }
   if (remaining === 0) flags.push({ id: 'remaining-zero', level: 'warn', text: 'còn 0h — chưa Done?' });
   if (start != null && start <= today && card.column === 'todo') flags.push({ id: 'should-start', level: 'warn', text: 'lẽ ra đã bắt đầu' });
-  if (analyzed && !estimate) {
-    const hint = hoursForSize(card.analyzerSize);
-    const cal = calib[String(card.analyzerSize)];
-    const seen = cal ? `; size ${card.analyzerSize} thực tế ${cal.ratio}× OE, ${cal.n} task` : '';
-    flags.push({ id: 'missing-oe', level: 'info', text: hint ? `thiếu OE (gợi ý ~${hint}h${seen})` : 'thiếu OE' });
+  if (analyzed) {
+    // A phase with no OE is named so the user knows which sub-task to estimate; the generic hint is for a card with none.
+    const phases = phaseItems(card);
+    const missing = phases.filter((p) => !((p.oe ?? 0) > 0)).map((p) => p.label || p.id || '?');
+    if (missing.length && missing.length < phases.length) {
+      flags.push({ id: 'missing-oe', level: 'info', text: `thiếu OE: ${missing.join(', ')}` });
+    } else if (!estimate) {
+      const hint = hoursForSize(card.analyzerSize);
+      const cal = calib[String(card.analyzerSize)];
+      const seen = cal ? `; size ${card.analyzerSize} thực tế ${cal.ratio}× OE, ${cal.n} task` : '';
+      flags.push({ id: 'missing-oe', level: 'info', text: hint ? `thiếu OE (gợi ý ~${hint}h${seen})` : 'thiếu OE' });
+    }
   }
   if (due != null && (isWeekend(due) || daysOff.includes(due))) flags.push({ id: 'due-off-day', level: 'info', text: 'hạn rơi vào ngày nghỉ' });
 
@@ -184,7 +232,7 @@ export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: {
 export function capacity(cards: readonly TimeCard[], { today, daysOff = [] }: { today: string; daysOff?: readonly string[] }) {
   const week = weekOf(today);
   const friday = addDays(week, 4);
-  const sum = (list: readonly TimeCard[], f: 'oe' | 'logged' | 'remaining') => list.reduce((a, c) => a + (c[f] ?? 0), 0);
+  const sum = (list: readonly TimeCard[], f: 'oe' | 'logged' | 'remaining') => list.reduce((a, c) => a + (cardTotals(c)[f] ?? 0), 0);
   const hours = round1((5 - daysOff.length) * HOURS_PER_DAY);
   const committed = round1(sum(cards, 'oe'));
   const logged = round1(sum(cards, 'logged'));
