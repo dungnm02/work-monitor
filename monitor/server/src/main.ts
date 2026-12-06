@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { webBuildInputs, webBuildStatus } from '../../lib/web-build.js';
-import { loadConfig, MONITOR_DIR, type Config } from './config.ts';
+import { loadConfig, MONITOR_DIR } from './config.ts';
 import { createApp } from './http/app.ts';
 import { newToken } from './http/security.ts';
 import { writeKeepAlive } from './http/sse.ts';
@@ -35,20 +35,21 @@ function ensureWebBuild(): void {
   }
 }
 
-// A bad config (a renamed variable, a missing required one) stops here with the one-line reason, not a stack trace.
-function loadConfigOrExit(): Config {
+// A bad config (a renamed variable, a missing required one, an unknown harness) stops here with the one-line reason,
+// not a stack trace.
+function buildOrExit<T>(build: () => T): T {
   try {
-    return loadConfig();
+    return build();
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     process.exit(1);
   }
 }
 
-const config = loadConfigOrExit();
+const config = buildOrExit(loadConfig);
 // The composition root: adapters are built once here and injected into the monitor.
 let onSyncDone = (): void => {};
-const services = createServices(config, { onDone: () => onSyncDone() });
+const services = buildOrExit(() => createServices(config, { onDone: () => onSyncDone() }));
 const monitor = createMonitor(config, services);
 onSyncDone = monitor.pollJira;
 const server = createApp(config, monitor, newToken());

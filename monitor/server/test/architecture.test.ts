@@ -38,7 +38,14 @@ const STRING_RULES: { rule: Rule; re: RegExp; adapterDir: string }[] = [
   { rule: 'git-exec', re: /(?:execFile|execFileSync|spawn)\(\s*['"]git['"]/, adapterDir: 'server/src/services/vcs/' },
 ];
 
-const IMPORT_RE = /^\s*import\b[^\n]*?\bfrom\s+['"]([^'"]+)['"]/gm;
+// Every form that reaches another file: static `import … from`, side-effect `import '…'`, dynamic `import('…')`,
+// `require('…')`. A missing form would let that import skip both rules below (report A2).
+const IMPORT_RES = [
+  /^\s*import\b[^\n]*?\bfrom\s+['"]([^'"]+)['"]/gm,
+  /^\s*import\s+['"]([^'"]+)['"]/gm,
+  /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+];
 const ADAPTER_DIR_RE = /^server\/src\/services\/([^/]+)\//;
 
 interface SourceFile {
@@ -75,7 +82,7 @@ function importTarget(file: SourceFile, spec: string): string | null {
 }
 
 function importsOf(text: string): string[] {
-  return [...text.matchAll(IMPORT_RE)].map((m) => m[1] ?? '');
+  return IMPORT_RES.flatMap((re) => [...text.matchAll(re)].map((m) => m[1] ?? ''));
 }
 
 function violations(files: SourceFile[]): { file: string; rule: Rule }[] {
@@ -129,4 +136,22 @@ test('architecture: no adapter imports another service, the core only uses ports
 
   assert.equal(added.length, 0, `new architecture violations:${format(added)}`);
   assert.equal(stale.length, 0, `stale KNOWN entries (the violation is gone; delete the entry):${format(stale)}`);
+});
+
+// Self-test of the reader itself: each import form must reach the rules (report A2 was a side-effect import that
+// the old `import … from` regex never saw).
+test('architecture self-test: side-effect, dynamic and require imports of an adapter are reported', () => {
+  const file = (srcRel: string, text: string): SourceFile => ({ srcRel, monitorRel: `server/src/${srcRel}`, text });
+  const files = [
+    file('runner/side-effect.ts', "import '../services/vcs/git-cli.ts';"),
+    file('runner/dynamic.ts', "const load = () => import('../services/editor/index.ts');"),
+    file('runner/required.ts', "const vcs = require('../services/vcs/git-cli.ts');"),
+    file('services/agent-cli/other.ts', "import '../vcs/git-cli.ts';"),
+  ];
+  assert.deepEqual(violations(files).map((v) => `${v.rule}: ${v.file}`).sort(), [
+    'adapter-import: services/agent-cli/other.ts',
+    'core-imports-adapter: runner/dynamic.ts',
+    'core-imports-adapter: runner/required.ts',
+    'core-imports-adapter: runner/side-effect.ts',
+  ]);
 });
