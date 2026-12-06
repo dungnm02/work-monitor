@@ -349,7 +349,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       if (!known || mtime >= known.mtime) lastStatus.set(ev.task, { fields: statusFields(ev.status), mtime });
     }
     // Before the stale-status nulling below: an analyzer line from an earlier run still holds the size.
-    if (ends && ev.status && ev.status.skill === 'requirement-analyzer' && ev.status.mode !== 'diff-docs' && ev.status.size) {
+    if (ends && ev.status && ev.status.skill === 'requirement-analyzer' && ev.status.size) {
       const mtime = ev.statusMtime || ev.ts;
       const known = analyzerSize.get(ev.task);
       if (!known || mtime >= known.mtime) analyzerSize.set(ev.task, { size: ev.status.size, mtime });

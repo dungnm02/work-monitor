@@ -5,7 +5,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 
 ## Structure
 - `docs/01-workflow-breakdown.md` — the workflow split into minimal steps (A1…H2, RD1…RI12) with AI-level labels.
-- `docs/02-ai-agents.md` — the 12 agents: grouping, automation level, human checkpoints, capabilities.
+- `docs/02-ai-agents.md` — the 10 agents: grouping, automation level, human checkpoints, capabilities.
 - `docs/03-workflow-rebuild.md` — the rebuilt flow (P1…P14, R1…R5), proactive / parallel / consolidation / exception routing (X1…X17), feasibility review.
 - `docs/07-harness-adapters.md` — how each agent CLI (harness) plugs into the monitor: adapter contract, neutral hook events, status per harness.
 - `docs/08-jira-scripts.md` — the `TRACKER=script` contract: three client-written commands (sprint, worklog, transition) with a JSON stdin/stdout contract.
@@ -14,7 +14,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 - `docs/11-external-services.md` — one port (contract) per external service (Jira, Confluence, agent CLI, git, GitHub via gh, editor), no adapter imports another, an architecture test enforces it; S0–S7 done.
 - `docs/12-test-scenarios.md` — test scenarios for the 2026-12-05/06 work (doc history, UI, TypeScript server, streamdown, S0–S7) with run rules for a delegated tester; results go to `reports/test-run/REPORT.md`.
 - `docs/13-peer-review.md` — peer-review flow and the sub-task description template: required fields per sub-task kind, warnings / blocks, review cards found by name + relates-to link, code review from the PR link via gh in a review worktree, design review from the Confluence link; plan R0–R5.
-- `.agents/skills/<name>/SKILL.md` — the 9 LLM agent skills. **Single source of truth.**
+- `.agents/skills/<name>/SKILL.md` — the 6 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
 - `.claude/agents/implementer.md` — Claude Code subagent (Haiku) that codes a settled change and runs the checks; holds the clean-code rules.
 - New docs go in `docs/`, numbered in stage order (next: `14-...md`).
