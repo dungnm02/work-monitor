@@ -537,7 +537,8 @@ for (const it of mock.issues) {
 const desc = (what: string, why: string, extra = ''): string => `*What needs to be done:* ${what}\n*Why it must be done:* ${why}${extra}`;
 mock.issues.push(
   // J6: the parent has no OE of its own; its hours come from the sub-tasks, so no "thiếu OE" on the parent.
-  { key: 'ABC-120', summary: 'Trang hồ sơ người dùng', subtask: false, statusCategory: 'indeterminate', due: ymd(new Date(monday.getTime() + 4 * 864e5)) },
+  // "new" keeps a WIP slot free for trying a run; its sub-task in progress shows the parent proposal.
+  { key: 'ABC-120', summary: 'Trang hồ sơ người dùng', subtask: false, statusCategory: 'new', due: ymd(new Date(monday.getTime() + 4 * 864e5)) },
   { key: 'ABC-121', summary: 'Analyze user profile', subtask: true, statusCategory: 'done', parentKey: 'ABC-120', oe: 3600, remaining: 0, logged: 3600,
     description: desc('Trang hồ sơ: ảnh, tên, số điện thoại.', 'Người dùng tự sửa thông tin.', '\n*Analyze:* Form 3 trường, lưu qua API profile.\n*Related documents:*\n- BA: N/A\n- UI: N/A') },
   { key: 'ABC-122', summary: 'Design user profile', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-120', oe: 10800, remaining: 5400, logged: 5400,
