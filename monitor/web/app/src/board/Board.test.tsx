@@ -27,7 +27,7 @@ describe('Board', () => {
       sections.map((s) => [s.getAttribute('data-col'), within(s as HTMLElement).queryAllByRole('article').length]),
     );
     // Xong is folded by default, so its card is not rendered yet.
-    expect(counts).toEqual({ todo: 3, ai: 0, you: 0, doing: 2, others: 0, done: 0 });
+    expect(counts).toEqual({ todo: 3, ai: 0, you: 0, doing: 2, done: 0 });
   });
 
   it('folds empty columns and Xong into rails; Mở cột Xong shows Xong and remembers it', () => {

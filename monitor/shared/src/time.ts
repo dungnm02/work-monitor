@@ -8,13 +8,14 @@ export interface StepCard {
   column: string;
   urgent?: boolean;
   reason?: string | null;
+  waiting?: { reason: string; since: string } | null;
 }
 
 // shortcut: detects the usage limit by the reason text from board.columnFromEvent; add a card field if that text changes
 export function stepEnded(prevColumn: string | null | undefined, card: StepCard): string | null {
   if (prevColumn == null) return null;
   const id = `${card.key}|${card.since}`;
-  if (prevColumn === 'ai' && (card.column === 'you' || card.column === 'others') && !card.urgent && !String(card.reason || '').startsWith('Hết quota')) return id;
+  if (prevColumn === 'ai' && (card.column === 'you' || !!card.waiting) && !card.urgent && !String(card.reason || '').startsWith('Hết quota')) return id;
   if (prevColumn !== 'done' && card.column === 'done') return id;
   return null;
 }

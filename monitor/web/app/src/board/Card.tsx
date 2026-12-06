@@ -20,6 +20,12 @@ const DOC_CHIPS_ON_CARD = 3;
 
 const labelOf = (p: { label: string; to: string }) => `${p.label} → ${p.to === 'done' ? 'Done' : 'In Progress'}`;
 
+// Waiting age in whole days or hours (the chip never shows minutes).
+function waitAge(since: string): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 60000));
+  return minutes >= 1440 ? `${Math.floor(minutes / 1440)} ngày` : `${Math.floor(minutes / 60)} giờ`;
+}
+
 // The status lines of a card: step, warnings, running state, queued and proposed transitions, fetch error.
 // The board card and the drawer's overview both render it, so the warnings show in both.
 export function CardStatus({ card }: { card: CardData }) {
@@ -76,6 +82,12 @@ function CardBody({ card }: { card: CardData }) {
         {keyEl}
         {card.type === 'review' && (
           <span className={`${CHIP} bg-others text-others-ink`}>{card.reviewKind ? `Review ${card.reviewKind}` : 'Review'}</span>
+        )}
+        {card.waiting && (
+          <span className={`${CHIP} bg-others text-others-ink`} title={card.waiting.reason}>
+            <Clock className="h-3.5 w-3.5" />
+            {`Đang chờ · ${card.waiting.reason} · ${waitAge(card.waiting.since)}`}
+          </span>
         )}
         {card.step && !card.stepLabel && <span className={`${CHIP} bg-chip`}>{card.step}</span>}
         {card.blocked && <span className={`${CHIP} bg-chip`}>⛔ Kẹt</span>}

@@ -7,10 +7,10 @@ import { descriptionSections, missingFields, pullRequestUrl, type Missing, type 
 
 export { taskKeyFromBranch };
 
-export type Column = 'todo' | 'ai' | 'you' | 'doing' | 'others' | 'done';
+export type Column = 'todo' | 'ai' | 'you' | 'doing' | 'done';
 export type { Card };
 
-export const COLUMNS: Column[] = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
+export const COLUMNS: Column[] = ['todo', 'ai', 'you', 'doing', 'done'];
 const WIP_COLUMNS = new Set<string>(['ai', 'you', 'doing']);
 
 export type StatusCategory = 'new' | 'indeterminate' | 'done';
@@ -116,6 +116,9 @@ export interface BoardEvent {
   failReason?: string;
   failHint?: string;
   column?: string;
+  // wait: true marks the card waiting (reason shown, frees a WIP slot); false clears it.
+  on?: boolean;
+  reason?: string;
   // Outbox lines: the queued write, the line's failure event and a retry relation.
   id?: string;
   newId?: string;
@@ -136,13 +139,22 @@ interface StatusFields {
   size: string | null;
 }
 
+// A card waiting for someone else: why, and since when. It keeps its column but frees a WIP slot.
+export interface Waiting {
+  reason: string;
+  since: string;
+  [field: string]: unknown;
+}
+
 // What an event implies for its card: the column, the reason shown, and the status fields it carried.
+// waiting: undefined inherits the previous value; null clears it; an object sets it.
 export interface Implied extends Partial<StatusFields> {
   column: string;
   reason: string;
   urgent?: boolean;
   blocked?: boolean;
   stepAt?: string;
+  waiting?: Waiting | null;
 }
 
 type TaskState = Implied & { ts: string; repo?: string | null };
@@ -277,7 +289,7 @@ const LEGACY_EVENTS: Record<string, string> = { UserPromptSubmit: 'prompt', Noti
 function columnFromEvent(ev: EventLike): Implied | null {
   switch (LEGACY_EVENTS[ev.event] || ev.event) {
     case 'prompt':
-      return { column: 'ai', reason: 'AI đang chạy' };
+      return { column: 'ai', reason: 'AI đang chạy', waiting: null };
     case 'waiting': {
       const permission = ev.permission !== undefined ? !!ev.permission : /permission|quyền/i.test(ev.message || '');
       return { column: 'you', reason: permission ? 'AI đang xin quyền' : 'AI đang chờ bạn', urgent: permission };
@@ -285,7 +297,7 @@ function columnFromEvent(ev: EventLike): Implied | null {
     case 'stop':
       return fromStatus(ev);
     case 'run-start':
-      return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}` };
+      return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}`, waiting: null };
     case 'run-end':
       if (ev.status && ev.status.status) return fromStatus(ev);
       if (ev.timedOut) return { column: 'you', reason: `Quá thời gian — đã dừng ${ev.action}`, blocked: true };
@@ -293,8 +305,12 @@ function columnFromEvent(ev: EventLike): Implied | null {
       if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem Tiến độ` };
       if (ev.limit) return { column: 'you', reason: `Hết quota harness — ${ev.limit.resets ? `reset ${ev.limit.resets}` : 'thử lại sau'}` };
       return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem Tiến độ`, blocked: true };
-    case 'move':
-      return { column: ev.column as string, reason: 'Bạn chuyển tay' };
+    case 'move': {
+      const column = ev.column as string;
+      // Old events.jsonl still holds moves to the removed column: park the card waiting instead of failing.
+      if (column === 'others') return { column: 'doing', reason: 'Chờ người khác', waiting: { reason: 'Chờ người khác', since: ev.ts || '' } };
+      return { column, reason: 'Bạn chuyển tay', ...((column === 'done' || column === 'todo') && { waiting: null }) };
+    }
     default:
       return null;
   }
@@ -303,16 +319,18 @@ function columnFromEvent(ev: EventLike): Implied | null {
 // A Stop event may carry the skill's status line (written during this run).
 function fromStatus(ev: EventLike): Implied {
   const s = ev.status;
-  if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng' };
+  if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng', waiting: null };
   const base = statusFields(s);
   switch (s.status) {
-    case 'waiting-others':
-      return { ...base, column: 'others', reason: s.next || 'Chờ người khác' };
+    case 'waiting-others': {
+      const reason = s.next || 'Chờ người khác';
+      return { ...base, column: 'doing', reason, waiting: { reason, since: ev.ts || '' } };
+    }
     case 'blocked':
     case 'failed':
-      return { ...base, column: 'you', reason: s.note || s.next || 'Bị kẹt', blocked: true };
+      return { ...base, column: 'you', reason: s.note || s.next || 'Bị kẹt', blocked: true, waiting: null };
     default: // done | needs-human
-      return { ...base, column: 'you', reason: s.next || 'AI đã xong' };
+      return { ...base, column: 'you', reason: s.next || 'AI đã xong', waiting: null };
   }
 }
 
@@ -451,6 +469,27 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       const prev = lastRunEnd.get(ev.task);
       if (!prev || ev.ts >= prev.endedAt) lastRunEnd.set(ev.task, runEndState(ev, lastRun.get(ev.task)));
     }
+    // The board's wait event moves no card by itself: it only sets or clears the waiting flag.
+    if (ev.event === 'wait') {
+      const prev = lastByTask.get(ev.task);
+      if (prev && ev.ts < prev.ts) continue;
+      if (ev.on === true) {
+        const reason = typeof ev.reason === 'string' && ev.reason.trim() ? ev.reason.trim() : 'Chờ người khác';
+        // From todo / ai it parks in doing; from you / doing it stays put.
+        const column = prev && (prev.column === 'you' || prev.column === 'doing') ? prev.column : 'doing';
+        lastByTask.set(ev.task, {
+          ...(prev ?? { column: 'doing', reason: '' }),
+          column,
+          reason,
+          waiting: { reason, since: ev.ts },
+          ts: ev.ts,
+          repo: ev.repo || prev?.repo || null,
+        });
+      } else if (prev) {
+        lastByTask.set(ev.task, { ...prev, waiting: null, ts: ev.ts });
+      }
+      continue;
+    }
     let implied = columnFromEvent(ev);
     if (!implied) continue;
     // No usable status now: keep the last known step / next / skill / mode (display only, never the column).
@@ -464,7 +503,11 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const prev = lastByTask.get(ev.task);
     // A non-urgent waiting notice right after a stop adds nothing; keep the richer stop details.
     if (ev.event === 'waiting' && !implied.urgent && prev && prev.column === 'you') continue;
-    if (!prev || ev.ts >= prev.ts) lastByTask.set(ev.task, { ...implied, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
+    if (!prev || ev.ts >= prev.ts) {
+      // waiting undefined = inherit; a prompt, run-start or a move to done/todo carries null.
+      const waiting = implied.waiting !== undefined ? implied.waiting : (prev?.waiting ?? null);
+      lastByTask.set(ev.task, { ...implied, waiting, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
+    }
   }
 
   const hours: HoursFn = (s) => (s == null ? null : s / 3600);
@@ -514,6 +557,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       column,
       statusCategory: issue.statusCategory,
       reason: extra.reason || null,
+      waiting: column === 'done' ? null : extra.waiting ?? null,
       step,
       stepLabel: (step && STEP_LABELS[step]) || null,
       phases,
@@ -707,7 +751,8 @@ function proposalsFor(phases: Phase[], phase: string | null, { column, parent, d
 const safeUrl = (u: unknown): string | null => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 
 function wipState(cards: Card[], { limit, reviewLimit }: WipConfig): Wip {
-  const inWip = cards.filter((c) => WIP_COLUMNS.has(c.column));
+  // A waiting card sits in a WIP column but frees its slot.
+  const inWip = cards.filter((c) => WIP_COLUMNS.has(c.column) && !c.waiting);
   const reviews = inWip.filter((c) => c.type === 'review').length;
   return { slots: inWip.length, reviews, limit, reviewLimit, over: inWip.length > limit || reviews > reviewLimit };
 }
@@ -719,7 +764,7 @@ function canMove(board: Pick<Board, 'cards' | 'wip'>, key: string, to: string): 
   if (!card) return { ok: false, reason: `Không có thẻ ${key}` };
   if (!WIP_COLUMNS.has(to) || WIP_COLUMNS.has(card.column)) return { ok: true };
   const { slots, reviews, limit, reviewLimit } = board.wip;
-  if (slots >= limit) return { ok: false, reason: `Đã đủ ${limit} slot. Xong hoặc chuyển 1 việc sang "Chờ người khác" trước.` };
+  if (slots >= limit) return { ok: false, reason: `Đã đủ ${limit} slot. Xong hoặc đánh dấu 1 việc "đang chờ" trước.` };
   if (card.type === 'review' && reviews >= reviewLimit) return { ok: false, reason: `Đã có ${reviewLimit} review đang mở. Tối đa ${reviewLimit} review cùng lúc.` };
   return { ok: true };
 }
@@ -734,6 +779,12 @@ function priority(card: { blocked?: boolean | null; urgent?: boolean | null; ste
 
 function sortCards(cards: Card[]): void {
   cards.sort((a, b) => {
+    // Group by column first: the rules below compare cards inside one column.
+    const ac = COLUMNS.indexOf(a.column as Column);
+    const bc = COLUMNS.indexOf(b.column as Column);
+    if (ac !== bc) return ac - bc;
+    // Waiting cards go last inside their column.
+    if (!!a.waiting !== !!b.waiting) return a.waiting ? 1 : -1;
     if (a.column === 'you' && b.column === 'you' && priority(a) !== priority(b)) return priority(a) - priority(b);
     if (a.since && b.since && a.since !== b.since) return a.since < b.since ? -1 : 1;
     return a.key.localeCompare(b.key, undefined, { numeric: true });

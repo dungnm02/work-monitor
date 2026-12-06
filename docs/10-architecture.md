@@ -301,7 +301,7 @@ Mỗi SKILL.md có mục `## Report status (Work Monitor)`. Skill ghi thêm mộ
 | state | `GET /api/state`, `GET /api/stream` (SSE) |
 | runs | `POST /api/run`, `POST /api/cancel`, `GET /api/log`, `GET /api/diff`, `POST /api/open-editor` |
 | docs | `GET /api/doc`, `GET /api/doc/versions`, `GET /api/doc/diff` |
-| jira | `POST /api/refresh`, `POST /api/move`, `POST /api/transition`, `POST /api/worklog`, `GET /api/worklog-draft`, `GET /api/worklog-day` |
+| jira | `POST /api/refresh`, `POST /api/move`, `POST /api/wait`, `POST /api/transition`, `POST /api/worklog`, `GET /api/worklog-draft`, `GET /api/worklog-day` |
 | agents | `GET/POST /api/agents`, `GET/POST /api/skill` |
 | khác | `POST /api/context/refresh`, `POST /api/days-off`, `GET /api/report`, `GET /api/pr-branches` |
 
@@ -313,7 +313,7 @@ Body của mọi POST được kiểm tra bằng schema zod trong `shared/src/ap
 |---|---|
 | hook (`<harness>-hook`, `opencode-plugin`) | `prompt`, `waiting` (`permission`), `stop` |
 | `runner` | `run-start`, `run-end` (status, usage, lỗi, quota, `steps`, `failReason` / `failHint`) |
-| `board` | `move`, `days-off`, `worklog`, `transition` |
+| `board` | `move`, `wait`, `days-off`, `worklog`, `transition` |
 
 Mỗi dòng có `ts`, `task`, `cwd`. Định dạng: [04 mục 5](04-monitor.md#5-kiến-trúc).
 

@@ -81,6 +81,18 @@ describe('Card', () => {
     expect(screen.getByText('Thiếu Design (link Confluence)')).toBeInTheDocument();
   });
 
+  it('shows a waiting chip with the reason and its age in hours or days', () => {
+    const since = new Date(Date.now() - 3 * 3600e3).toISOString();
+    renderCard({ ...abc101(), waiting: { reason: 'Chờ review PR', since } });
+    const chip = screen.getByTitle('Chờ review PR');
+    expect(chip).toHaveTextContent('Đang chờ · Chờ review PR · 3 giờ');
+    cleanup();
+
+    const days = new Date(Date.now() - 2 * 864e5).toISOString();
+    renderCard({ ...abc101(), waiting: { reason: 'Chờ BA trả lời', since: days } });
+    expect(screen.getByTitle('Chờ BA trả lời')).toHaveTextContent('Đang chờ · Chờ BA trả lời · 2 ngày');
+  });
+
   it('opens Jira and Confluence links only with http(s) and safe rel', () => {
     renderCard(abc101());
     const link = screen.getByRole('link', { name: /BA 1/ });

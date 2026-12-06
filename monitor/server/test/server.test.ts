@@ -577,6 +577,58 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
   assert.equal(c.column, 'you', 'a transition does not move the card');
 });
 
+test('wait: POST /api/wait sets and clears the flag, validates the body and the key', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, '');
+  const { post, card } = await startMock(t, events);
+  const waitingCard = async (reason: string | null) => {
+    for (let i = 0; i < 30; i++) {
+      const c = await card('ABC-101');
+      if ((c.waiting?.reason ?? null) === reason) return c;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return card('ABC-101');
+  };
+
+  assert.equal((await post('/api/wait', { key: 'ABC-101', on: true }, {}))[0], 403, 'no token');
+  assert.deepEqual(await post('/api/wait', { key: 'ABC-101', on: true, reason: '  Chờ BA  ' }), [200, { ok: true }]);
+  let c = await waitingCard('Chờ BA');
+  assert.equal(c.column, 'doing', 'from doing it stays');
+  assert.equal(c.waiting?.reason, 'Chờ BA');
+  assert.ok(c.waiting?.since, 'since is the event time');
+  const lines = () => fs.readFileSync(events, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const { ts: _waitTs, ...waitLine } = lines().at(-1);
+  assert.deepEqual(waitLine, { source: 'board', event: 'wait', task: 'ABC-101', on: true, reason: 'Chờ BA' });
+
+  assert.deepEqual(await post('/api/wait', { key: 'ABC-101', on: false }), [200, { ok: true }]);
+  c = await waitingCard(null);
+  assert.equal(c.waiting, null);
+  assert.deepEqual([c.column], ['doing'], 'wait off keeps the column');
+  const { ts: _offTs, ...offLine } = lines().at(-1);
+  assert.deepEqual(offLine, { source: 'board', event: 'wait', task: 'ABC-101', on: false });
+
+  assert.deepEqual(await post('/api/wait', { key: 'ABC-101', on: true }), [200, { ok: true }]);
+  c = await waitingCard('Chờ người khác');
+  assert.equal(c.waiting?.reason, 'Chờ người khác', 'no reason -> the default one');
+
+  const before = lines().length;
+  for (const [name, body] of [
+    ['null body', null],
+    ['no on', { key: 'ABC-101' }],
+    ['on string', { key: 'ABC-101', on: 'yes' }],
+    ['reason 121', { key: 'ABC-101', on: true, reason: 'x'.repeat(121) }],
+  ] as [string, unknown][]) {
+    const [code, out] = await post('/api/wait', body);
+    assert.equal(code, 400, name);
+    assert.equal(out.ok, false, name);
+    assert.ok(out.reason, name);
+  }
+  assert.equal(lines().length, before, 'no event for a rejected body');
+  assert.deepEqual(await post('/api/wait', { key: 'ZZZ-1', on: true }), [404, { ok: false, reason: 'Không có thẻ ZZZ-1' }]);
+  assert.equal(lines().length, before, 'no event for an unknown key');
+});
+
 test('review cards: only the review action, PR branch checks, transition on the review and its parent', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');

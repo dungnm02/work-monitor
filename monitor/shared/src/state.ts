@@ -96,6 +96,10 @@ export const LastRunSchema = z
   .passthrough();
 export type LastRun = z.infer<typeof LastRunSchema>;
 
+// A card parked outside the WIP count while it waits for someone else: the reason shown and since when.
+export const WaitingSchema = z.object({ reason: z.string(), since: z.string() }).passthrough();
+export type Waiting = z.infer<typeof WaitingSchema>;
+
 export const CardSchema = z
   .object({
     key: z.string(),
@@ -103,6 +107,8 @@ export const CardSchema = z
     type: z.string().nullish(),
     column: z.string(),
     reason: z.string().nullish(),
+    // Set while the card waits for someone else (a skill's waiting-others status or the board's wait event).
+    waiting: WaitingSchema.nullish(),
     step: z.string().nullish(),
     stepLabel: z.string().nullish(),
     // Action ids this card may run (server.js). A card without the list shows every action.

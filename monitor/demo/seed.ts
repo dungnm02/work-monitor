@@ -495,8 +495,8 @@ taskCommit('run 5 · analyze · done');
 write(path.join(TASK, 'design.md'), design);
 taskCommit('run 6 · design · done');
 
-// ABC-101: the analyzer/reviewer finished, so the card sits in "Chờ bạn" with docs. ABC-111: parked in
-// "Chờ người khác" so the seed has one free WIP slot: a run on ABC-102 can start right away.
+// ABC-101: the analyzer/reviewer finished, so the card sits in "Chờ bạn" with docs. ABC-111: marked "đang chờ"
+// so the seed has one free WIP slot: a run on ABC-102 can start right away.
 const now = new Date();
 const ts = now.toISOString();
 
@@ -555,7 +555,7 @@ const events = [
   },
   { source: 'board', event: 'move', task: 'ABC-105', column: 'todo', ts: minutesAgo(13).toISOString(), cwd: REPO },
   { source: 'runner', event: 'run-end', task: 'ABC-101', ts, cwd: REPO, status: { status: 'done', step: 'P10', next: 'Self test SSO login' } },
-  { source: 'board', event: 'move', task: 'ABC-111', column: 'others', ts, cwd: REPO },
+  { source: 'board', event: 'wait', task: 'ABC-111', on: true, reason: 'Chờ BA trả lời', ts: new Date(now.getTime() - 2 * 864e5).toISOString(), cwd: REPO },
 ];
 
 // The demo's own sprint: mock/sprint.json (the e2e fixture, untouched) plus the time and review cases.

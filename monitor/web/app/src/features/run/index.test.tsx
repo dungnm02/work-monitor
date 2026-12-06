@@ -94,7 +94,7 @@ describe('CardActions', () => {
     expect(screen.queryByRole('button', { name: /Phân tích/ })).toBeNull();
     fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Code']);
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Code', 'Đánh dấu đang chờ…']);
   });
 
   it('asks for the PR branch before a code review and sends it trimmed', async () => {
@@ -206,7 +206,7 @@ describe('CardActions', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
     const menu = await screen.findByRole('menu');
     const groups = within(menu).getAllByRole('group');
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['analyzer', 'implementer', 'Phiên mới']);
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['analyzer', 'implementer', 'Phiên mới', 'Đang chờ']);
     expect(within(menu).getByRole('menuitem', { name: /^↻ Phân tích/ })).toHaveTextContent('• Gợi ý');
     expect(within(menu).getByRole('menuitem', { name: '↻ Code' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: 'Phân tích · phiên mới' })).toBeInTheDocument();
@@ -236,13 +236,41 @@ describe('CardActions', () => {
       'AI đang chạy',
       'Chờ bạn',
       'Bạn đang làm',
-      'Chờ người khác',
       'Xong',
     ]);
 
     fireEvent.click(within(group).getByRole('menuitem', { name: 'Chờ bạn' }));
 
     expect(move).toHaveBeenCalledWith('ABC-101', 'you');
+  });
+
+  it('marks the card waiting with the typed reason, and clears it from Hết chờ', async () => {
+    renderActions(abc101({ column: 'todo' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Đánh dấu đang chờ…' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('textbox', { name: 'Lý do chờ' });
+    expect(input).toHaveValue('Chờ review PR');
+    fireEvent.change(input, { target: { value: '  Chờ BA  ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Đánh dấu' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/wait', { key: 'ABC-101', on: true, reason: 'Chờ BA' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    cleanup();
+    renderActions(abc101({ waiting: { reason: 'Chờ review PR', since: '2026-12-01T00:00:00Z' } }));
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Hết chờ' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/wait', { key: 'ABC-101', on: false }));
+  });
+
+  it('toasts the server reason when a wait is refused', async () => {
+    postJson.mockRejectedValueOnce(new ApiError(404, 'Không có thẻ ABC-101'));
+    renderActions(abc101());
+    fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
+    fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Đánh dấu đang chờ…' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Đánh dấu' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Không có thẻ ABC-101');
   });
 
   it('has no Chuyển sang group where the card cannot be moved (outside the board)', async () => {

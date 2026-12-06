@@ -59,7 +59,8 @@ Log ở `%USERPROFILE%\.work-monitor\board.log`. Muốn dừng board thì đóng
 | Claude dừng | 🙋 Chờ bạn — kèm bước tiếp theo nếu skill có ghi (ví dụ `P10 · Run the self-test checklist`) |
 | Claude xin quyền | 🙋 Chờ bạn + 🔥, thông báo ngay |
 | Skill báo `blocked` / `failed` | 🙋 Chờ bạn + ⛔ |
-| Skill báo `waiting-others` (ví dụ đã mở PR) | ⏳ Chờ người khác |
+| Skill báo `waiting-others` (ví dụ đã mở PR) | Ở cột hiện tại + chip `Đang chờ` (không tính slot) |
+| Bạn chọn `Đánh dấu đang chờ…` trong menu thẻ | Ở cột hiện tại + chip `Đang chờ`; `Hết chờ` bỏ chip |
 | Bạn kéo thả | Cột bạn chọn |
 | Jira chuyển Done | ✅ Xong |
 
@@ -85,7 +86,7 @@ Log ở `%USERPROFILE%\.work-monitor\board.log`. Muốn dừng board thì đóng
 - **Nháp giờ**: lấy các sự kiện của task trong ngày đó (`events.jsonl`), cộng các khoảng ≤ 30 phút giữa hai sự kiện liên tiếp (khoảng dài hơn — chờ quota, nghỉ trưa, làm task khác — bị bỏ), trừ giờ đã log từ board cho task đó ngày đó, làm tròn 0,25h. Giờ log thẳng trên Jira **không** được trừ.
 - **Ngày**: từ thứ Hai tuần này đến hôm nay (Thứ 7 / CN: thứ Hai *trước đó*). Không log cho ngày tương lai. Giờ bắt đầu (`started`) = sự kiện đầu tiên sau lần log trước trong ngày; không có sự kiện thì 09:00 (hôm nay: không muộn hơn giờ hiện tại).
 - **Giới hạn**: > 0 và ≤ 12h mỗi lần. Remaining 0–999h; để trống = Jira tự trừ (`adjustEstimate=auto`). Comment ≤ 4000 ký tự. Form cảnh báo (không chặn) khi đã log + số giờ > 1,5 × OE.
-- **Nhắc log**: khi một bước kết thúc (thẻ rời cột AI sang Chờ bạn / Chờ người khác, hoặc vào Done) và nháp ≥ 0,25h, góc phải dưới hiện `Log Xh cho KEY?`. Không nhắc khi AI xin quyền, khi hết quota harness, khi mới mở / tải lại trang. Bấm ✕ thì không nhắc lại task đó (trong ngày đó) cho tới khi nháp tăng thêm ≥ 0,25h. Bộ nhớ nhắc nằm trong tab, tải lại trang là mất.
+- **Nhắc log**: khi một bước kết thúc (thẻ rời cột AI sang Chờ bạn hoặc sang thẻ `Đang chờ`, hoặc vào Done) và nháp ≥ 0,25h, góc phải dưới hiện `Log Xh cho KEY?`. Không nhắc khi AI xin quyền, khi hết quota harness, khi mới mở / tải lại trang. Bấm ✕ thì không nhắc lại task đó (trong ngày đó) cho tới khi nháp tăng thêm ≥ 0,25h. Bộ nhớ nhắc nằm trong tab, tải lại trang là mất.
 - Log vào **chính issue của thẻ** (task cha có OE), không vào subtask từng bước. Badge `Done chưa log giờ` đọc `aggregatetimespent` (gồm subtask), nếu không có thì `timespent`.
 - **Quyền Jira cần**: "Work on issues" + "Log work". Đã xác minh trên site cá nhân (2026-11-29): `adjustEstimate=new`, `adjustEstimate=auto` (Remaining tự trừ) và `aggregatetimespent` trên endpoint agile. Jira công ty (quyền, Tempo) **chưa xác minh**.
 - **📋 Báo cáo** (header): copy text báo cáo cho sprint — mỗi task có OE hoặc giờ đã log: OE, đã log, còn lại, % so với OE (Done: giờ đã log; chưa Done: đã log + còn lại). Lần log nào **set remaining cao hơn mức Jira tự trừ** được tính là "tăng remaining", comment của lần đó là lý do và hiện trong báo cáo. Cuối báo cáo: **thực tế / OE theo size** S/M/L của analyzer (task Done). Tỷ lệ này cũng hiện cạnh gợi ý "thiếu OE". Chỉ tính các task trong sprint đang chạy (board chưa lưu sprint cũ).

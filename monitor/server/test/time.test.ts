@@ -389,7 +389,8 @@ test('jiraStarted: local time + ±hhmm offset, round-trips', () => {
 test('stepEnded: only real step ends prompt', () => {
   const c = (column: string, more: Partial<StepCard> & { blocked?: boolean } = {}) => ({ key: 'A-1', since: 'T1', column, urgent: false, reason: null, ...more });
   assert.equal(stepEnded('ai', c('you')), 'A-1|T1');
-  assert.equal(stepEnded('ai', c('others')), 'A-1|T1');
+  assert.equal(stepEnded('ai', c('doing', { waiting: { reason: 'Chờ review', since: 'T1' } })), 'A-1|T1');
+  assert.equal(stepEnded('ai', c('doing', { waiting: { reason: 'Chờ review', since: 'T1' }, reason: 'Hết quota harness' })), null, 'a waiting card still respects the quota exclusion');
   assert.equal(stepEnded('ai', c('you', { urgent: true })), null, 'permission wait');
   assert.equal(stepEnded('ai', c('you', { reason: 'Hết quota harness — reset 3pm' })), null, 'usage limit');
   assert.equal(stepEnded('ai', c('you', { reason: 'Đã huỷ analyze' })), 'A-1|T1', 'a cancel prompts');

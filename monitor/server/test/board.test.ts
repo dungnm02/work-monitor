@@ -80,7 +80,8 @@ test('permission notification is urgent; skill status sets step and blocked', ()
   assert.equal(c['ABC-102']!.step, 'P7');
   assert.equal(c['ABC-102']!.mode, 'write');
   assert.equal(c['ABC-103']!.blocked, true);
-  assert.equal(c['ABC-105']!.column, 'others');
+  assert.equal(c['ABC-105']!.column, 'doing');
+  assert.deepEqual(c['ABC-105']!.waiting, { reason: 'Wait for PR review', since: '2026-11-29T10:00:00Z' });
 });
 
 test('idle notification after Stop keeps the skill step; permission notification still wins', () => {
@@ -341,20 +342,72 @@ test('local events promote a Jira To Do task (Jira lags behind)', () => {
 
 test('WIP: 3rd card is blocked, moves inside the WIP area are fine', () => {
   const b = board();
-  assert.equal(canMove(b, 'ABC-102', 'doing').ok, false);
+  const refused = canMove(b, 'ABC-102', 'doing');
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, 'Đã đủ 2 slot. Xong hoặc đánh dấu 1 việc "đang chờ" trước.');
   assert.equal(canMove(b, 'ABC-101', 'you').ok, true);
-  assert.equal(canMove(b, 'ABC-102', 'others').ok, true);
+  assert.equal(canMove(b, 'ABC-102', 'done').ok, true);
 });
 
 test('WIP: at most one review even when a slot is free', () => {
   const issues = mock.issues.map((i) => (i.key === 'ABC-101' ? { ...i, statusCategory: 'new' as const } : i));
-  const extraReview: RawIssue = { key: 'ABC-120', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'indeterminate' };
-  const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-120', event: 'move', column: 'others' }], [...issues, extraReview]);
+  const extraReview: RawIssue = { key: 'ABC-120', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'new' };
+  const b = board([], [...issues, extraReview]);
   assert.equal(b.wip.slots, 1);
   const r = canMove(b, 'ABC-120', 'doing');
   assert.equal(r.ok, false);
   assert.match(r.reason!, /review/i);
   assert.equal(canMove(b, 'ABC-102', 'doing').ok, true);
+});
+
+test('wait on/off: from todo or ai it parks in doing, from you or doing it stays', () => {
+  const waitOn = (task: string, ts: string, reason?: string): BoardEvent => ({ ts, task, event: 'wait', on: true, ...(reason !== undefined && { reason }) });
+  const waitOff = (task: string, ts: string): BoardEvent => ({ ts, task, event: 'wait', on: false });
+  const cardOf = (events: BoardEvent[], key = 'ABC-102') => board(events).cards.find((c) => c.key === key)!;
+
+  let c = cardOf([waitOn('ABC-102', '2026-11-29T10:00:00Z', 'Chờ BA trả lời')]);
+  assert.deepEqual([c.column, c.waiting], ['doing', { reason: 'Chờ BA trả lời', since: '2026-11-29T10:00:00Z' }]);
+  c = cardOf([waitOn('ABC-102', '2026-11-29T10:00:00Z', '  ')]);
+  assert.equal(c.waiting?.reason, 'Chờ người khác', 'blank reason falls back');
+
+  c = cardOf([waitOn('ABC-102', '2026-11-29T10:00:00Z'), waitOff('ABC-102', '2026-11-29T10:05:00Z')]);
+  assert.deepEqual([c.column, c.waiting], ['doing', null], 'wait off keeps the column');
+
+  c = cardOf([
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-103', event: 'prompt' },
+    waitOn('ABC-103', '2026-11-29T10:05:00Z'),
+  ], 'ABC-103');
+  assert.equal(c.column, 'doing', 'from ai it parks in doing');
+
+  c = cardOf([
+    { ts: '2026-11-29T10:00:00Z', task: 'ABC-103', event: 'Stop' },
+    waitOn('ABC-103', '2026-11-29T10:05:00Z'),
+  ], 'ABC-103');
+  assert.deepEqual([c.column, c.waiting?.reason], ['you', 'Chờ người khác'], 'from you it stays');
+});
+
+test('wait is cleared by a later prompt, run-start, or a move to done / todo', () => {
+  const waited: BoardEvent = { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'wait', on: true, reason: 'Chờ review' };
+  const check = (event: BoardEvent, column: string) => {
+    const c = board([waited, event]).cards.find((x) => x.key === 'ABC-102')!;
+    assert.deepEqual([c.column, c.waiting], [column, null]);
+  };
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'prompt' }, 'ai');
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-start', action: 'analyze', harness: 'claude' }, 'ai');
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'move', column: 'done' }, 'done');
+  check({ ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'move', column: 'todo' }, 'todo');
+});
+
+test('legacy move to the removed others column parks the card waiting, never fails', () => {
+  const c = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'move', column: 'others' }]).cards.find((x) => x.key === 'ABC-102')!;
+  assert.deepEqual([c.column, c.waiting], ['doing', { reason: 'Chờ người khác', since: '2026-11-29T10:00:00Z' }]);
+});
+
+test('waiting cards free a WIP slot and sort last inside their column', () => {
+  const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'wait', on: true, reason: 'Chờ BA' }]);
+  assert.equal(b.wip.slots, 1, 'the waiting card is not counted');
+  assert.equal(canMove(b, 'ABC-102', 'doing').ok, true);
+  assert.deepEqual(b.cards.filter((c) => c.column === 'doing').map((c) => c.key), ['ABC-111', 'ABC-101']);
 });
 
 test('"Chờ bạn" priority: blocked > approvals > rest', () => {
