@@ -4,15 +4,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
-import type { CommandFor, HarnessCommand, RunnerConfig } from '../src/runner/index.ts';
+import { slugify, suggestAction, reviewTarget, harnessCommand as commandForAgents, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
+import type { CommandAction, CommandFor, HarnessCommand, RunnerConfig } from '../src/runner/index.ts';
 import type { AgentTrackerAccess } from '../src/ports/issue-tracker.ts';
-import type { SpawnSpec } from '../../lib/harnesses/shared.js';
+import type { SpawnSpec } from '../src/ports/agent-cli.ts';
 import type { Action } from '../src/runner/actions.ts';
 import type { Session } from '../src/runner/sessions.ts';
 import { HARNESSES, QUERY } from '../../lib/harnesses/index.js';
+import { createAgentClis } from '../src/services/agent-cli/index.ts';
 import { writeContext } from '../src/context/task-context.ts';
 import { ensureRepo, commitAll } from '../src/docs/doc-history.ts';
+
+const AGENTS = createAgentClis();
+const harnessCommand = (harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): HarnessCommand => commandForAgents(AGENTS, harness, action, platform, session);
 
 const SKILLS = path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills');
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -66,6 +70,7 @@ function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {
   const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, ...extra } as RunnerConfig,
+    agents: AGENTS,
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor,
     ...(trackerAccess ? { trackerAccess } : {}),
@@ -329,6 +334,7 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
   const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, agentsFile } as RunnerConfig,
+    agents: AGENTS,
     appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
   });
@@ -747,14 +753,14 @@ test('rejects bad keys, unknown actions and concurrent runs; failed agent ends w
 });
 
 test('usageLimit matches Claude / Gemini limit text, not plain errors', () => {
-  assert.deepEqual(usageLimit("You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)"), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
-  assert.deepEqual(usageLimit('log\nYou’ve hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)\n'), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
-  assert.deepEqual(usageLimit('You’ve hit your weekly limit'), { resets: null });
+  assert.deepEqual(usageLimit("You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)", AGENTS.get('claude')), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
+  assert.deepEqual(usageLimit('log\nYou’ve hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)\n', AGENTS.get('claude')), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
+  assert.deepEqual(usageLimit('You’ve hit your weekly limit', AGENTS.get('claude')), { resets: null });
   for (const s of ['429 Too Many Requests', 'RESOURCE_EXHAUSTED', 'Quota exceeded']) {
-    assert.deepEqual(usageLimit(s, 'gemini'), { resets: null }, s);
-    assert.equal(usageLimit(s, 'claude'), null, `claude: ${s} is not a limit`);
+    assert.deepEqual(usageLimit(s, AGENTS.get('gemini')), { resets: null }, s);
+    assert.equal(usageLimit(s, AGENTS.get('claude')), null, `claude: ${s} is not a limit`);
   }
-  assert.equal(usageLimit('TypeError: x is undefined', 'gemini'), null);
+  assert.equal(usageLimit('TypeError: x is undefined', AGENTS.get('gemini')), null);
 });
 
 test('a real status line wins over limit text', async () => {
@@ -1315,6 +1321,7 @@ test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () =>
   let clock = 1000;
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
+    agents: AGENTS,
     appendEvent: () => {},
     now: () => clock,
   });
@@ -1331,6 +1338,7 @@ test('diffAsync: same text as diff; null for a task without worktree', async () 
   const wt = path.join(root, 'wt-ABC-9');
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
+    agents: AGENTS,
     appendEvent: () => {},
   });
   assert.equal(await runner.diffAsync('ABC-9'), null);

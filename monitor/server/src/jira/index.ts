@@ -1,6 +1,7 @@
 // Jira adapters: one interface, four implementations (rest, mock, script, agent), picked by JIRA_ADAPTER.
 // getSprint -> { sprint, issues: [raw issue] }; the raw issue shape is RawIssue in board/board.ts.
 import type { RawIssue, Sprint } from '../board/board.ts';
+import type { AgentCli } from '../ports/agent-cli.ts';
 import type { AgentTrackerAccess, IssueContext } from '../ports/issue-tracker.ts';
 import { jiraConfigFromEnv, type JiraConfig } from '../config.ts';
 import { agentAdapter } from './agent.ts';
@@ -40,10 +41,10 @@ export interface JiraAdapter {
   agentAccess(): AgentTrackerAccess;
 }
 
-export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void } = {}): JiraAdapter {
+export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void; agent?: AgentCli } = {}): JiraAdapter {
   switch (cfg.kind) {
     case 'agent':
-      return agentAdapter({ file: cfg.file, harness: cfg.harness, skill: cfg.skill, skillDir: cfg.skillDir, tools: cfg.tools, onDone: opts.onDone, mcp: cfg.mcp });
+      return agentAdapter({ file: cfg.file, agent: opts.agent, skill: cfg.skill, skillDir: cfg.skillDir, tools: cfg.tools, onDone: opts.onDone, mcp: cfg.mcp });
     case 'script':
       return scriptAdapter({ sprint: cfg.sprint, worklog: cfg.worklog, transition: cfg.transition, context: cfg.context, timeoutMs: cfg.timeoutMs });
     case 'rest':
@@ -53,7 +54,8 @@ export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void }
   }
 }
 
-// Doctor and the tests build an adapter straight from an env object.
-export function adapterFromEnv(env: NodeJS.ProcessEnv = process.env, opts: { onDone?: () => void } = {}): JiraAdapter {
+// Doctor and the tests build an adapter straight from an env object. Agent mode without an injected CLI still reads
+// sprint.json; sync() refuses with a clear error instead of guessing a harness.
+export function adapterFromEnv(env: NodeJS.ProcessEnv = process.env, opts: { onDone?: () => void; agent?: AgentCli } = {}): JiraAdapter {
   return adapterFromConfig(jiraConfigFromEnv(env), opts);
 }

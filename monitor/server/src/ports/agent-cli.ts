@@ -1,7 +1,7 @@
 // Agent CLI port. Adapters: claude, gemini, codex, opencode (docs/11-external-services.md 4.3, docs/07).
 //
-// SpawnSpec and HarnessHook mirror the JSDoc types in lib/harnesses/shared.js. They are re-declared here
-// because this port must not import lib/harnesses/ (architecture rule, docs/11 section 7).
+// SpawnSpec and HarnessHook mirror the JSDoc types in the harness adapters. They are re-declared here
+// because this port must not import the adapters (architecture rule, docs/11 section 7).
 export type SpawnSpec = {
   cmd: string;
   args: string[];
@@ -25,6 +25,7 @@ export interface AgentRunRequest {
   nativeTools: string[];
   cwd: { path: string; isRepo: boolean };
   purpose: 'skill' | 'tracker-sync'; // tracker-sync: no skill tool block-list
+  options?: { opencodeAuto?: boolean };
 }
 
 // The harness's command hooks (docs/07 section 4). Absent when the harness has no command hooks.
@@ -34,7 +35,7 @@ export interface HarnessHook {
   permission?(input: Record<string, unknown>): boolean;
   timeout: number; // harness's own unit (claude / codex: seconds, gemini: milliseconds)
   stdout: string; // '' or '{}'
-  extra?: Record<string, unknown>;
+  extra?: object;
   legacyMarks?: string[];
 }
 
@@ -47,6 +48,8 @@ export interface AgentCli {
     readsOutsideCwd: boolean; // false = the prompt inlines SKILL.md
   };
   command(req: AgentRunRequest, platform: NodeJS.Platform): SpawnSpec | { unsupported: string };
+  // The child environment for a spawn: the parent's, minus the board's own Jira credentials.
+  childEnv(extra?: Record<string, string>, source?: NodeJS.ProcessEnv): Record<string, string>;
   parse: {
     sessionId?(output: string): string | null;
     sessionNotFound?(text: string, id: string): boolean;
@@ -55,4 +58,10 @@ export interface AgentCli {
     logLine?(line: string): string | null;
   };
   hook?: HarnessHook;
+}
+
+// The harnesses this board can run, resolved by the composition root. get() throws ServiceError 'not-found'.
+export interface AgentCliRegistry {
+  names(): string[];
+  get(name: string): AgentCli;
 }

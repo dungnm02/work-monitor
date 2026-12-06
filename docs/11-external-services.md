@@ -153,6 +153,7 @@ interface AgentRunRequest {
   grants: ToolGrant[];
   cwd: { path: string; isRepo: boolean };
   purpose: 'skill' | 'tracker-sync'; // tracker-sync: không có danh sách chặn mặc định của skill
+  options?: { opencodeAuto?: boolean }; // OpenCode --auto, cấu hình của board
 }
 ```
 

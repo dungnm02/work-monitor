@@ -29,12 +29,6 @@ const KNOWN: { file: string; rule: Rule }[] = [
   { file: 'docs/doc-history.ts', rule: 'git-exec' },
   { file: 'runner/git.ts', rule: 'git-exec' },
   { file: 'runner/worktree.ts', rule: 'git-exec' },
-  { file: 'agents/agents.ts', rule: 'harness-import' },
-  { file: 'jira/agent.ts', rule: 'harness-import' },
-  { file: 'monitor.ts', rule: 'harness-import' },
-  { file: 'runner/index.ts', rule: 'harness-import' },
-  { file: 'runner/sessions.ts', rule: 'harness-import' },
-  { file: 'runner/usage.ts', rule: 'harness-import' },
 ];
 
 // Service strings a port may name as a type (kind: 'gh' | 'nvim'): only the adapter may use them as commands.

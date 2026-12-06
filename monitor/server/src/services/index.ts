@@ -2,7 +2,9 @@
 // The core receives the ports from here; no other file imports a services/<port>/ adapter.
 import type { Config, DocsConfig } from '../config.ts';
 import { adapterFromConfig, type JiraAdapter } from '../jira/index.ts';
+import type { AgentCliRegistry } from '../ports/agent-cli.ts';
 import type { DocSource } from '../ports/doc-source.ts';
+import { createAgentClis } from './agent-cli/index.ts';
 import { confluenceRestAdapter } from './doc-source/confluence-rest.ts';
 import { noneDocSource } from './doc-source/none.ts';
 import { scriptDocSource } from './doc-source/script.ts';
@@ -10,6 +12,7 @@ import { scriptDocSource } from './doc-source/script.ts';
 export interface Services {
   tracker: JiraAdapter;
   docs: DocSource;
+  agents: AgentCliRegistry;
 }
 
 function docSourceFromConfig(cfg: DocsConfig): DocSource {
@@ -24,8 +27,10 @@ function docSourceFromConfig(cfg: DocsConfig): DocSource {
 }
 
 export function createServices(config: Config, opts: { onDone?: () => void } = {}): Services {
+  const agents = createAgentClis();
   return {
-    tracker: adapterFromConfig(config.jira, opts),
+    tracker: adapterFromConfig(config.jira, { ...opts, ...(config.jira.kind === 'agent' ? { agent: agents.get(config.jira.harness) } : {}) }),
     docs: docSourceFromConfig(config.docs),
+    agents,
   };
 }

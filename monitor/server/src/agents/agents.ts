@@ -2,9 +2,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { harnessNames } from '../../../lib/harnesses/index.js';
-
-export const HARNESSES: string[] = harnessNames();
 export const MODEL_RE = /^[A-Za-z0-9._:#\[\]\/-]{1,80}$/; // # = OpenCode variant (provider/model#high)
 const AGENT_RE = /^[A-Za-z0-9._-]{1,64}$/; // harness's own agent/profile name (OpenCode --agent)
 const SKILL_RE = /^[a-z0-9-]+$/;
@@ -44,24 +41,24 @@ export function readAgents(file: string): AgentEntry {
 }
 
 // Invalid values in a hand-edited file fall back to the defaults instead of reaching the CLI.
-export function settingsOf(agents: AgentEntry, skill: string, defaultHarness: string): AgentSettings {
+export function settingsOf(agents: AgentEntry, skill: string, defaultHarness: string, harnesses: string[]): AgentSettings {
   const e = asEntry(agents[skill]);
   return {
-    harness: typeof e.harness === 'string' && HARNESSES.includes(e.harness) ? e.harness : defaultHarness,
+    harness: typeof e.harness === 'string' && harnesses.includes(e.harness) ? e.harness : defaultHarness,
     model: typeof e.model === 'string' && MODEL_RE.test(e.model) ? e.model : null,
     agent: typeof e.agent === 'string' && AGENT_RE.test(e.agent) ? e.agent : null,
     enabled: e.enabled !== false,
   };
 }
 
-export function agentSettings(file: string, skill: string, defaultHarness: string): AgentSettings {
-  return settingsOf(readAgents(file), skill, defaultHarness);
+export function agentSettings(file: string, skill: string, defaultHarness: string, harnesses: string[]): AgentSettings {
+  return settingsOf(readAgents(file), skill, defaultHarness, harnesses);
 }
 
-export function saveAgent(file: string, skill: string, { harness, model, agent, enabled }: { harness?: unknown; model?: unknown; agent?: unknown; enabled?: unknown }): void {
+export function saveAgent(file: string, skill: string, { harness, model, agent, enabled }: { harness?: unknown; model?: unknown; agent?: unknown; enabled?: unknown }, harnesses: string[]): void {
   if (!SKILL_RE.test(skill || '')) throw new Error(`Tên agent không hợp lệ: ${skill}`);
   const h = harness == null ? '' : String(harness).trim();
-  if (h !== '' && !HARNESSES.includes(h)) throw new Error(`Harness không hỗ trợ: ${h}`);
+  if (h !== '' && !harnesses.includes(h)) throw new Error(`Harness không hỗ trợ: ${h}`);
   const m = model == null ? '' : String(model).trim();
   if (m !== '' && !MODEL_RE.test(m)) throw new Error(`Model không hợp lệ: ${m} (chỉ chữ, số, . : # [ ] / -, tối đa 80 ký tự)`);
   const a = agent == null ? '' : String(agent).trim();
@@ -88,7 +85,7 @@ export function saveAgent(file: string, skill: string, { harness, model, agent, 
 }
 
 // One row per skill folder (has SKILL.md) — the board's ⚙ Agents dialog.
-export function listAgents(skillsDir: string, actions: Record<string, AgentAction>, file: string, config: { harness: string; reviewHarness: string }): AgentRow[] {
+export function listAgents(skillsDir: string, actions: Record<string, AgentAction>, file: string, config: { harness: string; reviewHarness: string }, harnesses: string[]): AgentRow[] {
   let names: string[];
   try {
     names = fs.readdirSync(skillsDir).filter((n) => fs.existsSync(path.join(skillsDir, n, 'SKILL.md'))).sort();
@@ -104,6 +101,6 @@ export function listAgents(skillsDir: string, actions: Record<string, AgentActio
     const acts = Object.keys(actions).filter((id) => actions[id]?.skill === name);
     const review = acts.some((id) => actions[id]?.review);
     const defaultHarness = review ? config.reviewHarness : config.harness;
-    return { name, description, actions: acts, review, ...settingsOf(agents, name, defaultHarness), defaultHarness };
+    return { name, description, actions: acts, review, ...settingsOf(agents, name, defaultHarness, harnesses), defaultHarness };
   });
 }

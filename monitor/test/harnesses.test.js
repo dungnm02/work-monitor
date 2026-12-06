@@ -2,8 +2,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { HARNESSES, harnessNames, getHarness, QUERY } = require('../lib/harnesses');
-const { harnessCommand } = require('../server/src/runner/index.ts');
+const { harnessCommand: commandForAgents } = require('../server/src/runner/index.ts');
+const { createAgentClis } = require('../server/src/services/agent-cli/index.ts');
 const { childEnv } = require('../lib/harnesses/shared');
+
+const AGENTS = createAgentClis();
+const harnessCommand = (harness, action, platform = process.platform, session = null) => commandForAgents(AGENTS, harness, action, platform, session);
 
 const noRun = { query: QUERY, model: null, session: null, grants: [] };
 const shell = (command) => ({ kind: 'shell', command });

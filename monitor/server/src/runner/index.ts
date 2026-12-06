@@ -5,11 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
 import { commitAll } from '../docs/doc-history.ts';
-import { HARNESSES, QUERY, getHarness } from '../../../lib/harnesses/index.js';
-import { childEnv } from '../../../lib/harnesses/shared.js';
-import type { AdapterRun, SpawnSpec } from '../../../lib/harnesses/shared.js';
+import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
-import type { ToolGrant } from '../ports/agent-cli.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
 import { editorCommand, editorEnv } from './editor.ts';
 import { git } from './git.ts';
@@ -57,6 +54,7 @@ export interface CommandAction extends Partial<Action> {
   agent?: string | null;
   opencodeAuto?: boolean;
   extraTools?: string[];
+  cwd?: string;
 }
 
 export type RunAction = Action & CommandAction;
@@ -75,16 +73,21 @@ function skillGrants(action: CommandAction): ToolGrant[] {
   return grants;
 }
 
-// Thin wrapper: turn the runner's action into the neutral `run` that the harness adapter turns into a command line.
-export function harnessCommand(harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): HarnessCommand {
-  const h = getHarness(harness);
-  const grants = action.sync ? action.grants || [] : skillGrants(action);
-  const nativeTools = action.extraTools || [];
-  const run: AdapterRun = action.sync
-    // Sync runs (jira/agent.ts): only the grants they are given, no session.
-    ? { sync: true, query: QUERY, model: null, session: null, grants, nativeTools, repo: false } // sync runs in the sprint-file folder, not a repo
-    : { query: QUERY, model: action.model || null, agent: action.agent || null, opencodeAuto: !!action.opencodeAuto, session: h.sessions ? session : null, grants, nativeTools };
-  return h.command(run, platform);
+// Turn the runner's action into the neutral request the AgentCli adapter turns into a command line.
+export function harnessCommand(agents: AgentCliRegistry, harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): HarnessCommand {
+  const cli = agents.get(harness);
+  const req: AgentRunRequest = {
+    prompt: '', // the real prompt always goes through stdin, never command()
+    model: action.sync ? null : action.model || null,
+    profile: action.sync ? null : action.agent || null,
+    session: action.sync ? null : session,
+    grants: action.sync ? action.grants || [] : skillGrants(action),
+    nativeTools: action.extraTools || [],
+    cwd: { path: action.cwd || '', isRepo: !action.sync },
+    purpose: action.sync ? 'tracker-sync' : 'skill',
+    options: { opencodeAuto: !!action.opencodeAuto },
+  };
+  return cli.command(req, platform);
 }
 
 // Kill a run's process tree: cmd.exe shims spawn children, so Windows needs taskkill /T.
@@ -113,6 +116,7 @@ function readStatus(dir: string, key: string, sinceMs: number): RunStatus {
 
 export interface CreateRunnerOptions {
   config: RunnerConfig;
+  agents: AgentCliRegistry;
   appendEvent: (ev: Record<string, unknown>) => void;
   onChange?: () => void;
   commandFor?: CommandFor;
@@ -146,7 +150,8 @@ interface RunState {
 }
 
 
-export function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
+export function createRunner({ config, agents, appendEvent, onChange = () => {}, commandFor, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
+  const command = commandFor ?? harnessCommand.bind(null, agents);
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
@@ -157,7 +162,7 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
     const known = ACTIONS[actionId];
     if (!known) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
     const action: Action = actionId === 'review' ? { ...known, ...reviewRun(target, mode) } : known;
-    const agent = agentSettings(config.agentsFile, action.skill, action.review ? config.reviewHarness : config.harness);
+    const agent = agentSettings(config.agentsFile, action.skill, action.review ? config.reviewHarness : config.harness, agents.names());
     if (!agent.enabled) throw new Error(`Agent ${action.skill} đang tắt — bật lại trong ⚙ Agents`);
     // Validated before any git call: a bad branch must not leave a worktree or a run behind.
     const isPeer = mode === 'peer';
@@ -187,24 +192,24 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
     const history = historyBefore(work, key, actionId, action, target);
 
     const harness = agent.harness;
-    const adapter = HARNESSES[harness];
+    const cli = agents.get(harness);
     const skillDir = path.join(config.skillsDir, action.skill);
     const skillText = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
-    const inlineSkill = !!(adapter && adapter.inlineSkill);
+    const inlineSkill = !cli.capabilities.readsOutsideCwd;
     const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base: config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas });
     // An adapter without sessionNotFound cannot tell a pruned session from a new one: keep the key + pointer on resume.
-    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !(adapter && adapter.sessionNotFound), versions: history.versions, deltas: history.deltas });
+    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, resume: true, resumeKey: !cli.parse.sessionNotFound, versions: history.versions, deltas: history.deltas });
     // The skill folder sits outside the worktree: a skill-dir grant lets the agent read the files bundled with the skill.
-    const runAction: RunAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, skillDirs: [skillDir], trackerAccess, extraTools: config.extraTools || [] };
+    const runAction: RunAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, skillDirs: [skillDir], trackerAccess, extraTools: config.extraTools || [], cwd: dir };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
-    const sessionMode = adapter && adapter.sessions; // true: runner-made UUID | 'harness': id read from the output
-    const sessionful = !!sessionMode && !action.review;
-    const saved = sessionful ? savedSession(readSessions(work), actionId, harness) : null;
+    const sessionMode = cli.capabilities.sessions; // runner-id: runner-made UUID | harness-id: id read from the output | none
+    const sessionful = sessionMode !== 'none' && !action.review;
+    const saved = sessionful ? savedSession(readSessions(work), actionId, harness, sessionMode) : null;
     let sess: Session | null = null;
     if (sessionful && saved && session !== 'new') sess = { id: saved, resume: true };
-    else if (sessionful && sessionMode !== 'harness') sess = { id: crypto.randomUUID(), resume: false };
+    else if (sessionful && sessionMode !== 'harness-id') sess = { id: crypto.randomUUID(), resume: false };
     // A harness-made id is saved after the run; before spawn only a runner-made id is known.
-    if (sess && sessionMode !== 'harness') saveSession(work, actionId, harness, sess.id);
+    if (sess && sessionMode !== 'harness-id') saveSession(work, actionId, harness, sess.id);
 
     const startedAt = now();
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
@@ -232,8 +237,8 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
     let usageBuf = '';
     const usage = { input: 0, output: 0, cacheRead: 0, found: false };
     const addUsage = (line: string) => {
-      if (!adapter || !adapter.usage || !line.trim()) return;
-      const u = adapter.usage(line);
+      if (!cli.parse.usage || !line.trim()) return;
+      const u = cli.parse.usage(line);
       if (!u) return;
       usage.found = true;
       usage.input += u.input || 0;
@@ -241,7 +246,7 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
       usage.cacheRead += u.cacheRead || 0;
     };
     const scanUsage = (chunk: string | Buffer) => {
-      if (!adapter || !adapter.usage) return;
+      if (!cli.parse.usage) return;
       usageBuf += chunk;
       const lines = usageBuf.split('\n');
       usageBuf = lines.pop() ?? '';
@@ -255,18 +260,18 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
       usage.cacheRead = 0;
     };
     const writeLog = (chunk: string | Buffer) => {
-      if (!adapter || !adapter.logLine) return out.write(chunk);
+      if (!cli.parse.logLine) return out.write(chunk);
       lineBuf += chunk;
       const lines = lineBuf.split('\n');
       lineBuf = lines.pop() ?? '';
       for (const line of lines) {
-        const text = adapter.logLine(line);
+        const text = cli.parse.logLine(line);
         if (text != null && text !== '') out.write(text + '\n');
       }
     };
     const flushLog = () => {
-      if (adapter && adapter.logLine && lineBuf) {
-        const text = adapter.logLine(lineBuf);
+      if (cli.parse.logLine && lineBuf) {
+        const text = cli.parse.logLine(lineBuf);
         if (text != null && text !== '') out.write(text + '\n');
       }
       lineBuf = '';
@@ -278,12 +283,12 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
     };
     const spawnOnce = (s: Session | null, note: string) => {
       resetUsage();
-      const cmd = commandFor(harness, runAction, process.platform, s);
+      const cmd = command(harness, runAction, process.platform, s);
       // Never spawn without the grant: the adapter said it cannot give this run what it was asked for.
       if ('unsupported' in cmd) throw new Error(`Harness ${harness} không dùng được: ${cmd.unsupported}`);
       const stdinText = s && s.resume ? resumePrompt : prompt;
       out.write(`${note}$ ${cmd.cmd} ${cmd.args.join(' ')}\n# cwd: ${dir}\n${sessLine(s)}\n`);
-      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
+      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: cli.childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       run.sentChars = stdinText.length; // run-end reports the prompt actually sent, not always the fresh one
       run.child = child;
       run.lastOutputAt = now();
@@ -291,9 +296,9 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
       const keep = (chunk: string | Buffer) => {
         run.lastOutputAt = now();
         tail = (tail + chunk).slice(-4000);
-        if (sessionMode === 'harness' && !run.sessionId && adapter?.sessionId) {
+        if (sessionMode === 'harness-id' && !run.sessionId && cli.parse.sessionId) {
           if (sessScan.length < 65536) sessScan += chunk;
-          run.sessionId = adapter.sessionId(sessScan);
+          run.sessionId = cli.parse.sessionId(sessScan);
         }
       };
       // Usage is scanned from stdout only: a stderr line without a newline would concatenate onto the next JSON line.
@@ -304,7 +309,7 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
       child.on('error', (e) => finish(-1, e.message));
       child.on('close', (code) => {
         // Synchronous up to the re-spawn: cancel() cannot slip in between (an await here would break that).
-        if (s && s.resume && code !== 0 && !run.canceled && !run.timedOut && adapter && adapter.sessionNotFound && adapter.sessionNotFound(tail, s.id)) {
+        if (s && s.resume && code !== 0 && !run.canceled && !run.timedOut && cli.parse.sessionNotFound && cli.parse.sessionNotFound(tail, s.id)) {
           const next: Session = { id: crypto.randomUUID(), resume: false };
           try { saveSession(work, actionId, harness, next.id); } catch (e) { return finish(code, `resume failed, could not save new session: ${(e as Error).message}`); } // a throw here would crash the board
           return launch(next, `\n[runner] resume failed: session ${s.id} not found → new session ${next.id}\n`); // at most one retry: a new session cannot hit "not found"
@@ -321,7 +326,7 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
       runs.delete(key);
       flushLog();
       // A harness-made id is saved after the run (the first run has no session flag, so nothing was written before spawn).
-      if (sessionMode === 'harness' && run.sessionId) {
+      if (sessionMode === 'harness-id' && run.sessionId) {
         try {
           saveSession(work, actionId, harness, run.sessionId);
           if (!sess) out.write(sessLine({ id: run.sessionId, resume: false }));
@@ -336,7 +341,7 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
       }
       out.end(error ? `\n[runner] ${error}\n` : `\n[runner] exit ${exitCode}\n`);
       // A real status line wins over a matched limit text.
-      const limit = exitCode !== 0 && !run.canceled && !run.timedOut && !st.status ? usageLimit(tail, harness) || undefined : undefined;
+      const limit = exitCode !== 0 && !run.canceled && !run.timedOut && !st.status ? usageLimit(tail, cli) || undefined : undefined;
       addUsage(usageBuf); // the last line may not end with a newline
       const used = usage.found ? { input: usage.input, output: usage.output, cacheRead: usage.cacheRead } : null;
       appendEvent({ ...base, event: 'run-end', exitCode, canceled: run.canceled, timedOut: run.timedOut, error: error || undefined, limit, promptChars: run.sentChars, ...(used ? { usage: used } : {}), ...st });
@@ -390,11 +395,12 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
   function resumable(key: string, dir?: string | null): string[] {
     if (!dir || !KEY_RE.test(key || '')) return [];
     const sessions = readSessions(path.join(dir, '.agent-work', key));
-    const agents = readAgents(config.agentsFile);
+    const entries = readAgents(config.agentsFile);
     return Object.entries(ACTIONS).filter(([id, a]) => {
       if (a.review) return false;
-      const s = settingsOf(agents, a.skill, config.harness);
-      return s.enabled && !!HARNESSES[s.harness]?.sessions && !!savedSession(sessions, id, s.harness);
+      const s = settingsOf(entries, a.skill, config.harness, agents.names());
+      const mode = agents.names().includes(s.harness) ? agents.get(s.harness).capabilities.sessions : 'none';
+      return s.enabled && mode !== 'none' && !!savedSession(sessions, id, s.harness, mode);
     }).map(([id]) => id);
   }
 

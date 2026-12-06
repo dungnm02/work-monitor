@@ -4,12 +4,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { harnessCommand } from '../runner/index.ts';
-import { HARNESSES } from '../../../lib/harnesses/index.js';
-import { childEnv } from '../../../lib/harnesses/shared.js';
 import type { RawIssue } from '../board/board.ts';
 import { DATE_RE } from '../board/time.ts';
-import type { ToolGrant } from '../ports/agent-cli.ts';
+import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
 import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
@@ -114,14 +111,6 @@ function readJsonLines<T extends object>(file: string): T[] {
   return out;
 }
 
-// A harness command: what a harness adapter's command builder returns (runner.harnessCommand).
-interface SpawnSpec {
-  cmd: string;
-  args: string[];
-  env?: Record<string, string>;
-  verbatim?: boolean;
-}
-
 export interface AgentAdapter extends JiraAdapter {
   pending(): number;
   pendingTransitions(): Map<string | undefined, string | undefined>;
@@ -131,17 +120,16 @@ export interface AgentAdapter extends JiraAdapter {
 
 export interface AgentOptions {
   file: string;
-  harness: string;
+  // The sync harness, resolved by the composition root. Absent = sync refuses instead of guessing.
+  agent?: AgentCli | null;
   skill?: string | null;
   skillDir?: string | null;
   tools?: string[];
-  commandFor?: (harness: string, action: { sync: boolean; grants: ToolGrant[]; extraTools: string[] }, platform: NodeJS.Platform) => SpawnSpec | { unsupported: string };
-  platform?: NodeJS.Platform;
   onDone?: () => void;
   mcp?: McpConfig | null;
 }
 
-export function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, platform, onDone = () => {}, mcp = null }: AgentOptions): AgentAdapter {
+export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], onDone = () => {}, mcp = null }: AgentOptions): AgentAdapter {
   const dir = path.dirname(file);
   const outbox = path.join(dir, 'worklog-outbox.jsonl');
   const done = path.join(dir, 'worklog-done.jsonl');
@@ -186,20 +174,35 @@ export function agentAdapter({ file, harness, skill, skillDir, tools = [], comma
     // Returns false when a sync is already running or the harness cannot grant what the sync needs; otherwise starts one and returns true at once.
     sync() {
       if (syncing) return false;
+      if (!agent) {
+        syncError = 'Chưa cấu hình Agent CLI cho lượt đồng bộ Jira';
+        onDone();
+        return false;
+      }
       fs.mkdirSync(dir, { recursive: true });
       // Neutral grants: an mcp server for the MCP path, else the skill folder the run may read.
       const grants: ToolGrant[] = mcp
         ? [{ kind: 'mcp', server: mcp.server, access: 'write' }]
         : skillDir ? [{ kind: 'skill-dir', path: skillDir }] : [];
-      const cmd = (commandFor || harnessCommand)(harness, { sync: true, grants, extraTools: tools }, platform || process.platform);
+      const req: AgentRunRequest = {
+        prompt: buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }),
+        model: null,
+        profile: null,
+        session: null,
+        grants,
+        nativeTools: tools,
+        cwd: { path: dir, isRepo: false },
+        purpose: 'tracker-sync',
+      };
+      const cmd = agent.command(req, process.platform);
       // The adapter cannot honour a grant: report it instead of running without the Jira write tools.
       if ('unsupported' in cmd) {
-        syncError = `Harness ${harness} không dùng được: ${cmd.unsupported}`;
+        syncError = `Harness ${agent.name} không dùng được: ${cmd.unsupported}`;
         onDone();
         return false;
       }
       // A synchronous spawn throw (bad command) leaves nothing marked as running.
-      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
+      const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: agent.childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       syncing = true;
       const mtime = () => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
       const before = mtime();
@@ -207,7 +210,7 @@ export function agentAdapter({ file, harness, skill, skillDir, tools = [], comma
       let timedOut = false;
       let finished = false;
       // Harnesses that print JSON events keep the agent text in sync.log, like the runner's log.
-      const logLine = HARNESSES[harness]?.logLine;
+      const logLine = agent.parse.logLine;
       let lineBuf = '';
       const flushStdout = () => {
         if (logLine && lineBuf) {
@@ -246,7 +249,7 @@ export function agentAdapter({ file, harness, skill, skillDir, tools = [], comma
       child.stdout.on('end', flushStdout);
       child.stderr.pipe(log, { end: false });
       child.stdin.on('error', () => {}); // agent may exit before reading the prompt
-      child.stdin.end(buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }));
+      child.stdin.end(req.prompt);
       child.on('error', (e) => finish(-1, e.message));
       child.on('close', (code) => finish(code));
       return true;
