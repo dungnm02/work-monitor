@@ -76,3 +76,8 @@ Spike 2026-12-06, streamdown 2.8.1 (spike code: `spike.test.tsx`, a hacked `Mark
 | Perf (`npm run perf`, doc 194 KB, CPU ×6) | Before: cold 1010 / 1003, warm 330–384 ms. After: cold 994 / 961, warm 326–358 ms. **No regression** (cold budget 800 ms still missed, as before). |
 | Doc chunk size | **54.8 → 171 KB gzip (+116 KB), over the 100 KB gate.** Main parts: parse5 + entities + hast-util-raw (rehype-raw, bundled even when unused), tailwind-merge, streamdown itself. Chunk is lazy (doc dialog only) and served from localhost; the cold-open timing above already includes its parse cost. |
 
+### After B1–B4 (2026-12-06)
+- B1+B2 by opencode (`coder`), B3 by opencode then rewritten by the lead: the mdast parse (`mdast-util-from-markdown`) ran ~4× per doc and opened the 194 KB doc in **3.7–4.7 s** at CPU ×6. Now one cached `marked` lexer pass (`sections.ts` `outline()`); `resolve.dedupe: ['marked']` keeps one copy with Streamdown's (side effect: mermaid also gets marked 18 instead of 16; diagrams render in e2e / demo).
+- Fixes found on the way: `@testing-library/dom` (undeclared peer) fell out of the lockfile when streamdown was installed → declared as a devDependency; `Board.test` waits 5 s for the heavier lazy doc chunk.
+- Final perf (doc 194 KB, CPU ×6): cold **1100–1180 ms** (before: ~1005), warm **420–580 ms** (before: 330–380; budget 500, now flaky). The extra cost is Streamdown's table wrapper (the perf doc is ~1900 table lines) plus the outline lex (~90 ms cold). Doc chunk 170 KB gzip (before 55).
+- Known differences: wide mermaid diagrams are fit to the block width (zoom / fullscreen to read), not drawn full size with a scrollbar.

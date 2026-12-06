@@ -65,7 +65,7 @@ Log ở `%USERPROFILE%\.work-monitor\board.log`. Muốn dừng board thì đóng
 
 **Điều kiện:** làm việc trên nhánh có mã task, ví dụ `feature/ABC-123-login`. Nhánh không có mã task (như `main`) thì bỏ qua.
 
-**Link tài liệu dưới tiêu đề thẻ:** `📘 BA` / `BA 1`, `BA 2`… = các trang Confluence (URL có `/wiki/`) trong description của Jira, mở tab mới. `📄 <file>.md` = các file `.md` trong `.agent-work/<KEY>/` của repo/worktree nơi task chạy gần nhất (lấy từ sự kiện hook/runner; chưa chạy lần nào thì không có). Bấm vào để xem dạng chỉ đọc, đã render markdown (tiêu đề, list, bảng, code, trích dẫn, đậm/nghiêng, link http(s)); file lớn hơn 200 KB sẽ bị cắt bớt. Renderer tự viết ở `server/src/board/markdown.ts`, chỉ hỗ trợ cú pháp cơ bản (list lồng nhau hiện phẳng).
+**Link tài liệu dưới tiêu đề thẻ:** `📘 BA` / `BA 1`, `BA 2`… = các trang Confluence (URL có `/wiki/`) trong description của Jira, mở tab mới. `📄 <file>.md` = các file `.md` trong `.agent-work/<KEY>/` của repo/worktree nơi task chạy gần nhất (lấy từ sự kiện hook/runner; chưa chạy lần nào thì không có). Bấm vào để xem dạng chỉ đọc, render bằng [Streamdown](https://streamdown.ai) (GFM đầy đủ: bảng, task list, list lồng nhau, code, sơ đồ mermaid); bảng, code và sơ đồ có nút sao chép và phóng to toàn màn hình, sơ đồ kéo/zoom được. HTML thô hiện dạng chữ, chỉ link http(s) bấm được, ảnh không tải. File lớn hơn 200 KB sẽ bị cắt bớt. (Trang cũ `/legacy` vẫn dùng renderer tự viết `server/src/board/markdown.ts`.)
 
 **WIP:** tối đa 2 thẻ trong 🤖 + 🙋 + 👤, tối đa 1 review. Kéo thẻ thứ 3 vào → bị chặn kèm lý do. Thẻ tự nhảy vào do Claude chạy thì không chặn được, nhưng đồng hồ slot sẽ chuyển đỏ.
 
