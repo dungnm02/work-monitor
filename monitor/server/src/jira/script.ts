@@ -4,7 +4,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
 import { normaliseIssues } from './agent.ts';
-import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
+import { markedComment, type JiraAdapter, type SprintData, type TransitionTarget, type WorklogInput } from './index.ts';
 
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_ERROR_CHARS = 300;
@@ -81,12 +81,12 @@ export function scriptAdapter({ sprint, worklog, transition, context, timeoutMs 
       if (!data || !Array.isArray(data.issues)) throw new Error('Script sprint trả về sai định dạng');
       return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
     },
-    async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
+    async logWork(key: string, { minutes, started, comment, remainingMinutes, marker }: WorklogInput) {
       await run(worklog, 'JIRA_SCRIPT_WORKLOG', {
         key,
         minutes,
         started,
-        comment: comment || '',
+        comment: markedComment(comment, marker),
         remainingMinutes: remainingMinutes ?? null,
       }, timeoutMs);
       return undefined;

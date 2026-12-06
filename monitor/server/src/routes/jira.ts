@@ -1,4 +1,5 @@
 // Jira: board moves, sub-task transitions, worklogs (the day's draft and the log itself), and the sprint refresh.
+import crypto from 'node:crypto';
 import type { Card } from '../../../shared/src/state.ts';
 import { canMove } from '../board/board.ts';
 import { DATE_RE, dayDrafts, draftHours, jiraStarted, localDate, logDates } from '../board/time.ts';
@@ -53,13 +54,16 @@ async function logWork(ctx: Ctx, b: WorklogBody): Promise<[number, unknown]> {
   }
   const comment = (b.comment || '').trim();
   if (comment.length > COMMENT_MAX) return [400, { ok: false, reason: 'Comment dài quá 4000 ký tự' }];
-
   const draft = draftHours(readEvents(config.eventsPath), b.key, b.date, monitor.failedOutboxIds());
   // No events: 09:00 that day, but never in the future (Jira's handling of a future start is unverified).
   const started = jiraStarted(draft.started ? new Date(draft.started) : new Date(Math.min(new Date(`${b.date}T09:00:00`).getTime(), Date.now())));
+  // Marker from what is being logged: pressing Log again after a lost reply (502) makes the same marker, so the adapter
+  // finds the first attempt in Jira and does not log twice. A real second log differs: the draft's start moves past
+  // the board's last log. An outbox retry keeps the queued marker.
+  const marker = `wm:${crypto.createHash('sha256').update([target, b.date, minutes, draft.started ?? '-'].join('|')).digest('hex').slice(0, 8)}`;
   let outboxId: string | undefined;
   try {
-    outboxId = await monitor.adapter.logWork(target, { minutes, started, comment, remainingMinutes });
+    outboxId = await monitor.adapter.logWork(target, { minutes, started, comment, remainingMinutes, marker });
   } catch (e) {
     return [502, { ok: false, reason: messageOf(e) }]; // no retry, no event
   }
@@ -68,7 +72,7 @@ async function logWork(ctx: Ctx, b: WorklogBody): Promise<[number, unknown]> {
   // Remaining set above what Jira's auto-decrease would leave = a raise; its comment is the reason for the estimate report.
   const before = chosen.remaining;
   const raised = remainingMinutes != null && before != null && remainingMinutes > Math.max(0, Math.round(before * 60) - minutes);
-  const ev = { source: 'board', event: 'worklog', task: b.key, ...(target !== b.key && { issue: target }), date: b.date, minutes, ...(remainingMinutes != null && { remainingMinutes }), ...(outboxId && { outboxId }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
+  const ev = { source: 'board', event: 'worklog', task: b.key, ...(target !== b.key && { issue: target }), date: b.date, minutes, marker, ...(remainingMinutes != null && { remainingMinutes }), ...(outboxId && { outboxId }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
   try { appendEvent(ev, config.eventsPath); } catch { warning = WORKLOG_EVENT_WARNING; }
   // Not awaited: the reply does not wait for Jira paging; the SSE update carries the refresh.
   monitor.pollJira().catch((e) => console.error('pollJira failed:', e));

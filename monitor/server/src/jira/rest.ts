@@ -3,7 +3,7 @@ import type { RawIssue, Sprint, StatusCategory } from '../board/board.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
-import type { JiraAdapter, TransitionTarget, WorklogInput } from './index.ts';
+import { markedComment, type JiraAdapter, type TransitionTarget, type WorklogInput } from './index.ts';
 
 export interface RestConfig {
   base?: string;
@@ -41,6 +41,30 @@ interface JiraTransitionJson {
   to?: { name?: string };
 }
 
+// GET /issue/{key}/worklog: one page of the worklogs the dedupe read looks at.
+interface JiraWorklogPage {
+  worklogs?: { comment?: unknown }[];
+  total?: number;
+}
+
+// Worklog comment as plain text: Jira returns a string or an ADF body.
+function commentText(body: unknown): string {
+  if (typeof body === 'string') return body;
+  if (!body || typeof body !== 'object') return '';
+  const o = body as { text?: unknown; content?: unknown };
+  if (typeof o.text === 'string') return o.text;
+  return Array.isArray(o.content) ? o.content.map(commentText).join('') : '';
+}
+
+// 00:00 local of the started day, in ms: the lower bound of the dedupe read.
+function dayStartMs(started: string | undefined): number {
+  const day = started && /^\d{4}-\d{2}-\d{2}/.test(started) ? started.slice(0, 10) : null;
+  const d = day ? new Date(`${day}T00:00:00`) : new Date();
+  if (Number.isNaN(d.getTime())) d.setTime(Date.now());
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
 // Jira Cloud REST, auth = account email + personal API token.
 // UNVERIFIED against the company Jira: endpoints follow the public Jira Cloud Agile API docs.
 export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015', doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: RestConfig): JiraAdapter {
@@ -68,11 +92,25 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
     name: 'rest',
     agentAccess: () => ({ via: 'context-files' }),
     // adjustEstimate=new and auto both verified on the home site (2026-11-29).
-    async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
+    async logWork(key: string, { minutes, started, comment, remainingMinutes, marker }: WorklogInput) {
+      const k = encodeURIComponent(key);
+      // Jira may already have this worklog (network lost after the POST): the marker in its comment proves it.
+      // GET /issue/{key}/worklog?startedAfter is documented; UNVERIFIED against the company Jira.
+      if (marker) {
+        const since = dayStartMs(started);
+        for (let startAt = 0; ;) {
+          const page = await get<JiraWorklogPage>(`/rest/api/3/issue/${k}/worklog?startedAfter=${since}&startAt=${startAt}&maxResults=100`);
+          const list = page.worklogs || [];
+          if (list.some((w) => commentText(w.comment).includes(marker))) return undefined;
+          startAt += list.length;
+          if (!list.length || startAt >= (page.total ?? 0)) break;
+        }
+      }
       const adjust = remainingMinutes != null ? `adjustEstimate=new&newEstimate=${remainingMinutes}m` : 'adjustEstimate=auto';
+      const text = markedComment(comment, marker);
       const body: { timeSpent: string; started?: string; comment?: unknown } = { timeSpent: `${minutes}m`, started };
-      if (comment) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: comment }] }] };
-      await post(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?${adjust}`, body);
+      if (text) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
+      await post(`/rest/api/3/issue/${k}/worklog?${adjust}`, body);
       return undefined;
     },
     // to: 'indeterminate' (In Progress) | 'done'. Picks the transition whose target status name matches the first

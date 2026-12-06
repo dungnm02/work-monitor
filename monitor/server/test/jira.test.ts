@@ -119,6 +119,62 @@ test('rest logWork: URL, method, headers, body, ADF comment, errors (WM-20, stub
   await assert.rejects(jira.logWork('ABC-1', { minutes: 30, started }), /Jira 403 Forbidden — \/rest\/api\/3\/issue\/ABC-1\/worklog/);
 });
 
+test('rest logWork: the marker is appended to the ADF comment; an empty comment becomes just the marker', async () => {
+  const calls: Call[] = [];
+  fakeFetch(async (url, opts) => {
+    calls.push({ url, opts });
+    if (opts.method === 'POST') return { ok: true, status: 201, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ worklogs: [], total: 0 }) };
+  });
+  const started = '2026-11-25T09:00:00.000+0700';
+  const marker = 'wm:ab12cd34';
+  const jira = restAdapter(cfg);
+
+  await jira.logWork('ABC-1', { minutes: 90, started, comment: 'did it', remainingMinutes: 0, marker });
+  assert.equal(calls.length, 2, 'the marker check GET runs before the POST');
+  assert.match(calls[0]!.url, /\/rest\/api\/3\/issue\/ABC-1\/worklog\?startedAfter=\d+&startAt=0&maxResults=100$/);
+  assert.equal(calls[0]!.opts.method, undefined, 'the check is a GET');
+  assert.equal(JSON.parse(calls[1]!.opts.body!).comment.content[0].content[0].text, 'did it [wm:ab12cd34]', 'the ADF body carries the marker');
+
+  await jira.logWork('ABC-1', { minutes: 30, started, comment: '', remainingMinutes: null, marker });
+  assert.equal(JSON.parse(calls[3]!.opts.body!).comment.content[0].content[0].text, '[wm:ab12cd34]', 'an empty comment is just the marker');
+});
+
+test('rest logWork: a marker on a later worklog page skips the POST', async () => {
+  const marker = 'wm:deadbeef';
+  const calls: Call[] = [];
+  fakeFetch(async (url, opts) => {
+    calls.push({ url, opts });
+    const page = /startAt=0&/.test(url)
+      ? { total: 2, worklogs: [{ comment: 'other' }] }
+      : { total: 2, worklogs: [{ comment: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `did it [${marker}]` }] }] } }] };
+    return { ok: true, status: 200, json: async () => page };
+  });
+  await restAdapter(cfg).logWork('ABC-1', { minutes: 30, started: '2026-11-25T09:00:00.000+0700', comment: 'did it', marker });
+  assert.deepEqual(calls.map((c) => c.opts.method), [undefined, undefined], 'two GETs and no POST');
+  assert.match(calls[0]!.url, /startAt=0&maxResults=100/);
+  assert.match(calls[1]!.url, /startAt=1&maxResults=100/);
+});
+
+test('rest logWork: a POST that succeeded but lost its reply is not logged twice on retry', async () => {
+  const marker = 'wm:0badc0de';
+  const stored: { comment?: unknown }[] = [];
+  let posts = 0;
+  fakeFetch(async (url, opts) => {
+    if (opts.method === 'POST') {
+      posts++;
+      stored.push({ comment: JSON.parse(opts.body!).comment });
+      throw new TypeError('network down');
+    }
+    return { ok: true, status: 200, json: async () => ({ worklogs: stored, total: stored.length }) };
+  });
+  const jira = restAdapter(cfg);
+  const input = { minutes: 30, started: '2026-11-25T09:00:00.000+0700', comment: 'did it', marker };
+  await assert.rejects(jira.logWork('ABC-1', input), /network down/);
+  await jira.logWork('ABC-1', input);
+  assert.equal(posts, 1, 'Jira accepted the first POST; the retry finds its marker and stops');
+});
+
 test('mock logWork: in-memory overlay, new / auto, sprint.json untouched (WM-20)', async () => {
   const file = fileURLToPath(new URL('../../mock/sprint.json', import.meta.url));
   const before = fs.readFileSync(file);

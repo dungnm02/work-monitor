@@ -304,6 +304,7 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   const lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map(({ source, event, task, date, minutes }) => ({ source, event, task, date, minutes })), [{ source: 'board', event: 'worklog', task: 'ABC-105', date: today, minutes: 90 }]);
   assert.equal(lines[0].outboxId, undefined, 'a direct adapter write queues nothing → no outbox id');
+  assert.match(lines[0].marker, /^wm:[0-9a-f]{8}$/, 'the event carries the worklog marker (J3)');
   assert.deepEqual([lines[0].remainingMinutes, lines[0].reason], [120, 'x'], 'remaining set above the auto value → raise reason kept (WM-21)');
 
   const { remaining, ...noRemaining } = ok;
@@ -785,6 +786,9 @@ test('outbox failures: a failed worklog is flagged and returns to the draft; ret
   assert.deepEqual(await post('/api/worklog', { key: 'ABC-105', date: today, hours: 1.5 }), [200, { ok: true, queued: true }]);
   const line = outbox()[0];
   assert.equal(eventLines().at(-1).outboxId, line.id, 'the worklog event carries the outbox id');
+  assert.match(line.marker, /^wm:[0-9a-f]{8}$/, 'the outbox line carries the marker (J3)');
+  assert.equal(line.comment, `[${line.marker}]`, 'an empty comment becomes just the marker');
+  assert.equal(eventLines().at(-1).marker, line.marker, 'the event records the same marker');
   assert.equal((await draft()).hours, 0, 'the event subtracts the queued time');
   assert.equal((await card('ABC-105')).flags, undefined, 'no done line yet → no failure');
   assert.equal((await state()).jira.failed, 0);
@@ -802,9 +806,9 @@ test('outbox failures: a failed worklog is flagged and returns to the draft; ret
   const retried = outbox()[1];
   assert.equal(outbox().length, 2, 'retry appends one new line');
   assert.deepEqual(
-    [retried.key, retried.minutes, retried.started, retried.comment, retried.remainingMinutes],
-    [line.key, line.minutes, line.started, line.comment, line.remainingMinutes],
-    'the payload is copied',
+    [retried.key, retried.minutes, retried.started, retried.comment, retried.remainingMinutes, retried.marker],
+    [line.key, line.minutes, line.started, line.comment, line.remainingMinutes, line.marker],
+    'the payload is copied, including the marker',
   );
   const retryEvent = eventLines().at(-1);
   assert.deepEqual({ event: retryEvent.event, id: retryEvent.id, newId: retryEvent.newId }, { event: 'outbox-retry', id: line.id, newId: retried.id });

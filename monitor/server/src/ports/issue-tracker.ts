@@ -8,6 +8,8 @@ export interface WorklogInput {
   started?: string;
   comment?: string;
   remainingMinutes?: number | null;
+  // Dedupe marker `wm:<8 hex>`, appended to the Jira comment as `[wm:xxxxxxxx]`.
+  marker?: string;
 }
 
 // How an agent may reach the tracker: from the context files, through tools it is granted, or not at all.

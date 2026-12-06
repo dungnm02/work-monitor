@@ -75,7 +75,8 @@ test('retry: queues the same payload under a new id; an unknown id returns null;
   const file = tmpFile();
   const dir = path.dirname(file);
   const a = agentAdapter({ file, agent: claude });
-  const id = (await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: 60 }))!;
+  const marker = 'wm:ab12cd34';
+  const id = (await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: 60, marker }))!;
   assert.equal(a.retry('no-such-id'), null);
   const newId = a.retry(id);
   assert.ok(newId && newId !== id);
@@ -83,6 +84,8 @@ test('retry: queues the same payload under a new id; an unknown id returns null;
   assert.equal(lines.length, 2);
   const payload = (line: any) => { const { id: _id, at: _at, ...rest } = line; return rest; };
   assert.deepEqual(payload(lines[1]), payload(lines[0]), 'the payload is copied, only id and at change');
+  assert.equal(lines[1]!.marker, marker, 'the retry keeps the marker');
+  assert.match(lines[1]!.comment, /\[wm:ab12cd34\]$/, 'the queued comment already ends with the marker');
 
   fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id, ok: false, error: 'mất mạng' })}\n${JSON.stringify({ id: newId, ok: false, error: 'vẫn lỗi' })}\n`);
   assert.deepEqual(a.failures([{ event: 'outbox-retry', id, newId }]).map((f) => f.id), [newId], 'the old line stays closed; the retry carries the failure');
@@ -238,6 +241,15 @@ test('buildSyncPrompt: Step 1 handles "type":"transition" lines as status change
   assert.match(p, /one of "Done" \(in that order\) when "to" is "done"/);
   assert.match(p, /without "type" is a worklog/);
   assert.match(p, /Never apply the same id twice/);
+});
+
+test('buildSyncPrompt: both branches check the worklog marker before logging an outbox line again', () => {
+  for (const mcp of [null, MCP]) {
+    const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', mcp });
+    assert.match(p, /worklogs already on that issue/);
+    assert.match(p, /"marker" \(e\.g\. "wm:ab12cd34"\)/);
+    assert.match(p, /do not log it again/);
+  }
 });
 
 test('buildSyncPrompt: both branches name the target statuses in priority order and refuse a category fallback', () => {

@@ -59,6 +59,7 @@ export interface TimeEvent {
   week?: string;
   days?: string[];
   outboxId?: string;
+  marker?: string;
   id?: string;
   newId?: string;
 }

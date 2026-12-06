@@ -25,6 +25,15 @@ export interface WorklogInput {
   started?: string;
   comment?: string;
   remainingMinutes?: number | null;
+  // Dedupe marker `wm:<8 hex>`: appended to the Jira comment as `[wm:xxxxxxxx]`, checked before logging again.
+  marker?: string;
+}
+
+// The Jira comment with its dedupe marker at the end: "did it [wm:ab12cd34]", or just "[wm:ab12cd34]".
+export function markedComment(comment: string | null | undefined, marker: string | null | undefined): string {
+  const text = comment || '';
+  if (!marker) return text;
+  return text ? `${text} [${marker}]` : `[${marker}]`;
 }
 
 // A queued Jira write whose sync run reported ok:false. The board shows it and lets the user retry or dismiss it.

@@ -8,7 +8,7 @@ import type { RawIssue } from '../board/board.ts';
 import { DATE_RE, openFailures, type OutboxEventLike } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
-import type { JiraAdapter, OutboxFailure, SprintData, TransitionTarget, WorklogInput } from './index.ts';
+import { markedComment, type JiraAdapter, type OutboxFailure, type SprintData, type TransitionTarget, type WorklogInput } from './index.ts';
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -71,8 +71,8 @@ export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, done
       ...(skillDir ? [`The skill's instructions are in ${path.join(skillDir, 'SKILL.md')}: read that file first and follow it; its scripts are in ${skillDir}.`] : []),
     ];
   const worklog = mcp
-    ? `  - A line without "type" is a worklog: call executeWrite with name "addOrEditJiraIssueWorklog" and inputs { issueIdOrKey: <"key">, timeSpent: "<minutes>m", started: <"started">, comment: <"comment"> } (omit comment when empty). Jira then reduces the remaining estimate by itself. If "remainingMinutes" is not null, afterwards set the remaining estimate with editJiraIssue, fields { "timetracking": { "remainingEstimate": "<remainingMinutes>m" } }.`
-    : `  - A line without "type" is a worklog: log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment"; if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. If the skill cannot log work, the result is ok:false with error "skill cannot log work".`;
+    ? `  - A line without "type" is a worklog. Before logging it, read the worklogs already on that issue for the day of "started" (executeRead with name "getJiraIssue" and fields including "worklog"). If any worklog comment contains the line's "marker" (e.g. "wm:ab12cd34"), Jira already has it: append {"id":"<id>","ok":true} to the done file and do not log it again. Otherwise call executeWrite with name "addOrEditJiraIssueWorklog" and inputs { issueIdOrKey: <"key">, timeSpent: "<minutes>m", started: <"started">, comment: <"comment"> } (omit comment when empty; the comment already ends with the marker, keep it). Jira then reduces the remaining estimate by itself. If "remainingMinutes" is not null, afterwards set the remaining estimate with editJiraIssue, fields { "timetracking": { "remainingEstimate": "<remainingMinutes>m" } }.`
+    : `  - A line without "type" is a worklog. Before logging it, use the company Jira skill to read the worklogs already on that issue for the day of "started". If any worklog comment contains the line's "marker" (e.g. "wm:ab12cd34"), Jira already has it: append {"id":"<id>","ok":true} to the done file and do not log it again. Otherwise log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment" (it already ends with the marker, keep it); if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. If the skill cannot log work, the result is ok:false with error "skill cannot log work".`;
   const names = (list: string[]) => list.map((n) => `"${n}"`).join(', ');
   const transition = mcp
     ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", then pick the transition whose target status name equals one of ${names(progressStatuses)} (in that order) when "to" is "indeterminate", or one of ${names(doneStatuses)} (in that order) when "to" is "done" — compare names case-insensitively. Never pick another status of the same category. Call transitionJiraIssue with the picked transitionId. If no target status matches, the result is ok:false with error "no transition to <names>".`
@@ -100,6 +100,7 @@ interface OutboxLine {
   key?: string;
   to?: string;
   minutes?: number;
+  marker?: string;
   at?: string;
 }
 
@@ -200,9 +201,9 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
       if (!data || !Array.isArray(data.issues)) throw new Error('File sprint sai định dạng: ' + file);
       return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
     },
-    async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
+    async logWork(key: string, { minutes, started, comment, remainingMinutes, marker }: WorklogInput) {
       const id = crypto.randomUUID();
-      appendOutbox({ id, key, minutes, started, comment: comment || '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
+      appendOutbox({ id, key, minutes, started, comment: markedComment(comment, marker), marker: marker ?? '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
       return id;
     },
     // Queued like a worklog; the next sync run applies it (buildSyncPrompt Step 1). Lines with "type" are not worklogs.
@@ -215,7 +216,7 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
     pendingTransitions,
     // The user already dismissed/retried some of these: only the still-open ones are shown.
     failures: (events) => openFailures(failedLines(), events),
-    // Retry keeps the payload exactly as queued (J3 later adds the same dedupe code) under a fresh id.
+    // Retry keeps the payload and its dedupe marker exactly as queued, under a fresh id.
     retry(id: string) {
       const line = readJsonLines<OutboxLine>(outbox).find((o) => o.id === id);
       if (!line) return null;
