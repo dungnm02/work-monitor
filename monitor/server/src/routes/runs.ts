@@ -25,11 +25,16 @@ export const runRoutes: Route[] = [
     const review: { target?: string | null; mode?: string } = body.action === 'review' ? reviewOf(card) : {};
     const check = descriptionCheck(card, { id: body.action, label: ACTIONS[body.action]?.label ?? body.action, target: review.target, mode: review.mode });
     if (check.blocks.length) return send(res, 400, { ok: false, reason: check.blocks.join(' · ') });
+    // A peer code review reads its PR link and the linked implement task (docs/13 §5.1 step 4).
+    const peer = review.mode === 'peer' && review.target === 'code' ? monitor.reviewInputs(card.key) : null;
     if (!WIP_COLUMNS.has(card.column)) {
       const checkMove = canMove(board, card.key, 'ai');
       if (!checkMove.ok) return send(res, 409, checkMove);
     }
-    const info = await agent.runner.start({ key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', ...review, branch: body.branch, warnings: check.warnings });
+    const info = await agent.runner.start({
+      key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', ...review, branch: body.branch, warnings: check.warnings,
+      ...(peer ? { pr: peer.pr, review: { what: peer.what, why: peer.why }, implement: peer.implement } : {}),
+    });
     return send(res, 200, { ok: true, ...info, warnings: check.warnings });
   }),
   postRoute('/api/open-editor', KeyBody, ({ res, monitor }, body) => {

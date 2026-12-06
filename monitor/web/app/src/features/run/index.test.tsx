@@ -148,6 +148,40 @@ describe('CardActions', () => {
     expect(within(dialog).getByRole('button', { name: 'Chạy' })).toBeEnabled();
   });
 
+  it('shows the PR instead of a branch for a code review when CODE_HOST=gh', async () => {
+    getJson.mockResolvedValue({
+      pr: { number: 95, title: 'Dark mode', head: 'feature/ABC-095-dark-mode', headSha: 'a'.repeat(40), url: 'https://github.com/acme/app/pull/95' },
+      error: null,
+    });
+    renderActions(
+      reviewCard({ reviewKind: 'code', pr: 'https://github.com/acme/app/pull/95' } as Partial<CardData>),
+      stateWith({ ...RUNNER, codeHost: 'gh' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('textbox', { name: 'Nhánh PR' })).toBeNull();
+    expect(await within(dialog).findByText('PR #95 · Dark mode')).toBeInTheDocument();
+    expect(within(dialog).getByText(/feature\/ABC-095-dark-mode/)).toBeInTheDocument();
+    expect(getJson).toHaveBeenCalledWith('/api/review-pr?key=ABC-101');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+    expect(postJson.mock.calls[0]?.[1]).toMatchObject({ action: 'review' });
+    expect(postJson.mock.calls[0]?.[1].branch).toBeUndefined();
+  });
+
+  it('shows a gh error as text on the PR card and still lets the run start', async () => {
+    getJson.mockResolvedValue({ pr: null, error: 'gh: boom' });
+    renderActions(
+      reviewCard({ reviewKind: 'code', pr: 'https://github.com/acme/app/pull/95' } as Partial<CardData>),
+      stateWith({ ...RUNNER, codeHost: 'gh' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review code' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('gh: boom')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));
+  });
+
   it('asks for no branch before a design review', async () => {
     renderActions(reviewCard({ reviewKind: 'design' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review code' }));

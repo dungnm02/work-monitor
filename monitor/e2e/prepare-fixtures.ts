@@ -62,6 +62,17 @@ const bin = path.join(dir, 'fakebin');
 fs.mkdirSync(bin, { recursive: true });
 fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "fake claude: run accepted"\nexit 0\n', { mode: 0o755 });
 fs.writeFileSync(path.join(bin, 'claude.cmd'), '@echo fake claude: run accepted\r\n@exit /b 0\r\n');
+// Fake gh for CODE_HOST=gh: `pr view` answers the PR of the mock review card ABC-112; no call reaches GitHub.
+const fakeGh = path.join(bin, 'fake-gh.js');
+fs.writeFileSync(fakeGh, [
+  'const args = process.argv.slice(2);',
+  "if (args[0] === 'pr' && args[1] === 'view') {",
+  "  process.stdout.write(JSON.stringify({ number: 95, title: 'Dark mode', headRefName: 'feature/ABC-095-dark-mode', baseRefName: 'main', url: 'https://github.com/acme/app/pull/95', author: { login: 'alice' }, isDraft: false, headRefOid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }));",
+  "} else if (args[0] === 'auth') { process.exit(0); }",
+  "else { process.stderr.write('fake gh: unsupported ' + args.join(' ') + '\\n'); process.exit(1); }",
+].join('\n'));
+fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nexec node "${fakeGh}" "$@"\n`, { mode: 0o755 });
+fs.writeFileSync(path.join(bin, 'gh.cmd'), `@node "${fakeGh}" %*\r\n@exit /b %ERRORLEVEL%\r\n`);
 
 // .tmp/docs-page.js: the DOCS_SCRIPT_PAGE fixture. Mock Jira links pages 101 and 102; 102 cannot be read.
 fs.writeFileSync(path.join(dir, 'docs-page.js'), [

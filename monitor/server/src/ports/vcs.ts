@@ -48,6 +48,11 @@ export interface Vcs {
   diffAsync(dir: string, o: DiffQuery & { timeoutMs?: number }): Promise<DiffOutput>;
   // Peer review: fetch the branch from origin first, then diff it against base.
   branchDiff(repo: string, base: string, branch: string, exclude: string[]): Promise<string>;
+  // Peer review from a PR: fetch the ref (branch or sha) so its commits are local, then check them out.
+  fetchRef(repo: string, ref: string): Promise<void>;
+  // Read-only detached worktree at <root>/review-<KEY>, moved to the new sha when it already exists.
+  reviewWorktree(repo: string, root: string, key: string, sha: string): { dir: string };
+  removeWorktree(repo: string, dir: string): void;
   remoteBranches(repo: string, opts?: { timeoutMs?: number }): Promise<string[]>;
   // copyLocalFiles() guards: the core copies files, these three only ask git about them.
   isTracked(dir: string, file: string): boolean;

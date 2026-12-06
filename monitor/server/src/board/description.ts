@@ -241,10 +241,17 @@ const urlsIn = (text: string): string[] =>
 
 function isPullRequestUrl(raw: string): boolean {
   try {
-    return /\/(?:pull|pull-requests|merge_requests)\//.test(new URL(raw).pathname.toLowerCase());
+    const url = new URL(raw);
+    return /^https?:$/.test(url.protocol) && /\/(?:pull|pull-requests|merge_requests)\//.test(url.pathname.toLowerCase());
   } catch {
     return false;
   }
+}
+
+// First pull-request URL in the PR section: what a peer code review reads (docs/13 §5.1 step 1). Null when absent.
+export function pullRequestUrl(description: unknown): string | null {
+  const pr = descriptionSections(description).pr;
+  return pr ? urlsIn(pr).find(isPullRequestUrl) ?? null : null;
 }
 
 function matches(expect: Expect, value: string, ctx: MissingContext): boolean {

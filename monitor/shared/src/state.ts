@@ -71,6 +71,8 @@ export const CardSchema = z
     parentKey: z.string().nullish(),
     // Review cards only: the task this review is for, from its first relates-to link (docs/13 §4); null without one.
     implementKey: z.string().nullish(),
+    // Review cards only: the pull-request link in the review sub-task's PR section (docs/13 §5.1); null without one.
+    pr: z.string().nullish(),
     // Warnings the board computed for the card (the time chip shows them).
     flags: z.array(FlagSchema).optional(),
     // Due sub-tasks whose description misses a required field (docs/13 §3). [] / absent = nothing missing.
@@ -194,6 +196,8 @@ export const RunnerInfoSchema = z.union([
       repo: z.string().nullish(),
       harness: z.string().nullish(),
       reviewHarness: z.string().nullish(),
+      // CODE_HOST: 'gh' can read a PR link, 'none' falls back to a hand-typed branch (docs/13 §5.1 step 5).
+      codeHost: z.string().optional(),
       harnesses: z.array(z.string()).optional(),
       harnessInfo: z.record(z.string(), z.unknown()).optional(),
       actions: z.array(z.object({ id: z.string(), label: z.string(), skill: z.string() }).passthrough()).optional(),

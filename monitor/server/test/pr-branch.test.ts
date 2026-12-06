@@ -152,3 +152,80 @@ test('GET /api/pr-branches: a review card without a relates-to link -> empty lis
     reason: 'Thẻ review chưa có liên kết relates to tới task implement',
   }]);
 });
+
+// A fake gh on PATH for the spawned board: `pr view` answers from the config, everything else exits 0.
+function fakeGh(root: string, replies: Record<string, { stdout?: string; stderr?: string; exit?: number }>): Record<string, string> {
+  const bin = path.join(root, 'fakebin');
+  fs.mkdirSync(bin, { recursive: true });
+  const script = path.join(root, 'fake-gh.js');
+  fs.writeFileSync(script, [
+    "const fs = require('node:fs');",
+    'const cfg = JSON.parse(fs.readFileSync(process.env.FAKE_GH_CONFIG, "utf8"));',
+    'const args = process.argv.slice(2);',
+    'const kind = args[0] === "pr" && args[1] === "view" ? "view" : args[0] === "repo" ? "repo" : args[0] === "api" ? "api" : "other";',
+    'const reply = cfg[kind] || {};',
+    'if (reply.stdout) process.stdout.write(reply.stdout);',
+    'if (reply.stderr) process.stderr.write(reply.stderr);',
+    'process.exit(reply.exit || 0);',
+  ].join('\n'));
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nexec node "${script}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh.cmd'), `@node "${script}" %*\r\n@exit /b %ERRORLEVEL%\r\n`);
+  const config = path.join(root, 'gh-config.json');
+  fs.writeFileSync(config, JSON.stringify(replies));
+  return { CODE_HOST: 'gh', FAKE_GH_CONFIG: config, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+}
+
+const PR_VIEW = {
+  number: 95,
+  title: 'Dark mode',
+  headRefName: 'feature/ABC-095-dark-mode',
+  baseRefName: 'main',
+  url: 'https://github.com/acme/app/pull/95',
+  author: { login: 'alice' },
+  isDraft: false,
+  headRefOid: 'a'.repeat(40),
+};
+
+test('GET /api/review-pr: the PR of a code review card; a gh error comes back as text', async (t) => {
+  const { root, repo } = tempRemote(['main']);
+  const env = fakeGh(root, { view: { stdout: JSON.stringify(PR_VIEW) } });
+  const { base, child } = await startBoard(t, root, repo, env);
+  await waitForCard(base, child, 'ABC-112');
+  const reply = async (key: string): Promise<[number, Record<string, unknown>]> => {
+    const res = await fetch(`${base}/api/review-pr?key=${encodeURIComponent(key)}`);
+    return [res.status, await res.json() as Record<string, unknown>];
+  };
+
+  assert.deepEqual(await reply('ABC-112'), [200, {
+    ok: true,
+    pr: { number: 95, title: 'Dark mode', head: 'feature/ABC-095-dark-mode', headSha: 'a'.repeat(40), url: 'https://github.com/acme/app/pull/95' },
+    error: null,
+  }]);
+  fs.writeFileSync(env.FAKE_GH_CONFIG as string, JSON.stringify({ view: { exit: 1, stderr: 'gh: boom\n' } }));
+  assert.deepEqual(await reply('ABC-112'), [200, { ok: true, pr: null, error: 'gh: boom' }]);
+  assert.deepEqual(await reply('ABC-118'), [200, { ok: true, pr: null, error: 'Thẻ review chưa có link PR' }]);
+  assert.equal((await reply('ABC-999'))[0], 404);
+  assert.equal((await reply('ABC-101'))[0], 400);
+});
+
+test('a Done review card loses its review worktree on the next state build', async (t) => {
+  const { root, repo } = tempRemote(['main']);
+  const sprint = path.join(root, 'sprint.json');
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: null,
+    issues: [
+      { key: 'ABC-110', summary: 'Review ABC-095 Dark mode', subtask: false, statusCategory: 'indeterminate' },
+      { key: 'ABC-112', summary: 'Review Code — ABC-095 Dark mode', subtask: true, statusCategory: 'done', parentKey: 'ABC-110', links: [{ type: 'Relates', key: 'ABC-095' }] },
+    ],
+  }));
+  // The runner's default worktree root is <repo>-worktrees next to the repo (RUNNER_WORKTREE_ROOT unset here).
+  const dir = path.join(root, 'repo-worktrees', 'review-ABC-112');
+  git(repo, 'worktree', 'add', '-q', '--detach', dir, 'main');
+  assert.equal(fs.existsSync(dir), true);
+
+  const { base, child } = await startBoard(t, root, repo, { JIRA_MOCK_FILE: sprint });
+  await waitForCard(base, child, 'ABC-112');
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline && fs.existsSync(dir)) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(fs.existsSync(dir), false, 'the review worktree is removed once the review is Done');
+});

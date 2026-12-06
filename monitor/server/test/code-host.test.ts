@@ -19,7 +19,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const cfg = JSON.parse(fs.readFileSync(process.env.FAKE_GH_CONFIG, 'utf8'));
 const args = process.argv.slice(2);
-const kind = args[0] === 'pr' && args[1] === 'list' ? 'list' : args[0] === 'pr' && args[1] === 'diff' ? 'diff' : 'auth';
+const api = args[0] === 'api';
+const kind = args[0] === 'pr' && args[1] === 'list' ? 'list'
+  : args[0] === 'pr' && args[1] === 'diff' ? 'diff'
+  : args[0] === 'pr' && args[1] === 'view' ? 'view'
+  : args[0] === 'repo' ? 'repo'
+  : api ? (args[1].includes('/reviews') ? 'review' : args[1].includes('/issues/') ? 'issue' : 'inline')
+  : 'auth';
 fs.appendFileSync(path.join(path.dirname(process.env.FAKE_GH_CONFIG), 'calls.jsonl'), JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
 const reply = cfg[kind] || {};
 if (reply.stdout) process.stdout.write(reply.stdout);
@@ -37,7 +43,7 @@ interface FakeGh {
   calls: () => { args: string[]; cwd: string }[];
 }
 
-function fakeGh(t: TestContext, replies: Partial<Record<'auth' | 'list' | 'diff', Reply>>): FakeGh {
+function fakeGh(t: TestContext, replies: Partial<Record<'auth' | 'list' | 'diff' | 'view' | 'repo' | 'inline' | 'review' | 'issue', Reply>>): FakeGh {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-code-host-')));
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
@@ -136,6 +142,68 @@ test('gh: pullRequestDiff runs gh pr diff N and returns the patch', async (t) =>
   assert.deepEqual(call?.args, ['pr', 'diff', '7']);
 });
 
+// One PR in the gh `pr view` JSON shape: headRefOid carries the head commit.
+const VIEWED: PullRequest & { headSha: string } = { ...PRS[0]!, headSha: 'a'.repeat(40) };
+const ghView = (p: PullRequest & { headSha: string }): string => JSON.stringify({
+  number: p.number,
+  title: p.title,
+  headRefName: p.head,
+  baseRefName: p.base,
+  url: p.url,
+  author: { login: p.author },
+  isDraft: p.draft,
+  headRefOid: p.headSha,
+});
+
+test('gh: pullRequest reads one PR by URL and keeps its head sha', async (t) => {
+  const gh = fakeGh(t, { view: { stdout: ghView(VIEWED) } });
+  const host = ghCodeHost({ repo: gh.repo });
+  assert.deepEqual(await host.pullRequest('https://github.com/acme/repo/pull/12'), VIEWED);
+  const call = gh.calls().find((c) => c.args[1] === 'view');
+  assert.deepEqual(call?.args, ['pr', 'view', 'https://github.com/acme/repo/pull/12', '--json', 'number,title,headRefName,baseRefName,url,author,isDraft,headRefOid']);
+  assert.equal(path.resolve(call?.cwd ?? ''), path.resolve(gh.repo));
+  const before = gh.calls().length;
+  await assert.rejects(host.pullRequest('--help'), isServiceError('failed'), 'a flag is not a PR');
+  assert.equal(gh.calls().length, before, 'nothing ran for a bad target');
+});
+
+test('gh: pullRequest without a head sha, or with a malformed answer, is bad-output', async (t) => {
+  const gh = fakeGh(t, { view: { stdout: JSON.stringify({ ...JSON.parse(ghView(VIEWED)), headRefOid: null }) } });
+  const host = ghCodeHost({ repo: gh.repo });
+  await assert.rejects(host.pullRequest(12), isServiceError('bad-output'));
+  fs.writeFileSync(path.join(path.dirname(gh.repo), 'config.json'), JSON.stringify({ view: { stdout: 'not json' } }));
+  await assert.rejects(host.pullRequest(12), isServiceError('bad-output'));
+});
+
+// The three comment endpoints: inline review comments, review bodies and issue comments.
+const INLINE_COMMENT = { user: { login: 'bob' }, path: 'src/app.ts', line: 12, body: 'Rename this.', created_at: '2026-12-01T10:00:00Z' };
+const REVIEW_COMMENT = { user: { login: 'carol' }, body: 'Overall fine.', created_at: '2026-12-01T11:00:00Z' };
+const EMPTY_REVIEW = { user: { login: 'carol' }, body: '   ', created_at: '2026-12-01T11:30:00Z' };
+const ISSUE_COMMENT = { user: { login: 'alice' }, body: 'Thanks!', created_at: '2026-12-01T09:00:00Z' };
+
+test('gh: pullRequestComments merges inline, review and issue comments, oldest first', async (t) => {
+  const gh = fakeGh(t, {
+    repo: { stdout: JSON.stringify({ nameWithOwner: 'acme/repo' }) },
+    inline: { stdout: JSON.stringify([INLINE_COMMENT]) },
+    review: { stdout: JSON.stringify([REVIEW_COMMENT, EMPTY_REVIEW]) },
+    issue: { stdout: JSON.stringify([ISSUE_COMMENT]) },
+  });
+  const host = ghCodeHost({ repo: gh.repo });
+  assert.deepEqual(await host.pullRequestComments(12), [
+    { author: 'alice', path: null, line: null, body: 'Thanks!', createdAt: '2026-12-01T09:00:00Z', kind: 'issue' },
+    { author: 'bob', path: 'src/app.ts', line: 12, body: 'Rename this.', createdAt: '2026-12-01T10:00:00Z', kind: 'inline' },
+    { author: 'carol', path: null, line: null, body: 'Overall fine.', createdAt: '2026-12-01T11:00:00Z', kind: 'review' },
+  ], 'a review with no body is skipped');
+  const calls = gh.calls();
+  assert.deepEqual(calls.find((c) => c.args[0] === 'repo')?.args, ['repo', 'view', '--json', 'nameWithOwner']);
+  assert.deepEqual(calls.filter((c) => c.args[0] === 'api').map((c) => c.args[1]).sort(), [
+    'repos/acme/repo/issues/12/comments',
+    'repos/acme/repo/pulls/12/comments',
+    'repos/acme/repo/pulls/12/reviews',
+  ]);
+  assert.equal(calls.filter((c) => c.args[0] === 'repo').length, 1, 'owner/repo is read once and kept');
+});
+
 test('gh: when gh is unavailable the fallback supplies the branches', async (t) => {
   const gh = fakeGh(t, { auth: { exit: 1, stderr: 'gh: not logged in\n' }, list: { stdout: '[]' } });
   const vcs = { remoteBranches: async () => ['feature/ABC-095-dark-mode', 'main'] } as unknown as Vcs;
@@ -159,6 +227,8 @@ test('none: capabilities.pullRequests is false; origin branches stand in as PR-l
   assert.deepEqual(await noneCodeHost(vcs, null).pullRequests({ head: 'ABC-095' }), []);
   assert.deepEqual(await host.available(), { ok: false, reason: 'Chưa cấu hình CODE_HOST=gh' });
   await assert.rejects(host.pullRequestDiff(1), isServiceError('unsupported'));
+  await assert.rejects(host.pullRequest('https://github.com/acme/repo/pull/1'), isServiceError('unsupported'));
+  await assert.rejects(host.pullRequestComments(1), isServiceError('unsupported'));
 });
 
 test('config: CODE_HOST defaults to none, accepts gh, rejects anything else', () => {

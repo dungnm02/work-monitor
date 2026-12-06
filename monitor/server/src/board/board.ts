@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Card, DocLink, Flag, Phase, Proposal, Wip } from '../../../shared/src/state.ts';
 import { taskKeyFromBranch } from '../../../lib/task-key.js';
-import { descriptionSections, missingFields, type Missing, type SubtaskKind } from './description.ts';
+import { descriptionSections, missingFields, pullRequestUrl, type Missing, type SubtaskKind } from './description.ts';
 
 export { taskKeyFromBranch };
 
@@ -416,6 +416,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       reviewKind,
       parentKey: reviewParent,
       implementKey,
+      // The PR a peer code review reads (docs/13 §5.1 step 1); null for task cards and a review without one.
+      pr: isTask ? null : pullRequestUrl(issue.description),
       flags: !isTask && !implementKey ? [NO_IMPLEMENT_LINK] : [],
       missing,
       proposals: isTask

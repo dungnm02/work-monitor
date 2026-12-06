@@ -1,14 +1,19 @@
-// gh CodeHost: open pull requests and their diffs through the gh CLI (docs/11-external-services.md 4.5).
+// gh CodeHost: pull requests, their diffs and their comments through the gh CLI (docs/11-external-services.md 4.5).
 // Read only. Flags, JSON field names and the auth stderr wording are UNVERIFIED on this machine.
-import type { CodeHost, PullRequest } from '../../ports/code-host.ts';
+import type { CodeHost, PullRequest, PullRequestComment } from '../../ports/code-host.ts';
 import { ServiceError } from '../../ports/errors.ts';
 import { runProcess } from '../process.ts';
 
 const LIST_TIMEOUT_MS = 30000;
 const DIFF_TIMEOUT_MS = 60000;
+const COMMENTS_TIMEOUT_MS = 60000;
 const MAX_ERROR_CHARS = 300;
 // UNVERIFIED: the --json field names of `gh pr list`; author arrives as an object with a login.
 const FIELDS = 'number,title,headRefName,baseRefName,url,author,isDraft';
+// UNVERIFIED: headRefOid is the head commit; `gh pr view <url> --json …` accepts a full URL too.
+const VIEW_FIELDS = `${FIELDS},headRefOid`;
+// UNVERIFIED: `gh repo view --json nameWithOwner` prints { "nameWithOwner": "owner/repo" }.
+const REPO_FIELDS = 'nameWithOwner';
 
 export interface GhCodeHostConfig {
   repo: string; // every gh command runs here
@@ -34,7 +39,38 @@ function badOutput(): ServiceError {
   return new ServiceError('github', 'bad-output', 'gh trả về sai định dạng JSON');
 }
 
+function badInput(what: string): ServiceError {
+  return new ServiceError('github', 'failed', `${what} không hợp lệ`);
+}
+
+// A PR is named by a full URL or a positive number; a leading "-" would read as a gh flag.
+function prTarget(urlOrNumber: string | number): string {
+  const text = String(urlOrNumber ?? '').trim();
+  if (!text || text.startsWith('-') || /\s/.test(text)) throw badInput('PR');
+  return text;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+// One entry of the three comment endpoints -> PullRequestComment; null for an entry the port cannot use.
+function toComment(value: unknown, kind: PullRequestComment['kind']): PullRequestComment | null {
+  const o = asRecord(value);
+  if (!o) return null;
+  const user = asRecord(o.user);
+  const author = typeof user?.login === 'string' ? user.login : '';
+  const body = typeof o.body === 'string' ? o.body : '';
+  if (!author || !body.trim()) return null; // a review with only inline comments has an empty body
+  const path = typeof o.path === 'string' ? o.path : null;
+  const line = typeof o.line === 'number' ? o.line : typeof o.original_line === 'number' ? o.original_line : null;
+  const createdAt = typeof o.created_at === 'string' ? o.created_at : typeof o.submitted_at === 'string' ? o.submitted_at : '';
+  return { author, path: kind === 'inline' ? path : null, line: kind === 'inline' ? line : null, body, createdAt, kind };
+}
+
 export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCodeHostConfig): CodeHost {
+  let repoName: Promise<string> | null = null;
+
   async function run(args: string[], ms: number): Promise<string> {
     const s = spec(args);
     let result;
@@ -46,6 +82,38 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
     if (result.timedOut) throw new ServiceError('github', 'timeout', `gh quá ${Math.round(ms / 1000)} giây, đã dừng`);
     if (result.code !== 0) throw failed(result.stderr, result.code);
     return result.stdout;
+  }
+
+  // owner/repo of the configured repo, read once and kept for later comment calls.
+  function ownerRepo(): Promise<string> {
+    if (repoName) return repoName;
+    const job = run(['repo', 'view', '--json', REPO_FIELDS], timeoutMs).then((stdout) => {
+      let data: unknown;
+      try {
+        data = JSON.parse(stdout);
+      } catch {
+        throw badOutput();
+      }
+      const slug = asRecord(data)?.nameWithOwner;
+      if (typeof slug !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(slug)) throw badOutput();
+      return slug;
+    });
+    repoName = job;
+    job.catch(() => { if (repoName === job) repoName = null; }); // a failed lookup is retried on the next call
+    return job;
+  }
+
+  // One comment endpoint -> entries; an unreadable answer is bad-output, a single odd entry is skipped.
+  async function comments(path: string, kind: PullRequestComment['kind']): Promise<PullRequestComment[]> {
+    const stdout = await run(['api', path], COMMENTS_TIMEOUT_MS); // shortcut: first page only (30 per endpoint), enough for a normal PR
+    let data: unknown;
+    try {
+      data = JSON.parse(stdout);
+    } catch {
+      throw badOutput();
+    }
+    if (!Array.isArray(data)) throw badOutput();
+    return data.map((entry) => toComment(entry, kind)).filter((c): c is PullRequestComment => c !== null);
   }
 
   async function available(): Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -74,19 +142,41 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
         throw badOutput();
       }
       if (!Array.isArray(data)) throw badOutput();
-      const prs = data.map(toPullRequest);
+      const prs = data.map((entry) => toPullRequest(entry, false));
       const needle = typeof q.head === 'string' && q.head !== '' ? q.head.toLowerCase() : null;
       return needle ? prs.filter((p) => p.head.toLowerCase().includes(needle)) : prs;
+    },
+    async pullRequest(urlOrNumber): Promise<PullRequest> {
+      const target = prTarget(urlOrNumber);
+      const stdout = await run(['pr', 'view', target, '--json', VIEW_FIELDS], timeoutMs); // UNVERIFIED: URL or number
+      let data: unknown;
+      try {
+        data = JSON.parse(stdout);
+      } catch {
+        throw badOutput();
+      }
+      return toPullRequest(data, true);
     },
     pullRequestDiff(number): Promise<string> {
       return run(['pr', 'diff', String(number)], DIFF_TIMEOUT_MS); // UNVERIFIED
     },
+    async pullRequestComments(number): Promise<PullRequestComment[]> {
+      if (!Number.isInteger(number) || number <= 0) throw badInput('Số PR');
+      const slug = await ownerRepo();
+      const n = String(number);
+      const [inline, reviews, issue] = await Promise.all([
+        comments(`repos/${slug}/pulls/${n}/comments`, 'inline'), // UNVERIFIED paths and field names
+        comments(`repos/${slug}/pulls/${n}/reviews`, 'review'),
+        comments(`repos/${slug}/issues/${n}/comments`, 'issue'),
+      ]);
+      return [...inline, ...reviews, ...issue].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
   };
 }
 
-function toPullRequest(value: unknown): PullRequest {
-  const o = (value ?? {}) as Record<string, unknown>;
-  const author = typeof o.author === 'object' && o.author !== null ? (o.author as Record<string, unknown>).login : o.author;
+function toPullRequest(value: unknown, wantHeadSha: boolean): PullRequest {
+  const o = asRecord(value) ?? {};
+  const author = asRecord(o.author)?.login ?? o.author;
   if (
     typeof o.number !== 'number'
     || typeof o.title !== 'string'
@@ -98,5 +188,7 @@ function toPullRequest(value: unknown): PullRequest {
   ) {
     throw badOutput();
   }
-  return { number: o.number, title: o.title, head: o.headRefName, base: o.baseRefName, url: o.url, author, draft: o.isDraft };
+  const headSha = typeof o.headRefOid === 'string' && /^[0-9a-f]{7,40}$/i.test(o.headRefOid) ? o.headRefOid : undefined;
+  if (wantHeadSha && !headSha) throw badOutput();
+  return { number: o.number, title: o.title, head: o.headRefName, base: o.baseRefName, url: o.url, author, draft: o.isDraft, ...(headSha ? { headSha } : {}) };
 }

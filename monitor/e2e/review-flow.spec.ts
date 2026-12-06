@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 
 // ABC-112 is the mock's Review Implement card (To Do): opening the run dialog is enough, nothing is started.
 test.describe('review card', () => {
-  test('shows only the review action, and a code review asks for the PR branch first', async ({ page }) => {
+  test('shows only the review action, and a code review shows its PR instead of a branch', async ({ page }) => {
     await page.goto('/');
     const card = page.locator('article[data-key="ABC-112"]');
     await expect(card).toBeVisible();
@@ -17,8 +17,10 @@ test.describe('review card', () => {
     await page.getByRole('menuitem').first().click();
 
     const note = page.getByRole('dialog');
-    await expect(note.getByRole('textbox', { name: 'Nhánh PR' })).toBeVisible();
-    await expect(note.getByRole('button', { name: 'Chạy' })).toBeDisabled();
+    await expect(note.getByText('PR #95 · Dark mode')).toBeVisible();
+    await expect(note.getByText(/feature\/ABC-095-dark-mode/)).toBeVisible();
+    await expect(note.getByRole('textbox', { name: 'Nhánh PR' })).toHaveCount(0);
+    await expect(note.getByRole('button', { name: 'Chạy' })).toBeEnabled();
   });
 
   // A review card whose description misses its PR: the run button is disabled with the reason visible, and the

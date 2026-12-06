@@ -727,6 +727,24 @@ test('review: the mock sprint links each review to the task it reviews', () => {
   assert.deepEqual(b.cards.find((c) => c.key === 'ABC-111')!.flags, []);
 });
 
+test('review: the card carries the first PR-shaped URL of its PR section; task cards have none', () => {
+  const issues = [
+    reviewParent(),
+    { ...reviewSub('RV-2', 'Review Code — ABC-095', 'new'), description: '*What needs to be done:* W\n*PR:* see https://github.com/acme/app/pull/95 (or https://github.com/acme/app/pull/96)' },
+    { ...reviewSub('RV-3', 'Review Code — ABC-096', 'new'), description: '*PR:* not a link' },
+    task('RV-9'),
+  ];
+  const b = buildBoard({ sprint: {} as Sprint, issues, events: [] });
+  assert.equal(b.cards.find((c) => c.key === 'RV-2')!.pr, 'https://github.com/acme/app/pull/95');
+  assert.equal(b.cards.find((c) => c.key === 'RV-3')!.pr, null);
+  assert.equal(b.cards.find((c) => c.key === 'RV-9')!.pr, null);
+
+  const mock = board();
+  assert.equal(mock.cards.find((c) => c.key === 'ABC-112')!.pr, 'https://github.com/acme/app/pull/95');
+  assert.equal(mock.cards.find((c) => c.key === 'ABC-111')!.pr, null);
+  assert.equal(mock.cards.find((c) => c.key === 'ABC-118')!.pr, null);
+});
+
 test('missing: due phase sub-tasks only; Design/Implement fall back to Analyze What/Why', () => {
   const analyzeDesc = '*What needs to be done:* W\n*Why it must be done:* Y\n*Analyze:* A\n*Related documents:*\n- BA: N/A\n- UI: N/A';
   const issues: RawIssue[] = [

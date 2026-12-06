@@ -52,6 +52,54 @@ function branchExists(repo: string, branch: string): boolean {
   return git(repo, ['branch', '--list', branch, '--format=%(refname:short)']).split('\n').includes(branch);
 }
 
+// Every worktree path of the repo, detached ones included (a review worktree has no branch).
+function worktreePaths(repo: string): string[] {
+  return git(repo, ['worktree', 'list', '--porcelain']).split(/\n\n/)
+    .map((block) => /^worktree (.+)$/m.exec(block)?.[1] ?? '')
+    .filter(Boolean)
+    .map((dir) => path.resolve(dir));
+}
+
+// Windows paths differ in case between config and git output: compare them case-insensitively there.
+const samePath = (a: string, b: string): boolean => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+const hasWorktreePath = (repo: string, dir: string): boolean => worktreePaths(repo).some((p) => samePath(p, dir));
+
+// A review worktree is created from the task key: no separator, no "..", no absolute path.
+const REVIEW_KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
+const COMMIT_RE = /^[0-9a-f]{7,40}$/i;
+const REF_RE = /^[A-Za-z0-9._/-]{1,200}$/;
+
+// Detached read-only worktree for a peer code review (docs/13 §5.1c): created once, then moved to the new head.
+function reviewWorktree(repo: string, root: string, key: string, sha: string): { dir: string } {
+  if (!REVIEW_KEY_RE.test(key)) throw new Error(`Mã task không hợp lệ: ${key}`);
+  if (!COMMIT_RE.test(sha)) throw new Error(`sha không hợp lệ: ${sha}`);
+  const dir = path.resolve(root, `review-${key}`);
+  fs.mkdirSync(root, { recursive: true });
+  if (hasWorktreePath(repo, dir)) {
+    try {
+      git(dir, ['checkout', '--detach', '--force', sha]);
+    } catch (e) {
+      throw new Error(`Không chuyển worktree review ${dir} sang ${sha}: ${(e as Error).message}`);
+    }
+    return { dir };
+  }
+  // A leftover directory git no longer tracks (interrupted add / manual prune) would block `worktree add`.
+  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  try {
+    git(repo, ['worktree', 'add', '--detach', dir, sha]);
+  } catch (e) {
+    throw new Error(`Không tạo được worktree review ${dir}: ${(e as Error).message}`);
+  }
+  return { dir };
+}
+
+// Removes only a directory git lists as a worktree of this repo: an unknown path is never deleted.
+function removeWorktree(repo: string, dir: string): void {
+  const target = path.resolve(dir);
+  if (!hasWorktreePath(repo, target)) return;
+  git(repo, ['worktree', 'remove', '--force', target]);
+}
+
 // Peer code review reads the PR as pushed to origin, not the local checkout: fetch it, then diff it against base.
 // Two fetches must not interleave: the second would overwrite FETCH_HEAD before the first reads it.
 let prChain: Promise<void> = Promise.resolve();
@@ -304,6 +352,21 @@ export function gitCli(): Vcs {
       prChain = job.then(() => {}, () => {});
       return job;
     },
+    async fetchRef(repo, ref) {
+      const name = String(ref ?? '');
+      if (!REF_RE.test(name) || name.startsWith('-') || name.includes('..')) throw new Error(`Ref không hợp lệ: ${name}`);
+      const job = prChain.then(async () => {
+        try {
+          await gitAsync(repo, ['fetch', 'origin', name], { timeoutMs: FETCH_TIMEOUT_MS });
+        } catch (e) {
+          throw new Error(`Không fetch được ${name} từ origin: ${(e as Error).message}`);
+        }
+      });
+      prChain = job.then(() => {}, () => {});
+      await job;
+    },
+    reviewWorktree,
+    removeWorktree,
     remoteBranches(repo, { timeoutMs = REMOTE_TIMEOUT_MS } = {}) {
       return new Promise((resolve, reject) => {
         execFile('git', ['ls-remote', '--heads', 'origin'], { cwd: repo, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: REMOTE_MAX_BUFFER }, (err, stdout, stderr) => {

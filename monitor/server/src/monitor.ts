@@ -2,7 +2,8 @@
 import type { ServerResponse } from 'node:http';
 import { declPath, declSummary, readDeclarations } from '../../lib/harness-decl.js';
 import { appendEvent, readEvents } from '../../lib/events.js';
-import { buildBoard, stallInfo, type BoardEvent, type Card } from './board/board.ts';
+import { buildBoard, phaseFor, stallInfo, type BoardEvent, type Card, type RawIssue } from './board/board.ts';
+import { descriptionSections } from './board/description.ts';
 import { calibration, capacity, daysOffFor, localDate, timeBadge, weekOf } from './board/time.ts';
 import type { Config } from './config.ts';
 import { agentDocs } from './docs/agent-docs.ts';
@@ -34,7 +35,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   const clients = new Set<ServerResponse>();
 
   const runnerConfig = config.runner;
-  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
+  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, codeHost, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
 
   // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
   // The core joins the Jira part with the pages of every link the DocSource can read.
@@ -60,6 +61,29 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
 
   function cardFor(key: string): Card | undefined {
     return (lastState || state()).cards.find((c) => c.key === key);
+  }
+
+  // What a peer code review reads from the sprint besides the PR (docs/13 §5.1 step 4): the review sub-task's
+  // What/Why and the linked implement task's Analyze sub-task. Missing parts stay null.
+  function implementSectionsOf(issues: RawIssue[], key: string) {
+    const analyze = issues.find((i) => i.parentKey === key && phaseFor(i, config.classify)?.id === 'analyze');
+    if (!analyze) return null;
+    const s = descriptionSections(analyze.description);
+    if (!s.what && !s.why && !s.analyze) return null;
+    return { key, what: s.what, why: s.why, analyze: s.analyze };
+  }
+
+  function reviewInputsOf(key: string) {
+    const issues = jira.issues || [];
+    const card = cardFor(key);
+    const own = issues.find((i) => i.key === key);
+    const sections = own ? descriptionSections(own.description) : null;
+    return {
+      pr: card?.pr ?? null,
+      what: sections?.what || null,
+      why: sections?.why || null,
+      implement: card?.implementKey ? implementSectionsOf(issues, card.implementKey) : null,
+    };
   }
 
   function contextState(key: string, index: ReturnType<typeof readIndex>) {
@@ -120,6 +144,9 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
         c.running = runner.isRunning(c.key);
         c.hasLog = runner.hasLog(c.key, c.cwd);
         c.hasPatch = c.type === 'review' && runner.hasPatch(c.key);
+        // A Done review needs no more rounds: drop its read-only worktree (docs/13 §5.1c). Best effort, logged.
+        // Never while its agent still runs: the run's cwd is that worktree.
+        if (c.type === 'review' && c.statusCategory === 'done' && !runner.isRunning(c.key)) runner.removeReviewWorktree(c.key);
         c.resumable = runner.resumable(c.key, c.cwd);
         c.suggest = c.column === 'done' || c.running ? null : suggestAction(c);
         if (c.suggest && off.has(ACTIONS[c.suggest]?.skill ?? '')) c.suggest = null;
@@ -133,7 +160,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       capacity: cardsCapacity,
       jira: { adapter: adapter.name, error: jiraErrorMessage, ...(adapter.syncState ? adapter.syncState() : {}), context: !!contextQueue },
       runner: runner && runnerConfig
-        ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: agents.names(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents: agentRows, running }
+        ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, codeHost: config.codeHost, harnesses: agents.names(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents: agentRows, running }
         : { enabled: false as const },
       generatedAt: new Date().toISOString(),
     };
@@ -184,6 +211,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     clients,
     state,
     cardFor,
+    reviewInputs: reviewInputsOf,
     broadcast,
     pollJira,
     pendingTransitions: pendingTransitionsOf,
