@@ -31,6 +31,23 @@
   --color-done-ink: #166534;
   --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
   --shadow-card: 0 1px 2px rgb(60 40 10 / 0.06), 0 6px 18px rgb(60 40 10 / 0.06);
+  /* The shadcn names Streamdown's doc widgets use, mapped onto ours (follow the dark theme through var()). */
+  --color-background: var(--color-panel);
+  --color-foreground: var(--color-text);
+  --color-border: var(--color-line);
+  --color-sidebar: var(--color-bg);
+  --color-muted-foreground: var(--color-muted);
+  --color-primary: var(--color-accent);
+  --color-primary-foreground: var(--color-on-accent);
+}
+
+/* Our `muted` is a text colour; inside Streamdown's widgets `bg-muted` means a soft surface, so it takes the chip colour there. */
+[data-streamdown="table-wrapper"],
+[data-streamdown="table-fullscreen"],
+[data-streamdown="code-block"],
+[data-streamdown="mermaid-block"],
+[data-streamdown="mermaid-fullscreen"] {
+  --color-muted: var(--color-chip);
 }
 
 @media (prefers-color-scheme: dark) {

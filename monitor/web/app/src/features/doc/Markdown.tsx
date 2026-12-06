@@ -1,7 +1,7 @@
 import { type ComponentPropsWithoutRef, memo, type ReactNode, startTransition, useEffect, useMemo, useState } from 'react';
 import { defaultTranslations, type MermaidErrorComponentProps, Streamdown } from 'streamdown';
 import { mermaidPlugin } from './mermaid-plugin';
-import { headings, splitSections } from './sections';
+import { outline } from './sections';
 
 // Prose is capped to a readable measure; tables, code and diagrams keep the full width.
 const PROSE_MAX = '[&_p]:max-w-[80ch] [&_li]:max-w-[80ch] [&_h3]:max-w-[80ch] [&_h4]:max-w-[80ch] [&_h5]:max-w-[80ch] [&_h6]:max-w-[80ch]';
@@ -150,6 +150,8 @@ const Section = memo(function Section({ text, ids }: { text: string; ids: string
       controls={CONTROLS}
       portal={portalTarget}
       translations={TRANSLATIONS}
+      // Tables show in full like the prose; the page scrolls, not a 300 px box (Streamdown default).
+      tableMaxHeight={0}
     >
       {text}
     </Streamdown>
@@ -159,13 +161,11 @@ const Section = memo(function Section({ text, ids }: { text: string; ids: string
 // Markdown of an agent doc. GFM (tables, task lists, strikethrough) on; raw HTML and unsafe links are never active.
 export function Markdown({ source }: { source: string }) {
   const { sections, sectionIds } = useMemo(() => {
-    const sections = splitSections(source);
     // One heading list for the whole doc keeps duplicate ids stable across sections.
-    const all = headings(source);
+    const { sections, headings, counts } = outline(source);
     let from = 0;
-    const sectionIds = sections.map((text) => {
-      const count = headings(text).length;
-      const ids = all.slice(from, from + count).map((heading) => heading.id);
+    const sectionIds = counts.map((count) => {
+      const ids = headings.slice(from, from + count).map((heading) => heading.id);
       from += count;
       return ids;
     });
