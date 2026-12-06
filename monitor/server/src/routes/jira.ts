@@ -149,7 +149,7 @@ export const jiraRoutes: Route[] = [
   getRoute('/api/worklog-day', ({ res, url, monitor, config }) => {
     const date = url.searchParams.get('date') || localDate(new Date());
     if (!DATE_RE.test(date)) return send(res, 400, { ok: false, reason: 'Ngày không hợp lệ (YYYY-MM-DD)' });
-    return send(res, 200, { date, items: dayDrafts(readEvents(config.eventsPath), date, monitor.state().cards, monitor.failedOutboxIds()) });
+    return send(res, 200, { date, ...dayDrafts(readEvents(config.eventsPath), date, monitor.state().cards, monitor.failedOutboxIds()) });
   }),
   postRoute('/api/worklog', WorklogBody, async (ctx, body) => {
     const [code, out] = await logWork(ctx, body);

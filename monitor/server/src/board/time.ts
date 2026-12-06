@@ -393,8 +393,34 @@ const GAP_MS = 30 * 60e3; // shortcut: fixed 30-min gap, make it configurable if
 type TimedEvent = TimeEvent & { ts: string };
 const isTimed = (ev: TimeEvent | null): ev is TimedEvent => !!ev && Number.isFinite(Date.parse(ev.ts ?? ''));
 
-// Draft hours for (key, date): sum of event gaps ≤ 30 min, minus what is already logged that day on Jira — the
-// user's worklogs on the card and its sub-tasks — and the board worklogs Jira does not have yet (no marker).
+// Board bookkeeping that carries a task but is not work; outbox-* lines have no task and are skipped by the same check.
+const NOT_ACTIVITY = new Set(['worklog', 'transition', 'move', 'days-off']);
+
+type ActivityEvent = TimedEvent & { task: string };
+const isActivity = (ev: TimeEvent | null): ev is ActivityEvent =>
+  isTimed(ev) && typeof ev.task === 'string' && ev.task !== '' && !NOT_ACTIVITY.has(ev.event ?? '') && !(ev.event ?? '').startsWith('outbox-');
+
+// The day's activity events on one timeline, earliest first.
+function dayTimeline(events: ReadonlyArray<TimeEvent | null>, date: string): ActivityEvent[] {
+  return events.filter((ev): ev is ActivityEvent => isActivity(ev) && localDate(new Date(ev.ts)) === date).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+}
+
+// Minutes per task on one local day's shared timeline: every gap ≤ 30 min between consecutive activity events belongs
+// to the task of the earlier event, so two tasks active in parallel never count the same minutes twice.
+export function dayActivity(events: ReadonlyArray<TimeEvent | null>, date: string): Map<string, number> {
+  const minutes = new Map<string, number>();
+  let prev: { at: number; task: string } | undefined;
+  for (const ev of dayTimeline(events, date)) {
+    const at = Date.parse(ev.ts);
+    if (!minutes.has(ev.task)) minutes.set(ev.task, 0);
+    if (prev && at - prev.at <= GAP_MS) minutes.set(prev.task, (minutes.get(prev.task) ?? 0) + (at - prev.at) / 60e3);
+    prev = { at, task: ev.task };
+  }
+  return minutes;
+}
+
+// Draft hours for (key, date): the task's minutes on the shared day timeline, minus what is already logged that day on
+// Jira — the user's worklogs on the card and its sub-tasks — and the board worklogs Jira does not have yet (no marker).
 // A worklog whose outbox line failed (and is not retried) did not reach Jira: its minutes stay in the draft.
 export function draftHours(
   events: ReadonlyArray<TimeEvent | null>,
@@ -403,22 +429,15 @@ export function draftHours(
   failedIds: ReadonlySet<string> = new Set(),
   jiraLogs: ReadonlyArray<TimeWorklog> = [],
 ): { hours: number; started: string | null } {
-  const onDay = (ev: TimeEvent | null): ev is TimedEvent => isTimed(ev) && ev.task === key && localDate(new Date(ev.ts)) === date;
-  const counted = events.filter((ev): ev is TimedEvent => onDay(ev) && ev.event !== 'worklog').sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  const minutes = dayActivity(events, date).get(key) ?? 0;
   const failedLog = (ev: TimeEvent) => typeof ev.outboxId === 'string' && failedIds.has(ev.outboxId);
   const logs = events.filter((ev): ev is TimeEvent => !!ev && ev.event === 'worklog' && ev.task === key && ev.date === date && !failedLog(ev));
-  let worked = 0;
-  let prevAt: number | undefined;
-  for (const ev of counted) {
-    const at = Date.parse(ev.ts);
-    if (prevAt !== undefined && at - prevAt <= GAP_MS) worked += at - prevAt;
-    prevAt = at;
-  }
   // Jira counts its worklog; a board event whose marker is already there would subtract the same time twice.
   const inJira = jiraMarkers(jiraLogs);
   const queued = logs.filter((ev) => typeof ev.marker !== 'string' || !inJira.has(ev.marker));
   const already = jiraMinutes(jiraLogs, date) + queued.reduce((a, ev) => a + (Number(ev.minutes) || 0), 0);
-  const hours = Math.round(Math.max(0, worked / 3.6e6 - already / 60) * 4) / 4;
+  const hours = Math.round(Math.max(0, minutes / 60 - already / 60) * 4) / 4;
+  const counted = dayTimeline(events, date).filter((ev) => ev.task === key);
   const lastLog = logs.filter(isTimed).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).pop();
   let started: string | null = counted[0]?.ts ?? null;
   if (lastLog) {
@@ -438,20 +457,32 @@ export interface DayDraft {
   jiraHours: number;
 }
 
+export interface DayDrafts {
+  items: DayDraft[];
+  // A guard: the drafts are shares of one day timeline, so they cannot add up to more than the active wall-clock time.
+  warning?: string;
+}
+
+const DAY_DRAFTS_OVER_WARNING = 'Tổng nháp vượt thời gian hoạt động trong ngày';
+
 // The day's draft per sprint card (cards = the board's), only cards with hours; earliest start first.
 export function dayDrafts(
   events: ReadonlyArray<TimeEvent | null>,
   date: string,
   cards: ReadonlyArray<TimeCard & { key: string; title: string }>,
   failedIds: ReadonlySet<string> = new Set(),
-): DayDraft[] {
+): DayDrafts {
   const items: DayDraft[] = [];
   for (const c of cards) {
     const jira = cardWorklogs(c);
     const { hours, started } = draftHours(events, c.key, date, failedIds, jira);
     if (hours > 0) items.push({ key: c.key, title: c.title, hours, started, jiraHours: round1(jiraMinutes(jira, date) / 60) });
   }
-  return items.sort((a, b) => Date.parse(a.started ?? '') - Date.parse(b.started ?? ''));
+  items.sort((a, b) => Date.parse(a.started ?? '') - Date.parse(b.started ?? ''));
+  const active = [...dayActivity(events, date).values()].reduce((a, m) => a + m, 0);
+  const drafted = items.reduce((a, d) => a + d.hours * 60, 0);
+  // Each row rounds to 0.25 h, so it may gain up to 7.5 min without anything being counted twice.
+  return { items, ...(drafted > active + 7.5 * items.length && { warning: DAY_DRAFTS_OVER_WARNING }) };
 }
 
 // Jira worklog `started`: local time with a ±hhmm offset, e.g. 2026-11-29T09:00:00.000+0700.

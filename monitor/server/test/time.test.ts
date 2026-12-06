@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StepCard } from '../../shared/src/time.ts';
 import {
-  calibration, capacity, cardTotals, cardWorklogs, dayDrafts, daysOffFor, draftHours, estimateReport, failedOutboxIds, jiraStarted, localDate, logDates,
+  calibration, capacity, cardTotals, cardWorklogs, dayActivity, dayDrafts, daysOffFor, draftHours, estimateReport, failedOutboxIds, jiraStarted, localDate, logDates,
   mondayOnOrBefore, openFailures, shouldPrompt, stepEnded, timeBadge, type TimeBadge, type TimeCard, type TimeEvent, validDaysOff,
   weekDays, weekOf, workingDays,
 } from '../src/board/time.ts';
@@ -254,7 +254,7 @@ test('draftHours: my Jira worklogs on the card and its sub-tasks cut the draft, 
   assert.equal(draftHours(base, 'A-1', DAY, new Set(), cardWorklogs(card)).hours, 1, '2h logged by hand on a sub-task');
   assert.equal(draftHours(base, 'A-1', DAY, new Set(), [{ started: at(11, 0, 0, 24), minutes: 120 }]).hours, 3, 'a worklog of another day is ignored');
   assert.equal(draftHours(base, 'A-1', DAY, new Set(), [{ started: at(9, 15), minutes: 300 }]).hours, 0, 'never below 0');
-  assert.deepEqual(dayDrafts(base, DAY, [card]), [{ key: 'A-1', title: 'Alpha', hours: 1, started: at(9, 0), jiraHours: 2 }], 'the day row shows what Jira has');
+  assert.deepEqual(dayDrafts(base, DAY, [card]), { items: [{ key: 'A-1', title: 'Alpha', hours: 1, started: at(9, 0), jiraHours: 2 }] }, 'the day row shows what Jira has');
 });
 
 test('draftHours: a board worklog counts once — queued now, in Jira after the sync', () => {
@@ -286,11 +286,67 @@ test('timeBadge: a card failure is a danger flag before the time flags, also on 
 test('dayDrafts: only the given cards with hours, earliest start first', () => {
   const evs = [ev('A-1', at(10, 0)), ev('A-1', at(10, 30)), ev('B-1', at(9, 0)), ev('B-1', at(9, 15)), ev('C-1', at(11, 0)), ev('X-9', at(8, 0)), ev('X-9', at(8, 30))];
   const cards = [{ key: 'A-1', title: 'Alpha' }, { key: 'B-1', title: 'Beta' }, { key: 'C-1', title: 'Gamma' }];
-  assert.deepEqual(dayDrafts(evs, DAY, cards), [
-    { key: 'B-1', title: 'Beta', hours: 0.25, started: at(9, 0), jiraHours: 0 },
-    { key: 'A-1', title: 'Alpha', hours: 0.5, started: at(10, 0), jiraHours: 0 },
-  ], 'C-1 has no gap → 0 hours, X-9 is not on the board');
-  assert.deepEqual(dayDrafts(evs, '2026-11-24', cards), []);
+  assert.deepEqual(dayDrafts(evs, DAY, cards), {
+    items: [
+      { key: 'B-1', title: 'Beta', hours: 0.25, started: at(9, 0), jiraHours: 0 },
+      { key: 'A-1', title: 'Alpha', hours: 1, started: at(10, 0), jiraHours: 0 },
+    ],
+  }, 'C-1 has no gap → 0 hours, X-9 is not on the board; B 9:15 → A 10:00 is 45 min, so it is cut');
+  assert.deepEqual(dayDrafts(evs, '2026-11-24', cards), { items: [] });
+});
+
+// ---- J5: one shared timeline per day ----
+
+test('dayActivity: plan example A 9:00, B 9:10, A 9:25 → A 10 min, B 15 min, 25 in total', () => {
+  const activity = dayActivity([ev('A-1', at(9, 0)), ev('B-1', at(9, 10)), ev('A-1', at(9, 25))], DAY);
+  assert.deepEqual([...activity], [['A-1', 10], ['B-1', 15]]);
+  assert.equal([...activity.values()].reduce((a, m) => a + m, 0), 25, 'not 35');
+});
+
+test('dayActivity: two agents in parallel count each gap once, to the task of the earlier event', () => {
+  const activity = dayActivity([ev('A-1', at(9, 0)), ev('B-1', at(9, 5)), ev('A-1', at(9, 10)), ev('B-1', at(9, 15))], DAY);
+  assert.deepEqual([...activity], [['A-1', 10], ['B-1', 5]]);
+  assert.equal([...activity.values()].reduce((a, m) => a + m, 0), 15, 'not 30');
+});
+
+test('dayActivity: a gap over 30 min is cut, exactly 30 min counts; a lone task keeps the old rule', () => {
+  const split = dayActivity([ev('A-1', at(9, 0)), ev('B-1', at(9, 31)), ev('A-1', at(9, 45))], DAY);
+  assert.deepEqual([...split], [['A-1', 0], ['B-1', 14]], 'the 31-min gap is cut, the next one belongs to B');
+  assert.deepEqual([...dayActivity([ev('A-1', at(9, 0)), ev('B-1', at(9, 30))], DAY)], [['A-1', 30], ['B-1', 0]]);
+  const single = [0, 30, 60, 90].map((m) => ev('A-1', at(9 + Math.floor(m / 60), m % 60)));
+  assert.deepEqual([...dayActivity(single, DAY)], [['A-1', 90]], 'the same 30-min gaps as the per-task draft');
+  assert.equal(draftHours(single, 'A-1', DAY).hours, 1.5);
+});
+
+test('dayActivity: board bookkeeping events are not on the timeline', () => {
+  const base = [ev('A-1', at(9, 0)), ev('A-1', at(9, 31))]; // 31 min apart: no gap under the rule
+  const noise: Array<TimeEvent | null> = [
+    { ts: at(9, 10), task: 'A-1', event: 'move' },
+    { ts: at(9, 15), task: 'A-1', event: 'transition' },
+    { ts: at(9, 20), task: 'A-1', event: 'outbox-retry', id: 'o1', newId: 'o2' },
+    { ts: at(9, 25), task: 'A-1', event: 'outbox-dismiss', id: 'o1' },
+    { ts: at(10, 0), event: 'days-off', week: MON, days: [] },
+    { ts: at(9, 5), task: 'A-1', event: 'worklog', date: DAY, minutes: 30 },
+  ];
+  assert.deepEqual([...dayActivity([...base, ...noise], DAY)], [['A-1', 0]], 'a counted bookkeeping line would add 31 min');
+  assert.equal(draftHours([...base, ...noise], 'A-1', DAY).hours, 0);
+});
+
+test('draftHours: each task gets its own share of the shared timeline, then the Jira subtraction', () => {
+  const evs = [ev('A-1', at(9, 0)), ev('B-1', at(9, 10)), ev('A-1', at(9, 25))];
+  assert.equal(draftHours(evs, 'A-1', DAY).hours, 0.25, '10 min rounds to 0.25 h');
+  assert.equal(draftHours(evs, 'B-1', DAY).hours, 0.25, '15 min rounds to 0.25 h');
+  assert.equal(draftHours(evs, 'C-1', DAY).hours, 0);
+  assert.equal(draftHours([...evs, { ts: at(9, 30), task: 'B-1', event: 'worklog', date: DAY, minutes: 30 }], 'B-1', DAY).hours, 0, 'B 15 min − 30 min log → 0');
+});
+
+test('dayDrafts: rounding alone never trips the double-count guard', () => {
+  const evs = [ev('A-1', at(9, 0)), ev('B-1', at(9, 10)), ev('A-1', at(9, 25))];
+  const cards = [{ key: 'A-1', title: 'Alpha' }, { key: 'B-1', title: 'Beta' }];
+  assert.deepEqual(dayDrafts([ev('A-1', at(9, 0)), ev('A-1', at(9, 30))], DAY, cards.slice(0, 1)), {
+    items: [{ key: 'A-1', title: 'Alpha', hours: 0.5, started: at(9, 0), jiraHours: 0 }],
+  }, 'no warning when the drafts fit');
+  assert.equal(dayDrafts(evs, DAY, cards).warning, undefined, '25 min of activity shown as 2 × 0.25 h is rounding, not double counting');
 });
 
 test('jiraStarted: local time + ±hhmm offset, round-trips', () => {

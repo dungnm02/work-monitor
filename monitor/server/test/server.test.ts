@@ -1119,13 +1119,14 @@ test('worklog day: the drafts of the sprint cards for a date, date validated', a
   const events = path.join(tmp, 'events.jsonl');
   const today = localDate(new Date());
   const stop = (task: string, time: string) => JSON.stringify({ ts: new Date(`${today}T${time}`).toISOString(), task, event: 'Stop' });
-  // ABC-101 0.25 h, ABC-105 0.5 h, NOT-1 is not on the board.
+  // On one shared timeline: ABC-101 8:00–8:15 → 0.25 h; ABC-105 9:00–9:30 and 9:30–10:00 (bridged by NOT-1 at
+  // 10:00) → 1 h; NOT-1 is not on the board.
   fs.writeFileSync(events, [stop('ABC-105', '09:00:00'), stop('ABC-105', '09:30:00'), stop('ABC-101', '08:00:00'), stop('ABC-101', '08:15:00'), stop('NOT-1', '10:00:00'), stop('NOT-1', '10:10:00')].join('\n') + '\n');
   const { base, card } = await startMock(t, events);
 
   const day = await jsonOf(await fetch(`${base}/api/worklog-day`));
   assert.equal(day.date, today, 'no date → today');
-  assert.deepEqual(day.items.map((i: any) => [i.key, i.hours]), [['ABC-101', 0.25], ['ABC-105', 0.5]]);
+  assert.deepEqual(day.items.map((i: any) => [i.key, i.hours]), [['ABC-101', 0.25], ['ABC-105', 1]]);
   assert.equal(day.items[0].title, (await card('ABC-101')).title);
   assert.deepEqual(await jsonOf(await fetch(`${base}/api/worklog-day?date=2000-01-03`)), { date: '2000-01-03', items: [] });
   for (const q of ['date=2026-1-5', 'date=yesterday']) {
