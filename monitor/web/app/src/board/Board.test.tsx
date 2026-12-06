@@ -70,7 +70,8 @@ describe('Board', () => {
     );
     const card = screen.getByText('ABC-101').closest('article') as HTMLElement;
     fireEvent.click(within(card).getByRole('button', { name: /analysis\.md/ }));
-    expect(await screen.findByRole('heading', { name: 'analysis.md · ABC-101 (chỉ đọc)' })).toBeInTheDocument();
+    // The doc dialog is a lazy chunk (Streamdown); its first import can take over the default 1 s under a loaded test run.
+    expect(await screen.findByRole('heading', { name: 'analysis.md · ABC-101 (chỉ đọc)' }, { timeout: 5000 })).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 
