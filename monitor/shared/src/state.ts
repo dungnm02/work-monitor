@@ -4,6 +4,16 @@ import { z } from 'zod';
 
 const hours = z.number().nullish();
 
+// One warning shown on a card's time chip and in its tooltip.
+export const FlagSchema = z
+  .object({ id: z.string(), level: z.enum(['plain', 'info', 'warn', 'danger']), text: z.string() })
+  .passthrough();
+export type Flag = z.infer<typeof FlagSchema>;
+
+// One worklog of the current user on Jira: `started` keeps Jira's offset, minutes logged, optional comment.
+export const MyWorklogSchema = z.object({ started: z.string(), minutes: z.number(), comment: z.string().nullish() });
+export type MyWorklog = z.infer<typeof MyWorklogSchema>;
+
 export const PhaseSchema = z
   .object({
     id: z.string(),
@@ -15,16 +25,14 @@ export const PhaseSchema = z
     oe: hours,
     remaining: hours,
     logged: hours,
+    // The user's Jira worklogs since Monday: what the draft already subtracts.
+    myWorklogs: z.array(MyWorklogSchema).nullish(),
   })
   .passthrough();
 export type Phase = z.infer<typeof PhaseSchema>;
 
 export const ProposalSchema = z.object({ issue: z.string(), label: z.string(), to: z.string() }).passthrough();
 export type Proposal = z.infer<typeof ProposalSchema>;
-
-// A reason shown on the time chip (tooltip, and the first one in the chip text).
-export const FlagSchema = z.object({ id: z.string(), level: z.enum(['plain', 'info', 'warn', 'danger']), text: z.string() }).passthrough();
-export type Flag = z.infer<typeof FlagSchema>;
 
 // A description field a due sub-task is missing (docs/13 §3): warn still runs, block does not.
 export const MissingItemSchema = z.object({ field: z.string(), level: z.enum(['warn', 'block']), reason: z.string() });
@@ -73,7 +81,7 @@ export const CardSchema = z
     implementKey: z.string().nullish(),
     // Review cards only: the pull-request link in the review sub-task's PR section (docs/13 §5.1); null without one.
     pr: z.string().nullish(),
-    // Warnings the board computed for the card (the time chip shows them).
+    // Warnings for the card: the board's own (docs/13 §4) and failed Jira writes; the time chip shows them.
     flags: z.array(FlagSchema).optional(),
     // Due sub-tasks whose description misses a required field (docs/13 §3). [] / absent = nothing missing.
     missing: z.array(MissingSchema).optional(),
@@ -100,6 +108,8 @@ export const CardSchema = z
     remaining: hours,
     logged: hours,
     loggedTotal: hours,
+    // The user's Jira worklogs since Monday on this card itself (its phases carry their own).
+    myWorklogs: z.array(MyWorklogSchema).nullish(),
     due: z.string().nullish(),
     start: z.string().nullish(),
     analyzerSize: z.string().nullish(),
@@ -156,8 +166,30 @@ export const SprintSchema = z
   .passthrough()
   .nullable();
 
+// A failed queued Jira write (agent outbox), as the board shows it in the banner (text) and on the card flag.
+export const OutboxFailureSchema = z
+  .object({
+    id: z.string(),
+    key: z.string(),
+    type: z.enum(['worklog', 'transition']),
+    minutes: z.number().nullish(),
+    to: z.string().nullish(),
+    error: z.string(),
+    at: z.string(),
+    text: z.string(),
+  })
+  .passthrough();
+export type OutboxFailure = z.infer<typeof OutboxFailureSchema>;
+
 export const JiraInfoSchema = z
-  .object({ adapter: z.string(), error: z.string().nullable(), context: z.boolean().optional() })
+  .object({
+    adapter: z.string(),
+    error: z.string().nullable(),
+    context: z.boolean().optional(),
+    // Failed queued Jira writes (agent outbox): shown on the cards and in the banner until retried or dismissed.
+    failed: z.number().optional(),
+    failures: z.array(OutboxFailureSchema).optional(),
+  })
   .passthrough();
 export type JiraInfo = z.infer<typeof JiraInfoSchema>;
 

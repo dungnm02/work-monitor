@@ -74,6 +74,16 @@ fs.writeFileSync(fakeGh, [
 fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nexec node "${fakeGh}" "$@"\n`, { mode: 0o755 });
 fs.writeFileSync(path.join(bin, 'gh.cmd'), `@node "${fakeGh}" %*\r\n@exit /b %ERRORLEVEL%\r\n`);
 
+// .tmp/jira-failures.json: seeded failed outbox lines for JIRA_MOCK_FAILURES_FILE, so the e2e run can open the
+// failure banner. The retry/dismiss spec consumes them; the other specs only see the banner while they exist.
+fs.writeFileSync(
+  path.join(dir, 'jira-failures.json'),
+  JSON.stringify([
+    { id: 'e2e-fail-worklog', key: 'ABC-101', type: 'worklog', minutes: 90, error: 'Mất mạng khi gọi Jira', at: ts },
+    { id: 'e2e-fail-transition', key: 'ABC-110', type: 'transition', to: 'done', error: 'Bị khoá quyền', at: ts },
+  ]),
+);
+
 // .tmp/docs-page.js: the DOCS_SCRIPT_PAGE fixture. Mock Jira links pages 101 and 102; 102 cannot be read.
 fs.writeFileSync(path.join(dir, 'docs-page.js'), [
   "let s = '';",

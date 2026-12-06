@@ -240,6 +240,21 @@ function hookChecks(env, deps) {
 
 /**
  * @param {NodeJS.ProcessEnv} env
+ * @returns {Check[]}
+ */
+function statusChecks(env) {
+  if (env.TRACKER !== 'rest' && env.TRACKER !== 'agent') return [];
+  // Same defaults as server/src/config.ts; shown here so a mistyped name is easy to spot.
+  return [{
+    name: 'Trạng thái đích',
+    level: 'ok',
+    detail: `done: ${env.JIRA_DONE_STATUSES || 'Done'} · in progress: ${env.JIRA_PROGRESS_STATUSES || 'In Progress'}`,
+    fix: '',
+  }];
+}
+
+/**
+ * @param {NodeJS.ProcessEnv} env
  * @param {Partial<Deps>} [deps]
  * @returns {Promise<Check[]>}
  */
@@ -253,6 +268,7 @@ async function runChecks(env, deps) {
     : { name: 'Cấu hình', level: 'ok', detail: 'tên biến hiện hành', fix: '' });
   // Every other check would read the same old names: stop here instead of crashing or reporting the same error twice.
   if (renamed) return checks;
+  checks.push(...statusChecks(env));
   checks.push(await jiraCheck(env, d));
   checks.push(...runnerChecks(env, d));
   // The sync run (agent adapter) uses its own harness, which may differ from the runner's.

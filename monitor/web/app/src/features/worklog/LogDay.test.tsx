@@ -16,8 +16,8 @@ vi.mock('../../api/client', async (importOriginal) => ({
 
 const DATE = '2026-12-01';
 const ITEMS = [
-  { key: 'ABC-101', title: 'Login page', hours: 1.5, started: '2026-12-01T09:00:00.000Z' },
-  { key: 'ABC-105', title: 'Export CSV', hours: 0.25, started: '2026-12-01T11:00:00.000Z' },
+  { key: 'ABC-101', title: 'Login page', hours: 1.5, started: '2026-12-01T09:00:00.000Z', jiraHours: 2 },
+  { key: 'ABC-105', title: 'Export CSV', hours: 0.25, started: '2026-12-01T11:00:00.000Z', jiraHours: 0 },
 ];
 
 function renderLogDay() {
@@ -56,6 +56,8 @@ describe('LogDay', () => {
     expect(screen.getByLabelText('Chọn ABC-101')).toBeChecked();
     expect(screen.getByLabelText('Giờ ABC-101')).toHaveValue(1.5);
     expect(screen.getByLabelText('Ghi chú ABC-105')).toHaveAttribute('placeholder', 'Export CSV');
+    expect(screen.getByTitle('Đã log trên Jira ngày này')).toHaveTextContent('Jira 2h');
+    expect(screen.queryByLabelText('Đã log trên Jira ABC-105')).toBeNull();
     expect(screen.getByText('Tổng 1.75h · 2 mục')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Chọn ABC-105'));

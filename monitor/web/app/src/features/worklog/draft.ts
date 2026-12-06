@@ -26,7 +26,7 @@ export const DraftSchema = z.object({
 export type Draft = z.infer<typeof DraftSchema>;
 
 // GET /api/worklog-day: the day's drafts of the sprint cards, earliest start first.
-const DayItemSchema = z.object({ key: z.string(), title: z.string(), hours: z.number(), started: z.string() });
+const DayItemSchema = z.object({ key: z.string(), title: z.string(), hours: z.number(), started: z.string(), jiraHours: z.number() });
 export const DaySchema = z.object({ date: z.string(), items: z.array(DayItemSchema) });
 export type DayItem = z.infer<typeof DayItemSchema>;
 

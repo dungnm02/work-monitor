@@ -54,13 +54,15 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
     { "key": "ABC-101", "summary": "title", "subtask": false, "statusCategory": "new | indeterminate | done",
       "parentKey": null, "url": "https://jira.example/browse/ABC-101", "description": "plain text, giữ mọi URL",
       "links": [{ "type": "Relates", "key": "ABC-095" }],
-      "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30" }
+      "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30",
+      "myWorklogs": [{ "started": "2026-12-01T09:00:00.000+0700", "minutes": 30, "comment": "worklog text" }] }
   ]
 }
 ```
 
 - Thời gian tính bằng **giây**. Ngày theo dạng `YYYY-MM-DD`. Trường nào không đọc được thì để `null`.
 - `links` (không bắt buộc, mặc định `[]`): mọi liên kết issue của issue đó, cả hai chiều. Mỗi phần tử có `type` là tên loại liên kết trên Jira (ví dụ `Relates`) và `key` là issue còn lại. Phần tử thiếu `type` hoặc `key` bị bỏ; `links` sai kiểu thành `[]`. Monitor không bao giờ lỗi vì `links`.
+- `myWorklogs` **không bắt buộc**: worklog của **chính bạn** từ thứ Hai tuần này. `started` giữ nguyên định dạng worklog của Jira (có offset), `minutes` là số phút đã log, `comment` là nội dung worklog **giữ nguyên** (kể cả mã `[wm:...]` nếu có). Không có thì `[]` hoặc bỏ trường. Board trừ các phút này khỏi giờ nháp của ngày tương ứng, nên script nên trả đủ; sai định dạng thì từng worklog bị bỏ.
 - Không có sprint đang chạy thì trả `{ "sprint": null, "issues": [] }`.
 - Monitor lọc kết quả như adapter `agent`: bỏ issue không có `key`, trường sai kiểu thành `null`.
 - Stdout không phải JSON, hoặc không có mảng `issues`, thì monitor báo `Script sprint trả về sai định dạng` và board giữ sprint đọc được lần trước.
@@ -85,8 +87,9 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 { "key": "ABC-103", "to": "indeterminate" }
 ```
 
-- `to` là `"indeterminate"` (In Progress) hoặc `"done"` (Done). Script tự tìm transition có status đích thuộc nhóm đó.
-- Không có transition phù hợp thì exit khác `0`, kèm lý do ở dòng cuối stderr.
+- `to` là `"indeterminate"` (In Progress) hoặc `"done"` (Done). Script nhận `to`, không nhận tên trạng thái: tự chọn transition có **status đích theo tên**, so tên không phân biệt hoa thường, không lấy transition đầu tiên cùng nhóm (nhóm Done có thể chứa Cancelled, Closed; nhóm In Progress có thể chứa Blocked, In Review).
+- Monitor truyền nguyên môi trường (mục "Quy tắc chung cho mọi script") nên script đọc được hai biến danh sách của board: `JIRA_DONE_STATUSES` (mặc định `Done`) và `JIRA_PROGRESS_STATUSES` (mặc định `In Progress`), cách nhau bằng dấu phẩy, thứ tự ưu tiên. Biến trống thì dùng mặc định đó.
+- Không có transition khớp tên nào trong danh sách ưu tiên thì exit khác `0`, kèm lý do ở dòng cuối stderr.
 
 ## 4. Ngữ cảnh task: `JIRA_SCRIPT_CONTEXT` (tuỳ chọn)
 

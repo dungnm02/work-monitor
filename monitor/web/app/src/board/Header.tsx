@@ -82,11 +82,12 @@ function RunnerPill({ runner }: { runner: Runner }) {
 
 // Connection and Jira sync in one chip: a dot (ok / connecting / disconnected) and a short text.
 function SyncChip({ state, connected }: { state: BoardState | undefined; connected: boolean }) {
-  const jira = (state?.jira ?? {}) as { syncing?: unknown; lastSync?: unknown; pending?: unknown };
+  const jira = (state?.jira ?? {}) as { syncing?: unknown; lastSync?: unknown; pending?: unknown; failed?: unknown };
   const syncing = jira.syncing === true;
   const lastDate = typeof jira.lastSync === 'string' || typeof jira.lastSync === 'number' ? new Date(jira.lastSync) : null;
   const lastSync = lastDate && !Number.isNaN(lastDate.getTime()) ? lastDate : null;
   const pending = typeof jira.pending === 'number' ? jira.pending : 0;
+  const failed = typeof jira.failed === 'number' ? jira.failed : 0;
 
   // Grey, not amber, when Jira never synced: amber reads as a connection still in progress.
   const dot = !connected ? 'bg-danger' : syncing ? 'bg-warn' : lastSync ? 'bg-ok' : 'bg-line-strong';
@@ -96,7 +97,7 @@ function SyncChip({ state, connected }: { state: BoardState | undefined; connect
     : syncing
       ? 'Đang đồng bộ…'
       : lastSync
-        ? `Đồng bộ ${hhmm}${pending > 0 ? ` · ${pending} chờ gửi` : ''}`
+        ? `Đồng bộ ${hhmm}${pending > 0 ? ` · ${pending} chờ gửi` : ''}${failed > 0 ? ` · ${failed} lỗi` : ''}`
         : 'Chưa đồng bộ Jira';
   return (
     <span className={`${HEADER_CHIP} bg-chip text-muted`}>

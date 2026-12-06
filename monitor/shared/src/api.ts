@@ -51,6 +51,9 @@ export const TransitionBody = z.object({
 
 export const ContextRefreshBody = z.object({ key: z.string({ error: KEY_REASON }) }, { error: KEY_REASON });
 
+// An outbox line to retry or dismiss (a failed Jira write the board queued).
+export const OutboxBody = z.object({ id: z.string({ error: INVALID_BODY }) }, { error: INVALID_BODY });
+
 export const RunBody = z.object({
   key: z.string({ error: INVALID_BODY }),
   action: z.string({ error: INVALID_BODY }),
@@ -85,6 +88,7 @@ export type DaysOffBody = z.infer<typeof DaysOffBody>;
 export type WorklogBody = z.infer<typeof WorklogBody>;
 export type TransitionBody = z.infer<typeof TransitionBody>;
 export type ContextRefreshBody = z.infer<typeof ContextRefreshBody>;
+export type OutboxBody = z.infer<typeof OutboxBody>;
 export type RunBody = z.infer<typeof RunBody>;
 export type KeyBody = z.infer<typeof KeyBody>;
 export type AgentBody = z.infer<typeof AgentBody>;

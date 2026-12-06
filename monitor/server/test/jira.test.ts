@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { restAdapter, mockAdapter, adapterFromEnv, toRaw } from '../src/jira/index.ts';
 import { classify } from '../src/board/board.ts';
+import { localDate, mondayOnOrBefore } from '../src/board/time.ts';
 import type { AgentAdapter } from '../src/jira/agent.ts';
 
 const cfg = { base: 'https://acme.atlassian.net/', email: 'me@acme.com', token: 't0k', boardId: '42' };
@@ -39,6 +40,8 @@ test('rest adapter: active sprint, paginated issues, raw mapping, basic auth', a
   const calls = stubFetch([
     [/\/board\/42\/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'Sprint 48', startDate: '2026-11-30', endDate: '2026-12-06' }] })],
     [/\/sprint\/7\/issue/, page],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
   ]);
   const { sprint, issues } = await restAdapter(cfg).getSprint();
   assert.equal(sprint!.name, 'Sprint 48');
@@ -59,6 +62,8 @@ test('rest adapter: time fields fetched and mapped, custom start field', async (
   const routes = (startField: string): [RegExp, (url: string) => unknown][] => [
     [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
     [/\/sprint\/7\/issue/, () => timed(startField)],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
   ];
   let calls = stubFetch(routes('customfield_10015'));
   let { issues } = await restAdapter(cfg).getSprint();
@@ -76,6 +81,50 @@ test('rest adapter: time fields fetched and mapped, custom start field', async (
   ({ issues } = await adapterFromEnv(env).getSprint());
   assert.match(calls[1]!.url!, /customfield_77/);
   assert.equal(issues[0]!.start, '2026-11-30');
+});
+
+test('rest getSprint: myWorklogs = my worklogs since local Monday; other authors and older worklogs ignored', async () => {
+  const monday = mondayOnOrBefore(localDate(new Date()));
+  const since = new Date(`${monday}T00:00:00`).getTime();
+  const mine = new Date(since + 3 * 3600e3).toISOString();
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 1, issues: [issue('ABC-1', 'T', false, 'indeterminate')] })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({
+      total: 3,
+      worklogs: [
+        { author: { accountId: 'me' }, started: mine, timeSpentSeconds: 7200, comment: 'did it' },
+        { author: { accountId: 'other' }, started: mine, timeSpentSeconds: 3600, comment: 'not mine' },
+        { author: { accountId: 'me' }, started: new Date(since - 3600e3).toISOString(), timeSpentSeconds: 600 },
+      ],
+    })],
+  ]);
+  const { issues } = await restAdapter(cfg).getSprint();
+  assert.deepEqual(issues[0]!.myWorklogs, [{ started: mine, minutes: 120, comment: 'did it' }]);
+  const worklogUrls = calls.filter((c) => c.url.includes('/worklog?')).map((c) => c.url);
+  assert.deepEqual(worklogUrls, [`https://acme.atlassian.net/rest/api/3/issue/ABC-1/worklog?startedAfter=${since}&startAt=0&maxResults=100`]);
+  assert.equal(calls.filter((c) => c.url.endsWith('/myself')).length, 1, 'one /myself for the read');
+});
+
+test('rest getSprint: at most 4 worklog reads in flight', async () => {
+  const issues = Array.from({ length: 9 }, (_, i) => issue(`ABC-${i + 1}`, `T${i + 1}`, false, 'new'));
+  let inFlight = 0;
+  let peak = 0;
+  fakeFetch(async (url, opts) => {
+    if (url.includes('/worklog?')) {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      return { ok: true, status: 200, json: async () => ({ worklogs: [], total: 0 }) };
+    }
+    const body = /\/myself$/.test(url) ? { accountId: 'me' } : /sprint\?state=active/.test(url) ? { values: [{ id: 7, name: 'S' }] } : { total: 9, issues };
+    return { ok: true, status: 200, json: async () => body };
+  });
+  await restAdapter(cfg).getSprint();
+  assert.ok(peak > 1, 'reads run in parallel');
+  assert.ok(peak <= 4, `peak ${peak} > 4`);
 });
 
 test('rest adapter: no active sprint and HTTP errors', async () => {
@@ -137,6 +186,62 @@ test('rest logWork: URL, method, headers, body, ADF comment, errors (WM-20, stub
   await assert.rejects(jira.logWork('ABC-1', { minutes: 30, started }), /Jira 403 Forbidden — \/rest\/api\/3\/issue\/ABC-1\/worklog/);
 });
 
+test('rest logWork: the marker is appended to the ADF comment; an empty comment becomes just the marker', async () => {
+  const calls: Call[] = [];
+  fakeFetch(async (url, opts) => {
+    calls.push({ url, opts });
+    if (opts.method === 'POST') return { ok: true, status: 201, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ worklogs: [], total: 0 }) };
+  });
+  const started = '2026-11-25T09:00:00.000+0700';
+  const marker = 'wm:ab12cd34';
+  const jira = restAdapter(cfg);
+
+  await jira.logWork('ABC-1', { minutes: 90, started, comment: 'did it', remainingMinutes: 0, marker });
+  assert.equal(calls.length, 2, 'the marker check GET runs before the POST');
+  assert.match(calls[0]!.url, /\/rest\/api\/3\/issue\/ABC-1\/worklog\?startedAfter=\d+&startAt=0&maxResults=100$/);
+  assert.equal(calls[0]!.opts.method, undefined, 'the check is a GET');
+  assert.equal(JSON.parse(calls[1]!.opts.body!).comment.content[0].content[0].text, 'did it [wm:ab12cd34]', 'the ADF body carries the marker');
+
+  await jira.logWork('ABC-1', { minutes: 30, started, comment: '', remainingMinutes: null, marker });
+  assert.equal(JSON.parse(calls[3]!.opts.body!).comment.content[0].content[0].text, '[wm:ab12cd34]', 'an empty comment is just the marker');
+});
+
+test('rest logWork: a marker on a later worklog page skips the POST', async () => {
+  const marker = 'wm:deadbeef';
+  const calls: Call[] = [];
+  fakeFetch(async (url, opts) => {
+    calls.push({ url, opts });
+    const page = /startAt=0&/.test(url)
+      ? { total: 2, worklogs: [{ comment: 'other' }] }
+      : { total: 2, worklogs: [{ comment: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: `did it [${marker}]` }] }] } }] };
+    return { ok: true, status: 200, json: async () => page };
+  });
+  await restAdapter(cfg).logWork('ABC-1', { minutes: 30, started: '2026-11-25T09:00:00.000+0700', comment: 'did it', marker });
+  assert.deepEqual(calls.map((c) => c.opts.method), [undefined, undefined], 'two GETs and no POST');
+  assert.match(calls[0]!.url, /startAt=0&maxResults=100/);
+  assert.match(calls[1]!.url, /startAt=1&maxResults=100/);
+});
+
+test('rest logWork: a POST that succeeded but lost its reply is not logged twice on retry', async () => {
+  const marker = 'wm:0badc0de';
+  const stored: { comment?: unknown }[] = [];
+  let posts = 0;
+  fakeFetch(async (url, opts) => {
+    if (opts.method === 'POST') {
+      posts++;
+      stored.push({ comment: JSON.parse(opts.body!).comment });
+      throw new TypeError('network down');
+    }
+    return { ok: true, status: 200, json: async () => ({ worklogs: stored, total: stored.length }) };
+  });
+  const jira = restAdapter(cfg);
+  const input = { minutes: 30, started: '2026-11-25T09:00:00.000+0700', comment: 'did it', marker };
+  await assert.rejects(jira.logWork('ABC-1', input), /network down/);
+  await jira.logWork('ABC-1', input);
+  assert.equal(posts, 1, 'Jira accepted the first POST; the retry finds its marker and stops');
+});
+
 test('mock logWork: in-memory overlay, new / auto, sprint.json untouched (WM-20)', async () => {
   const file = fileURLToPath(new URL('../../mock/sprint.json', import.meta.url));
   const before = fs.readFileSync(file);
@@ -174,30 +279,55 @@ test('script adapter: a bad JIRA_SCRIPT_TIMEOUT_SECONDS falls back to 60 s, not 
   }
 });
 
-test('rest transition: picks the first transition whose target is in the category, POSTs its id', async () => {
+test('rest transition: picks the named target, never the first transition of the category', async () => {
   const transitions = [
-    { id: '11', to: { statusCategory: { key: 'new' } } },
-    { id: '21', to: { statusCategory: { key: 'indeterminate' } } },
-    { id: '31', to: { statusCategory: { key: 'done' } } },
-    { id: '32', to: { statusCategory: { key: 'done' } } },
+    { id: '11', to: { name: 'Cancelled', statusCategory: { key: 'done' } } },
+    { id: '12', to: { name: 'Closed', statusCategory: { key: 'done' } } },
+    { id: '31', to: { name: 'Done', statusCategory: { key: 'done' } } },
+    { id: '21', to: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } },
+    { id: '22', to: { name: 'Blocked', statusCategory: { key: 'indeterminate' } } },
+    { id: '23', to: { name: 'In Review', statusCategory: { key: 'indeterminate' } } },
   ];
   const calls = stubFetch([[/\/rest\/api\/3\/issue\/ABC-1\/transitions$/, () => ({ transitions })]]);
   await restAdapter(cfg).transition('ABC-1', 'done');
   assert.equal(calls.length, 2);
   assert.equal(calls[0]!.url, 'https://acme.atlassian.net/rest/api/3/issue/ABC-1/transitions');
   assert.equal(calls[1]!.opts.method, 'POST');
-  assert.deepEqual(JSON.parse(calls[1]!.opts.body!), { transition: { id: '31' } });
+  assert.deepEqual(JSON.parse(calls[1]!.opts.body!), { transition: { id: '31' } }, 'Done, not the first done-category status');
   const calls2 = stubFetch([[/transitions$/, () => ({ transitions })]]);
   await restAdapter(cfg).transition('ABC-1', 'indeterminate');
-  assert.deepEqual(JSON.parse(calls2[1]!.opts.body!), { transition: { id: '21' } });
+  assert.deepEqual(JSON.parse(calls2[1]!.opts.body!), { transition: { id: '21' } }, 'In Progress, not Blocked');
 });
 
-test('rest transition: no transition into that category -> Error, nothing POSTed; key is URL-encoded', async () => {
-  const calls = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '11', to: { statusCategory: { key: 'new' } } }] })]]);
-  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'done'), /Không có transition sang Done cho ABC-1/);
+test('rest transition: list order decides; names match case-insensitively', async () => {
+  const transitions = [
+    { id: '12', to: { name: 'Closed' } },
+    { id: '31', to: { name: 'dOnE' } },
+  ];
+  const calls = stubFetch([[/transitions$/, () => ({ transitions })]]);
+  await restAdapter({ ...cfg, doneStatuses: ['Closed', 'Done'] }).transition('ABC-1', 'done');
+  assert.deepEqual(JSON.parse(calls[1]!.opts.body!), { transition: { id: '12' } }, 'Closed is first in the list');
+  const calls2 = stubFetch([[/transitions$/, () => ({ transitions })]]);
+  await restAdapter(cfg).transition('ABC-1', 'done');
+  assert.deepEqual(JSON.parse(calls2[1]!.opts.body!), { transition: { id: '31' } }, 'case-insensitive match');
+  const calls3 = stubFetch([[/transitions$/, () => ({ transitions })]]);
+  await restAdapter({ ...cfg, doneStatuses: ['Completed', 'Done'] }).transition('ABC-1', 'done');
+  assert.deepEqual(JSON.parse(calls3[1]!.opts.body!), { transition: { id: '31' } }, 'first listed name that has a match');
+});
+
+test('rest transition: no target with the wanted name -> Error naming wanted and available, nothing POSTed', async () => {
+  const calls = stubFetch([[/transitions$/, () => ({
+    transitions: [
+      { id: '11', to: { name: 'Cancelled', statusCategory: { key: 'done' } } },
+      { id: '12', to: { name: 'Closed', statusCategory: { key: 'done' } } },
+    ],
+  })]]);
+  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'done'), /Không có transition sang Done cho ABC-1 \(có: Cancelled, Closed\)/);
   assert.equal(calls.length, 1, 'only the GET');
-  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'indeterminate'), /Không có transition sang In Progress/);
-  const enc = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '5', to: { statusCategory: { key: 'done' } } }] })]]);
+  const blocked = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '21', to: { name: 'Blocked' } }] })]]);
+  await assert.rejects(restAdapter(cfg).transition('ABC-1', 'indeterminate'), /Không có transition sang In Progress cho ABC-1 \(có: Blocked\)/);
+  assert.equal(blocked.length, 1, 'a same-category status is not accepted');
+  const enc = stubFetch([[/transitions$/, () => ({ transitions: [{ id: '5', to: { name: 'Done' } }] })]]);
   await restAdapter(cfg).transition('AB C/1', 'done');
   assert.equal(enc[0]!.url, 'https://acme.atlassian.net/rest/api/3/issue/AB%20C%2F1/transitions');
 });

@@ -1,8 +1,10 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
-import type { IssueLink, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import type { IssueLink, MyWorklog, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import { localDate, mondayOnOrBefore } from '../board/time.ts';
+import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
-import type { JiraAdapter, TransitionTarget, WorklogInput } from './index.ts';
+import { markedComment, type JiraAdapter, type TransitionTarget, type WorklogInput } from './index.ts';
 
 export interface RestConfig {
   base?: string;
@@ -10,6 +12,9 @@ export interface RestConfig {
   token?: string;
   boardId?: string;
   startField?: string;
+  // Target status names for a transition, first = preferred.
+  doneStatuses?: string[];
+  progressStatuses?: string[];
 }
 
 // The Jira JSON this adapter reads (only the fields it asks for).
@@ -39,9 +44,55 @@ interface JiraLinkJson {
   outwardIssue?: { key?: string };
 }
 
+// GET /issue/{key}/transitions: the fields this adapter reads. The target name chooses the transition.
+interface JiraTransitionJson {
+  id: string;
+  to?: { name?: string };
+}
+
+// GET /issue/{key}/worklog: one page of worklogs. The dedupe read looks at the comment; the sprint read keeps the
+// current user's minutes since Monday.
+interface JiraWorklogPage {
+  worklogs?: { author?: { accountId?: string }; started?: string; timeSpentSeconds?: number; comment?: unknown }[];
+  total?: number;
+}
+
+// Worklog comment as plain text: Jira returns a string or an ADF body.
+function commentText(body: unknown): string {
+  if (typeof body === 'string') return body;
+  if (!body || typeof body !== 'object') return '';
+  const o = body as { text?: unknown; content?: unknown };
+  if (typeof o.text === 'string') return o.text;
+  return Array.isArray(o.content) ? o.content.map(commentText).join('') : '';
+}
+
+// 00:00 local of the started day, in ms: the lower bound of the dedupe read.
+function dayStartMs(started: string | undefined): number {
+  const day = started && /^\d{4}-\d{2}-\d{2}/.test(started) ? started.slice(0, 10) : null;
+  const d = day ? new Date(`${day}T00:00:00`) : new Date();
+  if (Number.isNaN(d.getTime())) d.setTime(Date.now());
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+// At most `limit` promises in flight: the sprint read asks Jira for one worklog query per issue.
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      const item = items[i];
+      if (item !== undefined) out[i] = await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 // Jira Cloud REST, auth = account email + personal API token.
 // UNVERIFIED against the company Jira: endpoints follow the public Jira Cloud Agile API docs.
-export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015' }: RestConfig): JiraAdapter {
+export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015', doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: RestConfig): JiraAdapter {
   for (const [k, v] of Object.entries({ JIRA_BASE_URL: base, JIRA_EMAIL: email, JIRA_TOKEN: token, JIRA_BOARD_ID: boardId })) {
     if (!v) throw new Error(`Thiếu biến môi trường ${k}`);
   }
@@ -61,25 +112,67 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       throw new Error(`Jira ${res.status} ${res.statusText} — ${msg}`);
     }
   };
+  // Jira is the source of truth for what is already logged: the current user's worklogs since Monday, for the draft.
+  // GET /issue/{key}/worklog?startedAfter (ms) and GET /myself are documented; UNVERIFIED against the company Jira.
+  const myWorklogsOf = async (key: string, accountId: string, since: number): Promise<MyWorklog[]> => {
+    const out: MyWorklog[] = [];
+    for (let startAt = 0; ;) {
+      const page = await get<JiraWorklogPage>(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?startedAfter=${since}&startAt=${startAt}&maxResults=100`);
+      const list = page.worklogs || [];
+      for (const w of list) {
+        if (!w.author || w.author.accountId !== accountId) continue;
+        if (typeof w.started !== 'string' || typeof w.timeSpentSeconds !== 'number') continue;
+        if (Date.parse(w.started) < since) continue; // the API filters too; keep the Monday bound when it does not
+        const text = commentText(w.comment).trim();
+        out.push({ started: w.started, minutes: Math.round(w.timeSpentSeconds / 60), ...(text && { comment: text }) });
+      }
+      startAt += list.length;
+      if (!list.length || startAt >= (page.total ?? 0)) break;
+    }
+    return out;
+  };
 
   return {
     name: 'rest',
     agentAccess: () => ({ via: 'context-files' }),
     // adjustEstimate=new and auto both verified on the home site (2026-11-29).
-    async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
+    async logWork(key: string, { minutes, started, comment, remainingMinutes, marker }: WorklogInput) {
+      const k = encodeURIComponent(key);
+      // Jira may already have this worklog (network lost after the POST): the marker in its comment proves it.
+      // GET /issue/{key}/worklog?startedAfter is documented; UNVERIFIED against the company Jira.
+      if (marker) {
+        const since = dayStartMs(started);
+        for (let startAt = 0; ;) {
+          const page = await get<JiraWorklogPage>(`/rest/api/3/issue/${k}/worklog?startedAfter=${since}&startAt=${startAt}&maxResults=100`);
+          const list = page.worklogs || [];
+          if (list.some((w) => commentText(w.comment).includes(marker))) return undefined;
+          startAt += list.length;
+          if (!list.length || startAt >= (page.total ?? 0)) break;
+        }
+      }
       const adjust = remainingMinutes != null ? `adjustEstimate=new&newEstimate=${remainingMinutes}m` : 'adjustEstimate=auto';
+      const text = markedComment(comment, marker);
       const body: { timeSpent: string; started?: string; comment?: unknown } = { timeSpent: `${minutes}m`, started };
-      if (comment) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: comment }] }] };
-      await post(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?${adjust}`, body);
+      if (text) body.comment = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
+      await post(`/rest/api/3/issue/${k}/worklog?${adjust}`, body);
+      return undefined;
     },
-    // to: 'indeterminate' (In Progress) | 'done'. Picks the first transition whose target status is in that category.
+    // to: 'indeterminate' (In Progress) | 'done'. Picks the transition whose target status name matches the first
+    // name of that priority list (case-insensitive); no match refuses instead of taking another status of the category.
     // Jira REST v3 GET/POST /issue/{key}/transitions as documented; UNVERIFIED against the company Jira.
     async transition(key: string, to: TransitionTarget) {
       const k = encodeURIComponent(key);
-      const { transitions } = await get<{ transitions?: { id: string; to?: { statusCategory?: { key?: string } } }[] }>(`/rest/api/3/issue/${k}/transitions`);
-      const t = (transitions || []).find((x) => x.to && x.to.statusCategory && x.to.statusCategory.key === to);
-      if (!t) throw new Error(`Không có transition sang ${to === 'done' ? 'Done' : 'In Progress'} cho ${key}`);
-      await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: t.id } });
+      const { transitions } = await get<{ transitions?: JiraTransitionJson[] }>(`/rest/api/3/issue/${k}/transitions`);
+      const targets = (transitions || []).flatMap((t) => (typeof t.to?.name === 'string' ? [{ id: t.id, name: t.to.name }] : []));
+      const wanted = to === 'done' ? doneStatuses : progressStatuses;
+      const name = wanted.find((w) => targets.some((t) => t.name.toLowerCase() === w.toLowerCase()));
+      const target = name == null ? undefined : targets.find((t) => t.name.toLowerCase() === name.toLowerCase());
+      if (!target) {
+        const available = [...new Set(targets.map((t) => t.name))].join(', ') || 'không có';
+        throw new Error(`Không có transition sang ${wanted.join(', ')} cho ${key} (có: ${available})`);
+      }
+      await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: target.id } });
+      return undefined;
     },
     // The Jira part only: description and comments. Confluence pages belong to DocSource and the core joins them.
     async getIssueContext(key: string): Promise<IssueContext> {
@@ -103,6 +196,18 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
         const page = await get<{ issues?: JiraIssueJson[]; total?: number }>(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description,issuelinks,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}&maxResults=100&startAt=${startAt}`);
         for (const it of page.issues || []) issues.push(toRaw(it, root, startField));
         if (startAt + 100 >= (page.total || 0)) break;
+      }
+      // One /myself for the whole read, then the worklogs of every issue, four requests at a time.
+      const me = issues.length ? await get<{ accountId?: string }>('/rest/api/3/myself') : null;
+      if (me) {
+        const { accountId } = me;
+        if (!accountId) throw new Error('Jira /myself không trả accountId — không lọc được worklog của mình');
+        const since = new Date(`${mondayOnOrBefore(localDate(new Date()))}T00:00:00`).getTime();
+        const logs = await mapLimit(issues, 4, (issue) => myWorklogsOf(issue.key, accountId, since));
+        issues.forEach((issue, i) => {
+          const list = logs[i] ?? [];
+          if (list.length) issue.myWorklogs = list;
+        });
       }
       const sprint: Sprint = { name: s.name, start: s.startDate || null, end: s.endDate || null };
       return { sprint, issues };

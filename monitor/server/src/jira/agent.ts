@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { RawIssue } from '../board/board.ts';
-import { DATE_RE } from '../board/time.ts';
+import { DATE_RE, openFailures, type OutboxEventLike } from '../board/time.ts';
+import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
-import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
+import { markedComment, type JiraAdapter, type OutboxFailure, type SprintData, type TransitionTarget, type WorklogInput } from './index.ts';
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -23,6 +24,21 @@ const isLink = (v: unknown): v is { type: string; key: string } => {
   const l = v as Record<string, unknown>;
   return typeof l.type === 'string' && l.type !== '' && typeof l.key === 'string' && l.key !== '';
 };
+const isTime = (v: unknown): boolean => typeof v === 'string' && Number.isFinite(Date.parse(v));
+
+// The current user's worklogs: keep the readable entries, drop the rest; not an array → null.
+function normaliseWorklogs(v: unknown): NonNullable<RawIssue['myWorklogs']> | null {
+  if (!Array.isArray(v)) return null;
+  const out: NonNullable<RawIssue['myWorklogs']> = [];
+  for (const item of v) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const w = item as Record<string, unknown>;
+    if (!isTime(w.started) || !isNumber(w.minutes)) continue;
+    out.push({ started: w.started as string, minutes: w.minutes as number, ...(typeof w.comment === 'string' && { comment: w.comment }) });
+  }
+  return out;
+}
+
 export function normaliseIssues(list: unknown): RawIssue[] {
   if (!Array.isArray(list)) return [];
   return list
@@ -32,6 +48,7 @@ export function normaliseIssues(list: unknown): RawIssue[] {
       for (const f of DATE_FIELDS) if (f in o && !isDate(o[f])) o[f] = null;
       for (const f of NUM_FIELDS) if (f in o && !isNumber(o[f])) o[f] = null;
       if ('links' in o) o.links = Array.isArray(o.links) ? o.links.filter(isLink) : [];
+      if ('myWorklogs' in o) o.myWorklogs = normaliseWorklogs(o.myWorklogs);
       return o as unknown as RawIssue;
     });
 }
@@ -43,12 +60,15 @@ export const SPRINT_SHAPE = `{
       "parentKey": null, "url": "https://jira.example/browse/ABC-101",
       "description": "plain text, keep every URL, line breaks and section headings",
       "links": [{ "type": "Relates", "key": "ABC-095" }],
-      "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30" }
+      "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30",
+      "myWorklogs": [{ "started": "2026-12-01T09:00:00.000+0700", "minutes": 30, "comment": "what was done" }] }
   ]
 }
 Times are seconds (original estimate, remaining estimate, time spent, time spent incl. sub-tasks). Dates are YYYY-MM-DD.
 statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.
-links: every issue link of the issue, in both directions; "type" is the Jira link type name (e.g. "Relates"), "key" the other issue. Use [] when the issue has none.`;
+links: every issue link of the issue, in both directions; "type" is the Jira link type name (e.g. "Relates"), "key" the other issue. Use [] when the issue has none.
+myWorklogs: only my worklogs since Monday of this week — "started" as Jira returns it, "minutes" logged, "comment" the
+worklog text kept as Jira has it (including any [wm:...] marker); use [] when there are none.`;
 
 // Atlassian MCP tools live in the claude adapter: the core only asks for a neutral mcp grant (docs/11 4.3).
 
@@ -66,10 +86,13 @@ interface SyncPromptInput {
   skill?: string | null;
   skillDir?: string | null;
   mcp?: McpConfig | null;
+  // Target status names for a transition, first = preferred.
+  doneStatuses?: string[];
+  progressStatuses?: string[];
 }
 
 // mcp: null = the company skill path (unchanged); { server, site, boardId, startField } = the MCP path.
-export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }: SyncPromptInput): string {
+export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: SyncPromptInput): string {
   const reach = mcp
     ? [`Reach Jira only through the Jira tools granted to this run (MCP server ${mcp.server}). Use "${mcp.site}" as cloudId in every call. Do not use a browser, curl or any other way to reach Jira.`]
     : [
@@ -77,11 +100,12 @@ export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }: Sy
       ...(skillDir ? [`The skill's instructions are in ${path.join(skillDir, 'SKILL.md')}: read that file first and follow it; its scripts are in ${skillDir}.`] : []),
     ];
   const worklog = mcp
-    ? `  - A line without "type" is a worklog: call executeWrite with name "addOrEditJiraIssueWorklog" and inputs { issueIdOrKey: <"key">, timeSpent: "<minutes>m", started: <"started">, comment: <"comment"> } (omit comment when empty). Jira then reduces the remaining estimate by itself. If "remainingMinutes" is not null, afterwards set the remaining estimate with editJiraIssue, fields { "timetracking": { "remainingEstimate": "<remainingMinutes>m" } }.`
-    : `  - A line without "type" is a worklog: log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment"; if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. If the skill cannot log work, the result is ok:false with error "skill cannot log work".`;
+    ? `  - A line without "type" is a worklog. Before logging it, read the worklogs already on that issue for the day of "started" (executeRead with name "getJiraIssue" and fields including "worklog"). If any worklog comment contains the line's "marker" (e.g. "wm:ab12cd34"), Jira already has it: append {"id":"<id>","ok":true} to the done file and do not log it again. Otherwise call executeWrite with name "addOrEditJiraIssueWorklog" and inputs { issueIdOrKey: <"key">, timeSpent: "<minutes>m", started: <"started">, comment: <"comment"> } (omit comment when empty; the comment already ends with the marker, keep it). Jira then reduces the remaining estimate by itself. If "remainingMinutes" is not null, afterwards set the remaining estimate with editJiraIssue, fields { "timetracking": { "remainingEstimate": "<remainingMinutes>m" } }.`
+    : `  - A line without "type" is a worklog. Before logging it, use the company Jira skill to read the worklogs already on that issue for the day of "started". If any worklog comment contains the line's "marker" (e.g. "wm:ab12cd34"), Jira already has it: append {"id":"<id>","ok":true} to the done file and do not log it again. Otherwise log work on the Jira issue whose key is the "key" field — time spent = "minutes" minutes, started = "started", work description = "comment" (it already ends with the marker, keep it); if "remainingMinutes" is not null, set the remaining estimate to that many minutes, otherwise let Jira reduce it automatically. If the skill cannot log work, the result is ok:false with error "skill cannot log work".`;
+  const names = (list: string[]) => list.map((n) => `"${n}"`).join(', ');
   const transition = mcp
-    ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", pick the first transition whose target status is in the Jira status category given by "to" ("indeterminate" = In Progress, "done" = Done), then call transitionJiraIssue with its transitionId. If there is no such transition, the result is ok:false with error "no transition to <to>".`
-    : `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status in the Jira category given by "to": "indeterminate" = In Progress, "done" = Done. Use the company Jira skill to find the transition. If the skill cannot do it, the result is ok:false with error "skill cannot transition issue".`;
+    ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", then pick the transition whose target status name equals one of ${names(progressStatuses)} (in that order) when "to" is "indeterminate", or one of ${names(doneStatuses)} (in that order) when "to" is "done" — compare names case-insensitively. Never pick another status of the same category. Call transitionJiraIssue with the picked transitionId. If no target status matches, the result is ok:false with error "no transition to <names>".`
+    : `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status whose name equals one of ${names(progressStatuses)} (in that order) when "to" is "indeterminate", or one of ${names(doneStatuses)} (in that order) when "to" is "done" — compare names case-insensitively. Use the company Jira skill to find the transition. Never pick another status of the same category. If no target status matches, the result is ok:false with error "no transition to <names>". If the skill cannot transition issue at all, the result is ok:false with error "skill cannot transition issue".`;
   const sprint = mcp
     ? `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. Then call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","issuelinks","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>. If there is no active sprint, write {"sprint": null, "issues": []}. Overwrite ${file} with JSON in exactly this shape:`
     : `Step 2 — sprint. Find the active sprint and every issue in it assigned to me (sub-tasks included). Overwrite ${file} with JSON in exactly this shape:`;
@@ -104,6 +128,15 @@ interface OutboxLine {
   type?: string;
   key?: string;
   to?: string;
+  minutes?: number;
+  marker?: string;
+  at?: string;
+}
+
+interface DoneLine {
+  id?: string;
+  ok?: boolean;
+  error?: string;
 }
 
 // Lines that do not parse (a half-written append) are skipped, not fatal.
@@ -125,6 +158,8 @@ export interface AgentAdapter extends JiraAdapter {
   pending(): number;
   pendingTransitions(): Map<string | undefined, string | undefined>;
   syncState(): { syncing: boolean; lastSync: string | null; syncError: string | null; pending: number };
+  failures(events: ReadonlyArray<OutboxEventLike | null>): OutboxFailure[];
+  retry(id: string): string | null;
   sync(): boolean;
 }
 
@@ -137,9 +172,12 @@ export interface AgentOptions {
   tools?: string[];
   onDone?: () => void;
   mcp?: McpConfig | null;
+  // Target status names for a transition, first = preferred.
+  doneStatuses?: string[];
+  progressStatuses?: string[];
 }
 
-export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], onDone = () => {}, mcp = null }: AgentOptions): AgentAdapter {
+export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], onDone = () => {}, mcp = null, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: AgentOptions): AgentAdapter {
   const dir = path.dirname(file);
   const outbox = path.join(dir, 'worklog-outbox.jsonl');
   const done = path.join(dir, 'worklog-done.jsonl');
@@ -160,6 +198,27 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
   const pending = () => unfinished().length;
   // issue key -> `to` of its unfinished transition lines (the newest line wins). Used to skip a duplicate queue.
   const pendingTransitions = () => new Map(unfinished().filter((o) => o.type === 'transition').map((o) => [o.key, o.to]));
+  // Outbox lines whose sync line reported ok:false. A done line with ok:true (or none) is not a failure.
+  const failedLines = (): OutboxFailure[] => {
+    const doneById = new Map<string, DoneLine>();
+    for (const d of readJsonLines<DoneLine>(done)) if (typeof d.id === 'string') doneById.set(d.id, d);
+    const out: OutboxFailure[] = [];
+    for (const o of readJsonLines<OutboxLine>(outbox)) {
+      if (typeof o.id !== 'string' || typeof o.key !== 'string') continue;
+      const result = doneById.get(o.id);
+      if (!result || result.ok !== false) continue;
+      out.push({
+        id: o.id,
+        key: o.key,
+        type: o.type === 'transition' ? 'transition' : 'worklog',
+        ...(typeof o.minutes === 'number' && { minutes: o.minutes }),
+        ...(typeof o.to === 'string' && { to: o.to }),
+        error: typeof result.error === 'string' && result.error.trim() ? result.error : 'không rõ lý do',
+        at: typeof o.at === 'string' ? o.at : '',
+      });
+    }
+    return out;
+  };
 
   return {
     name: 'agent',
@@ -171,15 +230,29 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
       if (!data || !Array.isArray(data.issues)) throw new Error('File sprint sai định dạng: ' + file);
       return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
     },
-    async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
-      appendOutbox({ id: crypto.randomUUID(), key, minutes, started, comment: comment || '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
+    async logWork(key: string, { minutes, started, comment, remainingMinutes, marker }: WorklogInput) {
+      const id = crypto.randomUUID();
+      appendOutbox({ id, key, minutes, started, comment: markedComment(comment, marker), marker: marker ?? '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
+      return id;
     },
     // Queued like a worklog; the next sync run applies it (buildSyncPrompt Step 1). Lines with "type" are not worklogs.
     async transition(key: string, to: TransitionTarget) {
-      appendOutbox({ id: crypto.randomUUID(), type: 'transition', key, to, at: new Date().toISOString() });
+      const id = crypto.randomUUID();
+      appendOutbox({ id, type: 'transition', key, to, at: new Date().toISOString() });
+      return id;
     },
     pending,
     pendingTransitions,
+    // The user already dismissed/retried some of these: only the still-open ones are shown.
+    failures: (events) => openFailures(failedLines(), events),
+    // Retry keeps the payload and its dedupe marker exactly as queued, under a fresh id.
+    retry(id: string) {
+      const line = readJsonLines<OutboxLine>(outbox).find((o) => o.id === id);
+      if (!line) return null;
+      const newId = crypto.randomUUID();
+      appendOutbox({ ...line, id: newId, at: new Date().toISOString() });
+      return newId;
+    },
     syncState: () => ({ syncing, lastSync, syncError, pending: pending() }),
     // Returns false when a sync is already running or the harness cannot grant what the sync needs; otherwise starts one and returns true at once.
     sync() {
@@ -195,7 +268,7 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
         ? [{ kind: 'mcp', server: mcp.server, access: 'write' }]
         : skillDir ? [{ kind: 'skill-dir', path: skillDir }] : [];
       const req: AgentRunRequest = {
-        prompt: buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }),
+        prompt: buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses, progressStatuses }),
         model: null,
         profile: null,
         session: null,

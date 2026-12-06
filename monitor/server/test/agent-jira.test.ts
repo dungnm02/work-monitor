@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentAdapter, buildSyncPrompt, normaliseIssues, type AgentAdapter, type McpConfig } from '../src/jira/agent.ts';
+import { agentAdapter, buildSyncPrompt, normaliseIssues, SPRINT_SHAPE, type AgentAdapter, type McpConfig } from '../src/jira/agent.ts';
 import { adapterFromEnv } from '../src/jira/index.ts';
 import type { AgentCli, AgentRunRequest } from '../src/ports/agent-cli.ts';
 import { createAgentClis } from '../src/services/agent-cli/index.ts';
@@ -45,6 +45,50 @@ test('logWork appends to the outbox; pending() counts ids without a done line', 
   fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: lines[0]!.id, ok: true })}\nnot json\n`);
   assert.equal(a.pending(), 1);
   assert.equal(a.syncState().pending, 1);
+});
+
+test('logWork / transition return the outbox line id; failures() reports done ok:false lines, closed by dismiss/retry events', async () => {
+  const file = tmpFile();
+  const dir = path.dirname(file);
+  const a = agentAdapter({ file, agent: claude });
+  const worklogId = await a.logWork('ABC-1', { minutes: 90, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: null });
+  const transitionId = await a.transition('ABC-2', 'done');
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual([lines[0]!.id, lines[1]!.id], [worklogId, transitionId], 'the adapter returns the line it queued');
+  assert.deepEqual(a.failures([]), [], 'no done line yet');
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: worklogId, ok: false, error: 'mất mạng' })}\n${JSON.stringify({ id: transitionId, ok: true })}\n`);
+  const [failed] = a.failures([]);
+  assert.deepEqual(
+    { id: failed!.id, key: failed!.key, type: failed!.type, minutes: failed!.minutes, error: failed!.error, at: failed!.at },
+    { id: worklogId, key: 'ABC-1', type: 'worklog', minutes: 90, error: 'mất mạng', at: lines[0]!.at },
+  );
+  assert.deepEqual(a.failures([{ event: 'outbox-dismiss', id: worklogId }]), []);
+  assert.deepEqual(a.failures([{ event: 'outbox-retry', id: worklogId, newId: 'x' }]), []);
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: worklogId, ok: true })}\n${JSON.stringify({ id: transitionId, ok: false, error: 'bị khoá' })}\n`);
+  const [tr] = a.failures([]);
+  assert.deepEqual({ key: tr!.key, type: tr!.type, to: tr!.to, error: tr!.error, at: tr!.at }, { key: 'ABC-2', type: 'transition', to: 'done', error: 'bị khoá', at: lines[1]!.at });
+});
+
+test('retry: queues the same payload under a new id; an unknown id returns null; the old failure stays closed', async () => {
+  const file = tmpFile();
+  const dir = path.dirname(file);
+  const a = agentAdapter({ file, agent: claude });
+  const marker = 'wm:ab12cd34';
+  const id = (await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: 60, marker }))!;
+  assert.equal(a.retry('no-such-id'), null);
+  const newId = a.retry(id);
+  assert.ok(newId && newId !== id);
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, 2);
+  const payload = (line: any) => { const { id: _id, at: _at, ...rest } = line; return rest; };
+  assert.deepEqual(payload(lines[1]), payload(lines[0]), 'the payload is copied, only id and at change');
+  assert.equal(lines[1]!.marker, marker, 'the retry keeps the marker');
+  assert.match(lines[1]!.comment, /\[wm:ab12cd34\]$/, 'the queued comment already ends with the marker');
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id, ok: false, error: 'mất mạng' })}\n${JSON.stringify({ id: newId, ok: false, error: 'vẫn lỗi' })}\n`);
+  assert.deepEqual(a.failures([{ event: 'outbox-retry', id, newId }]).map((f) => f.id), [newId], 'the old line stays closed; the retry carries the failure');
 });
 
 test('sync: runs the fake agent, writes the sprint, reports state; a second sync while running is refused', async () => {
@@ -184,6 +228,17 @@ test('buildSyncPrompt asks for links and keeps the description whole', () => {
   assert.match(p, /"key" the other issue/);
 });
 
+test('normaliseIssues: myWorklogs is a list of readable worklogs, a wrong type becomes null', () => {
+  const started = '2026-12-01T09:00:00.000+0700';
+  assert.deepEqual(
+    normaliseIssues([{ key: 'A-1', myWorklogs: [{ started, minutes: 30, comment: 'x' }, { started: 'nope', minutes: 5 }, null, { started, minutes: 'x' }] }]),
+    [{ key: 'A-1', myWorklogs: [{ started, minutes: 30, comment: 'x' }] }],
+  );
+  assert.deepEqual(normaliseIssues([{ key: 'A-1', myWorklogs: 'x' }]), [{ key: 'A-1', myWorklogs: null }]);
+  assert.match(SPRINT_SHAPE, /"myWorklogs"/);
+  assert.match(SPRINT_SHAPE, /only my worklogs since Monday of this week/);
+});
+
 test('getSprint: issues [null] from a malformed sprint file are filtered out', async () => {
   const file = tmpFile();
   fs.writeFileSync(file, JSON.stringify({ sprint: null, issues: [null] }));
@@ -208,10 +263,38 @@ test('transition: a typed outbox line, counted by pending(), applied by the sync
 test('buildSyncPrompt: Step 1 handles "type":"transition" lines as status changes', () => {
   const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: null });
   assert.match(p, /"type":"transition"/);
-  assert.match(p, /"indeterminate" = In Progress/);
-  assert.match(p, /"done" = Done/);
+  assert.match(p, /one of "In Progress" \(in that order\) when "to" is "indeterminate"/);
+  assert.match(p, /one of "Done" \(in that order\) when "to" is "done"/);
   assert.match(p, /without "type" is a worklog/);
   assert.match(p, /Never apply the same id twice/);
+});
+
+test('buildSyncPrompt: both branches check the worklog marker before logging an outbox line again', () => {
+  for (const mcp of [null, MCP]) {
+    const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', mcp });
+    assert.match(p, /worklogs already on that issue/);
+    assert.match(p, /"marker" \(e\.g\. "wm:ab12cd34"\)/);
+    assert.match(p, /do not log it again/);
+  }
+});
+
+test('buildSyncPrompt: both branches name the target statuses in priority order and refuse a category fallback', () => {
+  const lists = { doneStatuses: ['Closed', 'Done'], progressStatuses: ['Doing', 'In Progress'] };
+  for (const mcp of [null, MCP]) {
+    const p = buildSyncPrompt({ file: '/w/s', outbox: '/w/o', done: '/w/d', mcp, ...lists });
+    assert.match(p, /one of "Doing", "In Progress" \(in that order\) when "to" is "indeterminate"/);
+    assert.match(p, /one of "Closed", "Done" \(in that order\) when "to" is "done"/);
+    assert.match(p, /Never pick another status of the same category/);
+    assert.match(p, /no transition to <names>/);
+  }
+});
+
+test('agentAdapter passes the configured status names into the sync prompt', () => {
+  const seen: AgentRunRequest[] = [];
+  const agent = fakeAgent((req) => { seen.push(req); return { cmd: process.execPath, args: ['-e', ''] }; });
+  agentAdapter({ file: tmpFile(), agent, doneStatuses: ['Closed'], progressStatuses: ['Doing'] }).sync();
+  assert.match(seen[0]!.prompt, /one of "Doing" \(in that order\) when "to" is "indeterminate"/);
+  assert.match(seen[0]!.prompt, /one of "Closed" \(in that order\) when "to" is "done"/);
 });
 
 test('pendingTransitions: issue -> to of unfinished transition lines (newest wins); worklogs and done lines ignored', async () => {

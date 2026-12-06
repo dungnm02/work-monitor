@@ -26,6 +26,8 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       TRACKER: 'mock',
+      // Test-only mock hook: the failed outbox lines the new banner shows (see prepare-fixtures.ts).
+      JIRA_MOCK_FAILURES_FILE: path.join(__dirname, '.tmp', 'jira-failures.json'),
       DOCS: 'script',
       DOCS_SCRIPT_PAGE: `"${process.execPath}" "${path.join(__dirname, '.tmp', 'docs-page.js')}"`,
       WORK_MONITOR_PORT: String(PORT),

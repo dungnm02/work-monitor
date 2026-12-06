@@ -303,6 +303,8 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.deepEqual([c.logged, c.remaining], [1.5, 2], 'adjustEstimate=new');
   const lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map(({ source, event, task, date, minutes }) => ({ source, event, task, date, minutes })), [{ source: 'board', event: 'worklog', task: 'ABC-105', date: today, minutes: 90 }]);
+  assert.equal(lines[0].outboxId, undefined, 'a direct adapter write queues nothing → no outbox id');
+  assert.match(lines[0].marker, /^wm:[0-9a-f]{8}$/, 'the event carries the worklog marker (J3)');
   assert.deepEqual([lines[0].remainingMinutes, lines[0].reason], [120, 'x'], 'remaining set above the auto value → raise reason kept (WM-21)');
 
   const { remaining, ...noRemaining } = ok;
@@ -316,7 +318,9 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.deepEqual([last.remainingMinutes, last.reason], [60, undefined], 'remaining set to the auto value or lower → no reason');
   const report = await (await fetch(`${base}/api/report`)).text();
   assert.match(report, /^Báo cáo estimate/);
-  assert.match(report, /- ABC-105 .*OE 8h · đã log 2\.5h · còn 1h/);
+  // J6: ABC-117 (Analyze) is ABC-105's only phase sub-task, so the report uses its numbers; the logs above went to the parent.
+  assert.match(report, /- ABC-105 .*OE 1h · đã log 0h · còn 1h/);
+  assert.doesNotMatch(report, /- ABC-105 .*đã log 2\.5h/);
   assert.match(report, new RegExp(`· ${today}: tăng remaining lên 2h — x`));
   assert.doesNotMatch(report, /lower/);
 
@@ -332,6 +336,9 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
     assert.ok((await jsonOf(res)).reason, q);
   }
   assert.equal((await card('ABC-104')).time, null, 'logged Done card has no badge');
+  // A direct adapter has no outbox: its failures cannot be retried or dismissed.
+  assert.equal((await post('/api/outbox/retry', { id: 'no-such-id' }))[0], 404);
+  assert.equal((await post('/api/outbox/dismiss', { id: 'no-such-id' }))[0], 404);
 });
 
 test('log work: the Jira write succeeded but the event cannot be written → 200 + warning (WM-20)', async (t) => {
@@ -493,8 +500,10 @@ async function fakeJira(t: TestContext, { failKey = null }: { failKey?: string |
     const u = new URL(req.url ?? '/', 'http://x');
     if (u.pathname === '/rest/agile/1.0/board/1/sprint') return json(200, { values: [{ id: 7, name: 'Sprint T' }] });
     if (u.pathname === '/rest/agile/1.0/sprint/7/issue') return json(200, { total: issues.length, issues });
+    if (u.pathname === '/rest/api/3/myself') return json(200, { accountId: 'me' });
+    if (/^\/rest\/api\/3\/issue\/[^/]+\/worklog$/.test(u.pathname)) return json(200, { worklogs: [], total: 0 });
     const m = /^\/rest\/api\/3\/issue\/([^/]+)\/transitions$/.exec(u.pathname);
-    if (m && req.method === 'GET') return json(200, { transitions: [{ id: '21', to: { statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { statusCategory: { key: 'done' } } }] });
+    if (m && req.method === 'GET') return json(200, { transitions: [{ id: '21', to: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { name: 'Done', statusCategory: { key: 'done' } } }] });
     if (m && req.method === 'POST') {
       const key = decodeURIComponent(m[1] ?? '');
       let data = '';
@@ -778,6 +787,79 @@ test('transition: the parent task key is accepted like a sub-task; another card\
   assert.match(out2.reason, /Sub-task không thuộc thẻ này/);
 });
 
+test('outbox failures: a failed worklog is flagged and returns to the draft; retry queues a new line; dismiss hides it (J1)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const dir = path.join(tmp, 'agent');
+  fs.mkdirSync(dir);
+  fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  const events = path.join(tmp, 'events.jsonl');
+  const today = localDate(new Date());
+  const [t0, t1] = [new Date(`${today}T09:00:00`), new Date(`${today}T09:30:00`)];
+  fs.writeFileSync(events, [t0, t1].map((ts) => JSON.stringify({ source: 'hook', event: 'stop', task: 'ABC-105', ts: ts.toISOString() })).join('\n') + '\n');
+  const { base, post, card } = await startMock(t, events, { TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'claude', TRACKER_AGENT_FILE: path.join(dir, 'sprint.json') });
+  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const done = () => fs.readFileSync(path.join(dir, 'worklog-done.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const eventLines = () => fs.readFileSync(events, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const state = async () => jsonOf(await fetch(`${base}/api/state`));
+  const draft = async () => jsonOf(await fetch(`${base}/api/worklog-draft?key=ABC-105`));
+
+  assert.deepEqual(await post('/api/worklog', { key: 'ABC-105', date: today, hours: 1.5 }), [200, { ok: true, queued: true }]);
+  const line = outbox()[0];
+  assert.equal(eventLines().at(-1).outboxId, line.id, 'the worklog event carries the outbox id');
+  assert.match(line.marker, /^wm:[0-9a-f]{8}$/, 'the outbox line carries the marker (J3)');
+  assert.equal(line.comment, `[${line.marker}]`, 'an empty comment becomes just the marker');
+  assert.equal(eventLines().at(-1).marker, line.marker, 'the event records the same marker');
+  assert.equal((await draft()).hours, 0, 'the event subtracts the queued time');
+  assert.deepEqual((await card('ABC-105')).flags, [], 'no done line yet → no failure');
+  assert.equal((await state()).jira.failed, 0);
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: line.id, ok: false, error: 'mất mạng' })}\n`);
+  let c = await card('ABC-105');
+  assert.deepEqual(c.flags.map((f: any) => f.text), ['Log 1.5h vào ABC-105 thất bại: mất mạng']);
+  assert.equal(c.time.level, 'danger', 'the chip turns red');
+  assert.equal((await draft()).hours, 0.5, 'the failed minutes are back in the draft');
+  let st = await state();
+  assert.equal(st.jira.failed, 1);
+  assert.equal(st.jira.failures[0].text, 'Log 1.5h vào ABC-105 thất bại: mất mạng');
+
+  assert.equal((await post('/api/outbox/retry', { id: line.id }))[0], 200);
+  const retried = outbox()[1];
+  assert.equal(outbox().length, 2, 'retry appends one new line');
+  assert.deepEqual(
+    [retried.key, retried.minutes, retried.started, retried.comment, retried.remainingMinutes, retried.marker],
+    [line.key, line.minutes, line.started, line.comment, line.remainingMinutes, line.marker],
+    'the payload is copied, including the marker',
+  );
+  const retryEvent = eventLines().at(-1);
+  assert.deepEqual({ event: retryEvent.event, id: retryEvent.id, newId: retryEvent.newId }, { event: 'outbox-retry', id: line.id, newId: retried.id });
+  assert.deepEqual((await card('ABC-105')).flags, [], 'the flag is gone while the retry waits');
+  assert.equal((await state()).jira.failed, 0);
+  assert.equal((await draft()).hours, 0, 'the retry is queued → subtracted again');
+
+  assert.equal((await post('/api/outbox/retry', { id: line.id }))[0], 404, 'a retried id is no longer open');
+  assert.equal((await post('/api/outbox/dismiss', { id: 'no-such-id' }))[0], 404);
+
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), [...done(), { id: retried.id, ok: false, error: 'vẫn lỗi' }].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  c = await card('ABC-105');
+  assert.match(c.flags[0].text, /vẫn lỗi/, 'the new attempt failed → the flag is back');
+  assert.equal((await draft()).hours, 0.5, 'the hours of the original worklog come back too');
+  assert.equal((await state()).jira.failed, 1);
+
+  assert.deepEqual(await post('/api/outbox/dismiss', { id: retried.id }), [200, { ok: true }]);
+  assert.deepEqual((await card('ABC-105')).flags, []);
+  assert.equal((await state()).jira.failed, 0);
+  assert.equal(eventLines().at(-1).event, 'outbox-dismiss');
+  assert.equal((await draft()).hours, 0.5, 'a dismissed failure keeps its hours in the draft');
+
+  // A transition failure: the event carries its outbox id, and the card of the issue gets the flag.
+  assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }))[0], 200);
+  const tr = outbox().find((l) => l.type === 'transition');
+  assert.equal(eventLines().at(-1).outboxId, tr.id);
+  fs.appendFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: tr.id, ok: false, error: 'bị khoá' })}\n`);
+  const failedCard = await card('ABC-101');
+  assert.equal(failedCard.flags[0].text, 'Chuyển ABC-109 sang Done thất bại: bị khoá');
+});
+
 test('agent queue: the parent task change waits in the outbox like a sub-task, and shows as queued (WM-26 flow)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const dir = path.join(tmp, 'agent');
@@ -1055,13 +1137,14 @@ test('worklog day: the drafts of the sprint cards for a date, date validated', a
   const events = path.join(tmp, 'events.jsonl');
   const today = localDate(new Date());
   const stop = (task: string, time: string) => JSON.stringify({ ts: new Date(`${today}T${time}`).toISOString(), task, event: 'Stop' });
-  // ABC-101 0.25 h, ABC-105 0.5 h, NOT-1 is not on the board.
+  // On one shared timeline: ABC-101 8:00–8:15 → 0.25 h; ABC-105 9:00–9:30 and 9:30–10:00 (bridged by NOT-1 at
+  // 10:00) → 1 h; NOT-1 is not on the board.
   fs.writeFileSync(events, [stop('ABC-105', '09:00:00'), stop('ABC-105', '09:30:00'), stop('ABC-101', '08:00:00'), stop('ABC-101', '08:15:00'), stop('NOT-1', '10:00:00'), stop('NOT-1', '10:10:00')].join('\n') + '\n');
   const { base, card } = await startMock(t, events);
 
   const day = await jsonOf(await fetch(`${base}/api/worklog-day`));
   assert.equal(day.date, today, 'no date → today');
-  assert.deepEqual(day.items.map((i: any) => [i.key, i.hours]), [['ABC-101', 0.25], ['ABC-105', 0.5]]);
+  assert.deepEqual(day.items.map((i: any) => [i.key, i.hours]), [['ABC-101', 0.25], ['ABC-105', 1]]);
   assert.equal(day.items[0].title, (await card('ABC-101')).title);
   assert.deepEqual(await jsonOf(await fetch(`${base}/api/worklog-day?date=2000-01-03`)), { date: '2000-01-03', items: [] });
   for (const q of ['date=2026-1-5', 'date=yesterday']) {

@@ -1,14 +1,17 @@
 // Jira: board moves, sub-task transitions, worklogs (the day's draft and the log itself), and the sprint refresh.
+import crypto from 'node:crypto';
 import type { Card } from '../../../shared/src/state.ts';
 import { canMove } from '../board/board.ts';
-import { DATE_RE, dayDrafts, draftHours, jiraStarted, localDate, logDates } from '../board/time.ts';
+import { cardWorklogs, DATE_RE, dayDrafts, draftHours, jiraStarted, localDate, logDates } from '../board/time.ts';
 import { appendEvent, readEvents } from '../../../lib/events.js';
 import { KEY_RE } from '../runner/actions.ts';
-import { DATE_REASON, HOURS_REASON, KEY_REASON, MoveBody, REMAINING_REASON, SUB_TASK_REASON, TransitionBody, WorklogBody } from '../../../shared/src/api.ts';
+import { DATE_REASON, HOURS_REASON, KEY_REASON, MoveBody, OutboxBody, REMAINING_REASON, SUB_TASK_REASON, TransitionBody, WorklogBody } from '../../../shared/src/api.ts';
 import { getRoute, messageOf, postRoute, send, type Ctx, type Route } from '../http/router.ts';
 
 const WORKLOG_EVENT_WARNING = 'Đã log vào Jira, nhưng không ghi được event — nháp có thể bị trùng';
 const TRANSITION_EVENT_WARNING = 'Đã cập nhật Jira, nhưng không ghi được event';
+const OUTBOX_EVENT_WARNING = 'Đã xếp hàng lại, nhưng không ghi được event — tải lại trang';
+const OUTBOX_UNKNOWN = 'Không có việc Jira lỗi với mã này';
 const COMMENT_MAX = 4000;
 
 type WorklogTarget = { reason: string } | { card: Card; dates: string[] };
@@ -51,12 +54,16 @@ async function logWork(ctx: Ctx, b: WorklogBody): Promise<[number, unknown]> {
   }
   const comment = (b.comment || '').trim();
   if (comment.length > COMMENT_MAX) return [400, { ok: false, reason: 'Comment dài quá 4000 ký tự' }];
-
-  const draft = draftHours(readEvents(config.eventsPath), b.key, b.date);
+  const draft = draftHours(readEvents(config.eventsPath), b.key, b.date, monitor.failedOutboxIds(), cardWorklogs(t.card));
   // No events: 09:00 that day, but never in the future (Jira's handling of a future start is unverified).
   const started = jiraStarted(draft.started ? new Date(draft.started) : new Date(Math.min(new Date(`${b.date}T09:00:00`).getTime(), Date.now())));
+  // Marker from what is being logged: pressing Log again after a lost reply (502) makes the same marker, so the adapter
+  // finds the first attempt in Jira and does not log twice. A real second log differs: the draft's start moves past
+  // the board's last log. An outbox retry keeps the queued marker.
+  const marker = `wm:${crypto.createHash('sha256').update([target, b.date, minutes, draft.started ?? '-'].join('|')).digest('hex').slice(0, 8)}`;
+  let outboxId: string | undefined;
   try {
-    await monitor.adapter.logWork(target, { minutes, started, comment, remainingMinutes });
+    outboxId = await monitor.adapter.logWork(target, { minutes, started, comment, remainingMinutes, marker });
   } catch (e) {
     return [502, { ok: false, reason: messageOf(e) }]; // no retry, no event
   }
@@ -65,7 +72,7 @@ async function logWork(ctx: Ctx, b: WorklogBody): Promise<[number, unknown]> {
   // Remaining set above what Jira's auto-decrease would leave = a raise; its comment is the reason for the estimate report.
   const before = chosen.remaining;
   const raised = remainingMinutes != null && before != null && remainingMinutes > Math.max(0, Math.round(before * 60) - minutes);
-  const ev = { source: 'board', event: 'worklog', task: b.key, ...(target !== b.key && { issue: target }), date: b.date, minutes, ...(remainingMinutes != null && { remainingMinutes }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
+  const ev = { source: 'board', event: 'worklog', task: b.key, ...(target !== b.key && { issue: target }), date: b.date, minutes, marker, ...(remainingMinutes != null && { remainingMinutes }), ...(outboxId && { outboxId }), ...(raised && { reason: comment || '(không ghi lý do)' }) };
   try { appendEvent(ev, config.eventsPath); } catch { warning = WORKLOG_EVENT_WARNING; }
   // Not awaited: the reply does not wait for Jira paging; the SSE update carries the refresh.
   monitor.pollJira().catch((e) => console.error('pollJira failed:', e));
@@ -104,14 +111,15 @@ async function transitionIssues(ctx: Ctx, b: TransitionBody): Promise<[number, u
       results.push({ issue: it.issue, ok: true, skipped: 'đã xếp hàng' });
       continue;
     }
+    let outboxId: string | undefined;
     try {
-      await monitor.adapter.transition(it.issue, it.to);
+      outboxId = await monitor.adapter.transition(it.issue, it.to);
     } catch (e) {
       results.push({ issue: it.issue, ok: false, error: messageOf(e) });
       continue;
     }
     results.push({ issue: it.issue, ok: true });
-    try { appendEvent({ source: 'board', event: 'transition', task: b.key, issue: it.issue, to: it.to }, config.eventsPath); } catch { warning = TRANSITION_EVENT_WARNING; }
+    try { appendEvent({ source: 'board', event: 'transition', task: b.key, issue: it.issue, to: it.to, ...(outboxId && { outboxId }) }, config.eventsPath); } catch { warning = TRANSITION_EVENT_WARNING; }
   }
   // Not awaited: the SSE update carries the new statuses, as with worklogs.
   monitor.pollJira().catch((e) => console.error('pollJira failed:', e));
@@ -128,12 +136,12 @@ export const jiraRoutes: Route[] = [
     return send(res, 200, { ok: true });
   }),
   getRoute('/api/worklog-draft', (ctx) => {
-    const { res, url, config } = ctx;
+    const { res, url, monitor, config } = ctx;
     const key = url.searchParams.get('key') || '';
     const date = url.searchParams.get('date') || localDate(new Date());
     const t = worklogTarget(ctx, key, date);
     if ('reason' in t) return send(res, 400, { ok: false, reason: t.reason });
-    const { hours, started } = draftHours(readEvents(config.eventsPath), key, date);
+    const { hours, started } = draftHours(readEvents(config.eventsPath), key, date, monitor.failedOutboxIds(), cardWorklogs(t.card));
     const { oe, logged, loggedTotal, remaining } = t.card;
     const { targets, target } = worklogTargets(t.card);
     return send(res, 200, { ok: true, key, date, dates: t.dates, hours, started, oe, logged, loggedTotal, remaining, targets, target });
@@ -141,7 +149,7 @@ export const jiraRoutes: Route[] = [
   getRoute('/api/worklog-day', ({ res, url, monitor, config }) => {
     const date = url.searchParams.get('date') || localDate(new Date());
     if (!DATE_RE.test(date)) return send(res, 400, { ok: false, reason: 'Ngày không hợp lệ (YYYY-MM-DD)' });
-    return send(res, 200, { date, items: dayDrafts(readEvents(config.eventsPath), date, monitor.state().cards) });
+    return send(res, 200, { date, ...dayDrafts(readEvents(config.eventsPath), date, monitor.state().cards, monitor.failedOutboxIds()) });
   }),
   postRoute('/api/worklog', WorklogBody, async (ctx, body) => {
     const [code, out] = await logWork(ctx, body);
@@ -150,6 +158,30 @@ export const jiraRoutes: Route[] = [
   postRoute('/api/transition', TransitionBody, async (ctx, body) => {
     const [code, out] = await transitionIssues(ctx, body);
     return send(ctx.res, code, out);
+  }),
+  // A failed queued write: queue the same payload again under a new id, or stop showing it. Only open failures qualify.
+  postRoute('/api/outbox/retry', OutboxBody, ({ res, monitor, config }, body) => {
+    if (!monitor.outboxFailures().some((f) => f.id === body.id)) return send(res, 404, { ok: false, reason: OUTBOX_UNKNOWN });
+    const newId = monitor.adapter.retry ? monitor.adapter.retry(body.id) : null;
+    if (!newId) return send(res, 404, { ok: false, reason: OUTBOX_UNKNOWN });
+    let warning: string | undefined;
+    try {
+      appendEvent({ source: 'board', event: 'outbox-retry', id: body.id, newId }, config.eventsPath);
+    } catch {
+      warning = OUTBOX_EVENT_WARNING;
+    }
+    monitor.broadcast();
+    return send(res, 200, { ok: true, id: body.id, newId, ...(warning && { warning }) });
+  }),
+  postRoute('/api/outbox/dismiss', OutboxBody, ({ res, monitor, config }, body) => {
+    if (!monitor.outboxFailures().some((f) => f.id === body.id)) return send(res, 404, { ok: false, reason: OUTBOX_UNKNOWN });
+    try {
+      appendEvent({ source: 'board', event: 'outbox-dismiss', id: body.id }, config.eventsPath);
+    } catch (e) {
+      return send(res, 500, { ok: false, reason: messageOf(e) });
+    }
+    monitor.broadcast();
+    return send(res, 200, { ok: true });
   }),
   // The body is not read: a refresh needs no fields.
   {
