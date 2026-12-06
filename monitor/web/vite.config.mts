@@ -7,6 +7,8 @@ export default defineConfig({
   root: 'app',
   base: '/',
   plugins: [react(), tailwindcss()],
+  // npm keeps a nested copy of marked under streamdown; one copy serves both it and the doc outline (sections.ts).
+  resolve: { dedupe: ['marked'] },
   build: {
     outDir: '../dist',
     emptyOutDir: true,

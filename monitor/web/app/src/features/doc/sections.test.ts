@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headings, splitSections } from './sections';
+import { headings, outline, splitSections } from './sections';
 
 describe('splitSections', () => {
   it('splits before every level 1 and 2 heading and joins back to the source', () => {
@@ -93,5 +93,14 @@ describe('headings', () => {
 
   it('ignores a # line inside a fenced block', () => {
     expect(headings('```md\n# không phải heading\n```')).toEqual([]);
+  });
+
+  it('lists a heading inside a list item and takes plain text from inline marks', () => {
+    expect(headings('- ## **Đậm** [link](https://x.test)')).toEqual([{ level: 2, text: 'Đậm link', id: 'đậm-link' }]);
+  });
+
+  it('reads a CRLF doc like an LF one', () => {
+    const source = '# A\n\ntext\n## B\n';
+    expect(outline(source.replace(/\n/g, '\r\n'))).toEqual(outline(source));
   });
 });
