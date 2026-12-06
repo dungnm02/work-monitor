@@ -1,6 +1,6 @@
 # 13 — Luồng peer-review và mẫu description sub-task
 
-**Trạng thái:** đề xuất, chờ duyệt. Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
+**Trạng thái:** đã duyệt 2026-12-06, đang làm (R0). Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
 
 ## 1. Bối cảnh
 
@@ -52,7 +52,7 @@ Hiện tại board đang có 5 vấn đề:
 | Design | ➖ | ➖ | ✅ (task size S được N/A) | ➖ | ⛔ link Confluence | ➖ |
 | PR | ➖ | ➖ | ➖ | ✅ khi chuyển sang review | ➖ | ⛔ link PR |
 
-\* **Chờ chốt.** Đề xuất là để trống thì board lấy What/Why từ sub-task Analyze của cùng task. Phương án còn lại là bắt buộc ✅ ở mọi sub-task.
+\* Để trống được: board lấy What/Why từ sub-task Analyze của cùng task (đã chốt).
 
 **Thời điểm kiểm tra:** mỗi sub-task chỉ được kiểm tra **ngay trước khi chạy hành động của nó** (Analyze, Plan, Review…). Board không báo trước những mục chưa tới lượt. Riêng PR của sub-task Code được kiểm khi thẻ chuyển sang bước review.
 
