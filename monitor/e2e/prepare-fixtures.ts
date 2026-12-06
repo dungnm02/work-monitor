@@ -1,7 +1,7 @@
 // Builds the e2e fixtures, then exits. Run by the Playwright webServer command right before the board starts, so the
 // server never sees a half-built fixture (Playwright may start webServer before globalSetup).
 // - .tmp/events.jsonl: one runner event per fixtures/agent-work/<KEY>/ pointing the card at .tmp/repo, whose
-//   .agent-work/<KEY>/ holds a copy of those docs (the board lists them as 📄 docs);
+//   .agent-work/<KEY>/ holds a copy of those docs (the board lists them as ✦ docs);
 //   ABC-101 also gets a Self test step (P10), so the board proposes its Jira sub-task changes;
 // - .tmp/runner/repo: git repo on `main`; .tmp/runner/repo-worktrees/ABC-102 on feature/ABC-102 with a ~300 KB
 //   package-lock.json change, a source change and an untracked file (🔀 Diff with a collapsed lockfile);

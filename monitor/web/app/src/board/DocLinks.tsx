@@ -3,12 +3,19 @@ import { useDialogActions } from '../app/dialog';
 import { CHIP } from '../app/ui';
 import { safeHttpUrl } from './format';
 
-const DOC_CLASS = `${CHIP} max-w-[160px] truncate bg-chip text-muted hover:underline`;
-// Doc chips: a soft tinted pill; the text is the doc's label. min-w-0 shrink keeps it inside the card's wrapper.
+// Two doc kinds, told apart by style alone (icon + border + colour, never colour only):
+// project docs (Jira / Confluence, written by people) = 📘, solid border on paper, the source of truth;
+// AI docs (written by an agent in a run) = ✦, dashed border on the AI tint, a draft to check.
+const PROJECT = 'border border-line-strong bg-panel text-text';
+const AI = 'border border-dashed border-ai-line bg-ai text-ai-line';
+const DOC_CLASS = `${CHIP} max-w-[160px] truncate ${PROJECT} hover:underline`;
+const PROJECT_BUTTON = `${CHIP} min-w-0 shrink max-w-[160px] ${PROJECT} hover:underline`;
+const AI_BUTTON = `${CHIP} min-w-0 shrink max-w-[160px] ${AI} hover:underline`;
+// The neutral "+N" chip. min-w-0 shrink keeps a chip inside the card's wrapper.
 const DOC_BUTTON = `${CHIP} min-w-0 shrink max-w-[160px] bg-chip text-text hover:underline`;
-const OPEN_ORIGINAL = `${CHIP} bg-chip text-muted hover:underline`;
+const OPEN_ORIGINAL = `${CHIP} border border-line-strong bg-panel text-muted hover:underline`;
 
-// Agent docs open in the doc dialog (📄). Jira / Confluence links open in a new tab (📘), http(s) only.
+// Agent docs open in the doc dialog (✦). Jira / Confluence links open in a new tab (📘), http(s) only.
 // Cached task context (source 'context') opens in the doc dialog too; its page keeps a ↗ to the original and a failed page shows ⚠.
 // `limit` shows the first docs and a "+N" chip for the rest, which opens the drawer's Tài liệu tab.
 export function DocLinks({ card, limit }: { card: Card; limit?: number }) {
@@ -29,19 +36,19 @@ export function DocLinks({ card, limit }: { card: Card; limit?: number }) {
               <button
                 key={`f:${file}`}
                 type="button"
-                className={DOC_BUTTON}
+                className={AI_BUTTON}
                 title={stale ?? file}
                 onClick={() => open({ kind: 'doc', key: card.key, file })}
               >
-                <span className="truncate">{`${stale !== null ? '⚠' : '📄'} ${d.label || file}`}</span>
+                <span className="truncate">{`${stale !== null ? '⚠' : '✦'} ${d.label || file}`}</span>
               </button>
             );
           }
           const failed = typeof d.error === 'string' ? d.error : null;
           const original = safeHttpUrl(d.href);
           const button = (
-            <button type="button" className={DOC_BUTTON} title={failed ?? file} onClick={() => open({ kind: 'doc', key: card.key, file })}>
-              <span className="truncate">{failed !== null ? `⚠ ${d.label || file}` : `📄 ${d.label || file}`}</span>
+            <button type="button" className={PROJECT_BUTTON} title={failed ?? file} onClick={() => open({ kind: 'doc', key: card.key, file })}>
+              <span className="truncate">{failed !== null ? `⚠ ${d.label || file}` : `📘 ${d.label || file}`}</span>
             </button>
           );
           if (!original) return <span key={`f:${file}`}>{button}</span>;

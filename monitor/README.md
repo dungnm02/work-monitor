@@ -19,7 +19,7 @@ Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 **MCP (`JIRA_ADAPTER=mcp`):** hoạt động như `agent` (bấm Tải lại sprint, log giờ xếp hàng và agent gửi ở lần đồng bộ tới), nhưng lần chạy headless của `claude` đi qua Atlassian MCP thay vì skill. MCP phải được cấu hình ở phạm vi user trong Claude Code (ví dụ `claude mcp list` thấy `atlassian`). Cần `JIRA_BASE_URL` và `JIRA_BOARD_ID`, không cần token. Chưa kiểm chứng trên Jira công ty; chỉ harness `claude` (tên tool MCP của gemini/codex/opencode chưa kiểm chứng). Lưu ý: `executeWrite` cho phép agent đồng bộ ghi mọi thao tác Jira không phá huỷ, không chỉ log giờ và chuyển trạng thái.
 
-**Script (`JIRA_ADAPTER=script`):** board chạy ba lệnh bạn tự viết (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), trao đổi JSON qua stdin/stdout. Nhanh hơn `agent` vì không qua browser; ghi lên Jira ngay khi bạn xác nhận. Lệnh thứ tư `JIRA_SCRIPT_CONTEXT` (tuỳ chọn) lấy description, comment và trang Confluence của task một lần, cho thẻ (`📄 Jira`, `📄 <tên trang>`) và cho agent. Contract: [docs/08-jira-scripts.md](../docs/08-jira-scripts.md).
+**Script (`JIRA_ADAPTER=script`):** board chạy ba lệnh bạn tự viết (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), trao đổi JSON qua stdin/stdout. Nhanh hơn `agent` vì không qua browser; ghi lên Jira ngay khi bạn xác nhận. Lệnh thứ tư `JIRA_SCRIPT_CONTEXT` (tuỳ chọn) lấy description, comment và trang Confluence của task một lần, cho thẻ (`📘 Jira`, `📘 <tên trang>`) và cho agent. Contract: [docs/08-jira-scripts.md](../docs/08-jira-scripts.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
@@ -65,7 +65,7 @@ Log ở `%USERPROFILE%\.work-monitor\board.log`. Muốn dừng board thì đóng
 
 **Điều kiện:** làm việc trên nhánh có mã task, ví dụ `feature/ABC-123-login`. Nhánh không có mã task (như `main`) thì bỏ qua.
 
-**Link tài liệu dưới tiêu đề thẻ:** `📘 BA` / `BA 1`, `BA 2`… = các trang Confluence (URL có `/wiki/`) trong description của Jira, mở tab mới. `📄 <file>.md` = các file `.md` trong `.agent-work/<KEY>/` của repo/worktree nơi task chạy gần nhất (lấy từ sự kiện hook/runner; chưa chạy lần nào thì không có). Bấm vào để xem dạng chỉ đọc, render bằng [Streamdown](https://streamdown.ai) (GFM đầy đủ: bảng, task list, list lồng nhau, code, sơ đồ mermaid); bảng, code và sơ đồ có nút sao chép và phóng to toàn màn hình, sơ đồ kéo/zoom được. HTML thô hiện dạng chữ, chỉ link http(s) bấm được, ảnh không tải. File lớn hơn 200 KB sẽ bị cắt bớt. (Trang cũ `/legacy` vẫn dùng renderer tự viết `server/src/board/markdown.ts`.)
+**Link tài liệu dưới tiêu đề thẻ:** `📘 BA` / `BA 1`, `BA 2`… = các trang Confluence (URL có `/wiki/`) trong description của Jira, mở tab mới. `✦ <file>.md` (viền nét đứt, nền xanh AI) = các file `.md` trong `.agent-work/<KEY>/` của repo/worktree nơi task chạy gần nhất (lấy từ sự kiện hook/runner; chưa chạy lần nào thì không có). Bấm vào để xem dạng chỉ đọc, render bằng [Streamdown](https://streamdown.ai) (GFM đầy đủ: bảng, task list, list lồng nhau, code, sơ đồ mermaid); bảng, code và sơ đồ có nút sao chép và phóng to toàn màn hình, sơ đồ kéo/zoom được. HTML thô hiện dạng chữ, chỉ link http(s) bấm được, ảnh không tải. File lớn hơn 200 KB sẽ bị cắt bớt. (Trang cũ `/legacy` vẫn dùng renderer tự viết `server/src/board/markdown.ts`.)
 
 **WIP:** tối đa 2 thẻ trong 🤖 + 🙋 + 👤, tối đa 1 review. Kéo thẻ thứ 3 vào → bị chặn kèm lý do. Thẻ tự nhảy vào do Claude chạy thì không chặn được, nhưng đồng hồ slot sẽ chuyển đỏ.
 

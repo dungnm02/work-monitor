@@ -74,7 +74,7 @@ test('📋 Báo cáo opens the report; ⏳ Tiến trình lists finished work and
   await expect(panel.getByText('Chưa có tiến trình nào.')).toBeVisible();
 });
 
-test('card: phase strip, step label, time badge, cached context and 📄 doc render on ABC-101', async ({ page }) => {
+test('card: phase strip, step label, time badge, cached context and ✦ doc render on ABC-101', async ({ page }) => {
   const card = page.locator('article[data-key="ABC-101"]');
   for (const phase of ['Analyze', 'Design', 'Implement', 'Self test']) {
     await expect(card.getByText(phase, { exact: false }).first()).toBeVisible();

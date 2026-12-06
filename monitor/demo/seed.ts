@@ -472,7 +472,7 @@ write(path.join(WORKTREE, '.agent-work', 'ABC-102', 'PLAN.md'), '# ABC-102 — P
 write(path.join(WORKTREE, 'dist', 'bundle.js'), '(()=>{console.log("built output, hidden from the diff")})();\n');
 write(path.join(WORKTREE, 'coverage', 'lcov.info'), 'TN:\nSF:src/order-filter.ts\nDA:1,1\nend_of_record\n');
 
-// Docs the board lists as 📄 on the cards; the events point each card at this repo.
+// Docs the board lists as ✦ on the cards; the events point each card at this repo.
 write(path.join(REPO, '.agent-work', 'ABC-111', 'review-design.md'), reviewDesign);
 
 // ABC-101's docs are a history repo (docs/09 §2.5): design.md has three versions, and PLAN.md was built

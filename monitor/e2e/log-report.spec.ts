@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-// The new board (/). ABC-101 lists 📄 analysis.md (shared fixture) in its card drawer, so the doc dialog can open here.
+// The new board (/). ABC-101 lists ✦ analysis.md (shared fixture) in its card drawer, so the doc dialog can open here.
 const REPORT_COPIED = 'Đã copy vào clipboard';
 const DOC_TITLE = 'analysis.md · ABC-101 (chỉ đọc)';
 

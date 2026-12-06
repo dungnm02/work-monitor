@@ -16,7 +16,7 @@ export function App() {
   useNotifications(state);
 
   // Once the board has rendered, warm the doc dialog's chunk while the browser is idle (1 s later where there is no
-  // requestIdleCallback), so the first 📄 click does not wait for the download.
+  // requestIdleCallback), so the first doc click does not wait for the download.
   const hasState = Boolean(state);
   useEffect(() => {
     if (!hasState) return;

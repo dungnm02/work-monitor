@@ -35,13 +35,13 @@ describe('DocLinks', () => {
     open.mockClear();
   });
 
-  it('shows a context doc as 📄 with its title and a ↗ link to the original page', () => {
+  it('shows a context doc as 📘 with its title and a ↗ link to the original page', () => {
     render(
       <WithDialogs>
         <DocLinks card={withDocs([CONTEXT_DOCS[1]])} />
       </WithDialogs>,
     );
-    expect(screen.getByRole('button', { name: '📄 Đặc tả luồng đăng nhập' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '📘 Đặc tả luồng đăng nhập' })).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'Mở trang gốc: Đặc tả luồng đăng nhập' });
     expect(link).toHaveAttribute('href', 'https://x.atlassian.net/wiki/pages/1');
     expect(link).toHaveAttribute('target', '_blank');
@@ -55,7 +55,7 @@ describe('DocLinks', () => {
         <DocLinks card={withDocs([CONTEXT_DOCS[0]])} />
       </WithDialogs>,
     );
-    expect(screen.getByRole('button', { name: '📄 Jira' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '📘 Jira' })).toBeInTheDocument();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
@@ -76,8 +76,8 @@ describe('DocLinks', () => {
         <DocLinks card={withDocs(CONTEXT_DOCS)} limit={1} />
       </WithDialogs>,
     );
-    expect(screen.getByRole('button', { name: '📄 Jira' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '📄 Đặc tả luồng đăng nhập' })).toBeNull();
+    expect(screen.getByRole('button', { name: '📘 Jira' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '📘 Đặc tả luồng đăng nhập' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '+2 tài liệu' }));
     expect(open).toHaveBeenCalledWith({ kind: 'doc', key: 'ABC-101', file: 'context/jira.md' });
   });
@@ -88,7 +88,7 @@ describe('DocLinks', () => {
         <DocLinks card={withDocs(CONTEXT_DOCS)} />
       </WithDialogs>,
     );
-    fireEvent.click(screen.getByRole('button', { name: '📄 Đặc tả luồng đăng nhập' }));
+    fireEvent.click(screen.getByRole('button', { name: '📘 Đặc tả luồng đăng nhập' }));
     expect(open).toHaveBeenCalledWith({ kind: 'doc', key: 'ABC-101', file: 'context/dac-ta.md' });
   });
 
@@ -104,13 +104,25 @@ describe('DocLinks', () => {
     expect(open).toHaveBeenCalledWith({ kind: 'doc', key: 'ABC-101', file: 'PLAN.md' });
   });
 
+  it('tells an AI doc (✦, dashed) from a project doc (📘, solid) by style', () => {
+    render(
+      <WithDialogs>
+        <DocLinks card={withDocs([{ label: 'analysis.md', file: 'analysis.md' }, CONTEXT_DOCS[0]])} />
+      </WithDialogs>,
+    );
+    expect(screen.getByRole('button', { name: '✦ analysis.md' })).toHaveClass('border-dashed', 'bg-ai');
+    const project = screen.getByRole('button', { name: '📘 Jira' });
+    expect(project).toHaveClass('border-line-strong');
+    expect(project).not.toHaveClass('border-dashed');
+  });
+
   it('does not link a context doc whose href is not http(s)', () => {
     const { container } = render(
       <WithDialogs>
         <DocLinks card={withDocs([{ label: 'Xấu', file: 'context/x.md', href: 'javascript:alert(1)', source: 'context' }])} />
       </WithDialogs>,
     );
-    expect(screen.getByRole('button', { name: '📄 Xấu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '📘 Xấu' })).toBeInTheDocument();
     expect(container.querySelector('a[href^="javascript"]')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
   });
