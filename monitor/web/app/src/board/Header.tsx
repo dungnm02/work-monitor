@@ -32,24 +32,43 @@ function WipChip({ wip }: { wip: BoardState['wip'] }) {
   );
 }
 
-// Which harness cannot restrict its own permissions gets a warning mark. The details open in a popover from a button,
-// so keyboard and touch users reach them too (a title tooltip on a span is not focusable).
+// The harnesses come from the per-skill settings (already resolved: each skill's override or the default), so the
+// chip shows what the enabled skills really run on. Which harness cannot restrict its own permissions gets a warning
+// mark. The details open in a popover from a button, so keyboard and touch users reach them too (a title tooltip on a
+// span is not focusable).
 function RunnerPill({ runner }: { runner: Runner }) {
   const info = (runner.harnessInfo ?? {}) as Record<string, HarnessInfo | undefined>;
-  const unscoped = [runner.harness, runner.reviewHarness].filter((h): h is string => !!h && !!info[h] && !info[h]?.scoped);
+  const agents = runner.agents ?? [];
+  const skills = agents.filter((a) => a.enabled !== false);
+  const fallback = agents.length === 0;
+  const used = fallback
+    ? [...new Set([runner.harness, runner.reviewHarness].filter((h): h is string => !!h))]
+    : [...new Set(skills.map((a) => a.harness).filter((h): h is string => !!h))];
+  const unscoped = used.filter((h) => !!info[h] && !info[h]?.scoped);
   const mark = (h: string | null | undefined) => (h && unscoped.includes(h) ? ' ⚠️' : '');
-  const full = `▶ Runner: ${runner.harness}${mark(runner.harness)} · review: ${runner.reviewHarness}${mark(runner.reviewHarness)}`;
+  const trigger = `▶ ${used.length ? used.map((h) => `${h}${mark(h)}`).join(' · ') : '—'}`;
+  const rows = fallback
+    ? [
+        ...(runner.harness ? [`mặc định: ${runner.harness}${mark(runner.harness)}`] : []),
+        ...(runner.reviewHarness ? [`review: ${runner.reviewHarness}${mark(runner.reviewHarness)}`] : []),
+      ]
+    : skills.map((a) => `${a.name}: ${a.harness ?? '—'}${mark(a.harness)}`);
   const details = unscoped.map((h) => `${h}: quyền do harness tự quyết — ${info[h]?.summary || 'chưa khai báo (monitor/AGENT-SETUP.md bước 5b)'}`);
   return (
     <Popover.Root>
-      <Popover.Trigger className={`${HEADER_CHIP} bg-chip text-muted`}>{`▶ ${runner.harness}${mark(runner.harness)}`}</Popover.Trigger>
+      <Popover.Trigger className={`${HEADER_CHIP} bg-chip text-muted`}>{trigger}</Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           align="end"
           sideOffset={8}
           className="z-50 flex w-[min(420px,94vw)] flex-col gap-2 rounded-2xl border border-line bg-panel p-4 text-xs shadow-card"
         >
-          <span className="font-semibold">{full}</span>
+          <span className="font-semibold">▶ Runner — harness theo skill</span>
+          <ul className="flex flex-col gap-1">
+            {rows.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
           {details.map((line) => (
             <span key={line} className="font-semibold text-warn">
               {`⚠ ${line}`}

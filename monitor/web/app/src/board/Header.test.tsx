@@ -131,7 +131,62 @@ describe('Header and banners', () => {
         <Header state={{ ...loadFixture(), runner } as BoardState} connected />
       </WithDialogs>,
     );
-    fireEvent.click(screen.getByRole('button', { name: '▶ opencode ⚠️' }));
+    fireEvent.click(screen.getByRole('button', { name: '▶ opencode ⚠️ · claude' }));
+    expect(screen.getByText('▶ Runner — harness theo skill')).toBeInTheDocument();
+    expect(screen.getByText('mặc định: opencode ⚠️')).toBeInTheDocument();
+    expect(screen.getByText('review: claude')).toBeInTheDocument();
     expect(screen.getByText(/opencode: quyền do harness tự quyết/)).toBeInTheDocument();
+  });
+
+  it('shows the harness of each enabled skill, in first-seen order, and skips disabled skills', () => {
+    const runner = {
+      enabled: true,
+      repo: '/repo',
+      harness: 'claude',
+      reviewHarness: 'claude',
+      harnesses: ['claude', 'opencode', 'codex'],
+      harnessInfo: {
+        claude: { scoped: true, summary: null },
+        opencode: { scoped: false, summary: null },
+        codex: { scoped: false, summary: null },
+      },
+      actions: [],
+      agents: [
+        { name: 'a', actions: [], review: false, harness: 'claude' },
+        { name: 'b', actions: [], review: false, harness: 'opencode' },
+        { name: 'c', actions: [], review: true, harness: 'codex', enabled: false },
+      ],
+      running: [],
+    };
+    render(
+      <WithDialogs>
+        <Header state={{ ...loadFixture(), runner } as BoardState} connected />
+      </WithDialogs>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '▶ claude · opencode ⚠️' }));
+    expect(screen.getByText('a: claude')).toBeInTheDocument();
+    expect(screen.getByText('b: opencode ⚠️')).toBeInTheDocument();
+    expect(screen.queryByText(/codex/)).toBeNull();
+  });
+
+  it('does not mark the env default harness when no enabled skill uses it', () => {
+    const runner = {
+      enabled: true,
+      repo: '/repo',
+      harness: 'opencode',
+      reviewHarness: 'opencode',
+      harnesses: ['opencode', 'claude'],
+      harnessInfo: { opencode: { scoped: false, summary: null }, claude: { scoped: true, summary: null } },
+      actions: [],
+      agents: [{ name: 'a', actions: [], review: false, harness: 'claude' }],
+      running: [],
+    };
+    render(
+      <WithDialogs>
+        <Header state={{ ...loadFixture(), runner } as BoardState} connected />
+      </WithDialogs>,
+    );
+    expect(screen.getByRole('button', { name: '▶ claude' })).toBeInTheDocument();
+    expect(screen.queryByText(/quyền do harness tự quyết/)).toBeNull();
   });
 });
