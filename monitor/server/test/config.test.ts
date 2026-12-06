@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { docsConfigFromEnv, editorConfigFromEnv, jiraConfigFromEnv, loadConfig } from '../src/config.ts';
+import { createServices } from '../src/services/index.ts';
 
 const agent = {
   TRACKER: 'agent',
@@ -92,4 +93,11 @@ test('one error lists every renamed variable that is set', () => {
     assert.doesNotMatch(e.message, /JIRA_SYNC_TOOLS/);
     return true;
   });
+});
+
+test('an unknown RUNNER_HARNESS / RUNNER_REVIEW_HARNESS stops startup, naming the value and the valid names', () => {
+  const env = { RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'nope' };
+  assert.throws(() => createServices(loadConfig(env)), /RUNNER_HARNESS không hợp lệ: nope \(claude \| gemini \| codex \| opencode\)/);
+  assert.throws(() => createServices(loadConfig({ RUNNER_REPO: '/x/fe-app', RUNNER_REVIEW_HARNESS: 'nope' })), /RUNNER_REVIEW_HARNESS không hợp lệ: nope/);
+  assert.doesNotThrow(() => createServices(loadConfig({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' })));
 });

@@ -79,6 +79,13 @@ test('claude --version fails -> Harness claude fail', async () => {
   assert.equal(find(checks, 'Harness claude').level, 'fail');
 });
 
+test('unknown RUNNER_REVIEW_HARNESS -> Harness fail naming the supported names', async () => {
+  const checks = await runChecks({ RUNNER_REPO: '/repo', RUNNER_REVIEW_HARNESS: 'nope' }, okDeps());
+  const h = find(checks, 'Harness nope');
+  assert.equal(h.level, 'fail');
+  assert.match(h.detail, /claude \| gemini \| codex \| opencode/);
+});
+
 test('everything fine with a rest adapter -> no fail', async () => {
   const checks = await runChecks({ TRACKER: 'rest', RUNNER_REPO: '/repo', WORK_MONITOR_PROFILE: 'home' }, okDeps());
   assert.equal(checks.some((c) => c.level === 'fail'), false);

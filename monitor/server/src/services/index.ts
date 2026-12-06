@@ -43,8 +43,19 @@ function codeHostFromConfig(config: Config, vcs: Vcs): CodeHost {
   return config.codeHost === 'none' || !repo ? none : ghCodeHost({ repo, fallback: none });
 }
 
+// An unknown harness name stops the board at startup (the one-line exit in main.ts), not on the first run.
+function assertHarnesses(config: Config, agents: AgentCliRegistry): void {
+  if (!config.runner) return;
+  const valid = agents.names();
+  const pairs: [string, string][] = [['RUNNER_HARNESS', config.runner.harness], ['RUNNER_REVIEW_HARNESS', config.runner.reviewHarness]];
+  for (const [name, harness] of pairs) {
+    if (!valid.includes(harness)) throw new Error(`${name} không hợp lệ: ${harness} (${valid.join(' | ')})`);
+  }
+}
+
 export function createServices(config: Config, opts: { onDone?: () => void } = {}): Services {
   const agents = createAgentClis();
+  assertHarnesses(config, agents);
   const vcs = gitCli();
   return {
     tracker: adapterFromConfig(config.jira, { ...opts, ...(config.jira.kind === 'agent' ? { agent: agents.get(config.jira.harness) } : {}) }),

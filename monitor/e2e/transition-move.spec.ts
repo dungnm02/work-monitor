@@ -90,6 +90,28 @@ test('a drag that starts in the run note does not move ABC-101', async ({ page }
   await expect(others.locator('article[data-key="ABC-101"]')).toHaveCount(0);
 });
 
+// The menu move unmounts the card from one column and mounts it in another, so the browser drops focus on the old
+// trigger. Choosing an item must put keyboard focus back on the moved card's trigger (report U5).
+test('a menu move puts keyboard focus back on the moved card', async ({ page }) => {
+  await page.goto('/');
+  const card = page.locator('article[data-key="ABC-101"]');
+  await card.getByRole('button', { name: /Chạy agent/ }).focus();
+  await page.keyboard.press('Enter');
+
+  await page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem', { name: 'Chờ người khác' }).focus();
+  await page.keyboard.press('Enter');
+
+  const moved = page.locator('section[data-col="others"] article[data-key="ABC-101"]');
+  await expect(moved).toBeVisible();
+  await expect(moved.getByRole('button', { name: /Chạy agent/ })).toBeFocused();
+
+  // Put the card back where the drag test expects it, through the same keyboard path.
+  await page.keyboard.press('Enter');
+  await page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem', { name: 'Chờ bạn' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('section[data-col="you"] article[data-key="ABC-101"]')).toBeVisible();
+});
+
 test('drag ABC-101 to another column: it stays there after a reload', async ({ page }) => {
   await page.goto('/');
   const card = page.locator('article[data-key="ABC-101"]');

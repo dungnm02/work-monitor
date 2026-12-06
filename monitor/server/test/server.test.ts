@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, execFileSync, type ChildProcess } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { freePort } from '../../test/free-port.js';
 import { gitCli } from '../src/services/vcs/git-cli.ts';
@@ -405,6 +405,23 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
   const state = await waitForServer(`http://127.0.0.1:${port}`, child);
   assert.equal(state.runner.enabled, true);
   assert.deepEqual(state.cards.find((c: any) => c.key === 'ABC-101').resumable, ['analyze']);
+});
+
+test('startup: an unknown RUNNER_HARNESS exits 1 with one line naming the value and the valid names', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const env = {
+    ...process.env,
+    WORK_MONITOR_WEB_DIST: path.join(import.meta.dirname, '..', '..', 'web', 'dist'), // skips the startup build
+    WORK_MONITOR_EVENTS: path.join(tmp, 'events.jsonl'),
+    WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR,
+    TRACKER: 'mock',
+    RUNNER_REPO: tmp,
+    RUNNER_HARNESS: 'nope',
+    RUNNER_REVIEW_HARNESS: '',
+  };
+  const r = spawnSync(process.execPath, [...NODE_FLAGS, SERVER], { env, encoding: 'utf8', timeout: 20000 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr.trim(), /^RUNNER_HARNESS không hợp lệ: nope \(claude \| gemini \| codex \| opencode\)$/);
 });
 
 test('vendor: only the listed diff2html files are served (WM-25)', async (t) => {

@@ -58,7 +58,7 @@ test('zoom', async ({ page }) => {
   const mermaidBlock = doc.locator('[data-streamdown="mermaid-block"]').first();
   await expect(mermaidBlock.locator('svg').first()).toBeVisible({ timeout: 30_000 });
 
-  await mermaidBlock.getByRole('button', { name: 'Phóng to' }).click();
+  await mermaidBlock.getByRole('button', { name: 'Phóng to', exact: true }).click();
   const zoom = doc.locator('[data-streamdown="mermaid-fullscreen"]');
   await expect(zoom).toBeVisible();
   // The overlay is portaled inside the Radix dialog, so its controls stay clickable (not inert).
@@ -71,7 +71,7 @@ test('zoom', async ({ page }) => {
 
   // The same block for a table: its fullscreen overlay shows the header row.
   const table = doc.locator('[data-streamdown="table-wrapper"]').first();
-  await table.getByRole('button', { name: 'Phóng to' }).click();
+  await table.getByRole('button', { name: 'Phóng to', exact: true }).click();
   const tableZoom = doc.locator('[data-streamdown="table-fullscreen"]');
   await expect(tableZoom).toBeVisible();
   await expect(tableZoom.locator('th').first()).toBeVisible();
