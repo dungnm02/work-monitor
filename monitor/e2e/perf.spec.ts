@@ -21,17 +21,20 @@ test.describe('@perf', () => {
 
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE });
-    const doc = card.getByTitle('review-findings.md', { exact: true });
+    // The card shows 3 doc chips; review-findings.md is listed in the drawer's overview. Opening the drawer is not timed.
+    const more = card.getByRole('button', { name: 'Màn hình đăng nhập bằng SSO' });
+    const doc = page.getByRole('dialog').getByTitle('review-findings.md', { exact: true });
     const marker = page.getByRole('dialog').getByText('REVIEW_FINDINGS_MARKER');
 
     const timings: number[] = [];
     for (let i = 0; i < RUNS; i += 1) {
+      await more.click();
+      await doc.waitFor({ state: 'visible' });
       const start = Date.now();
       await doc.click();
       await marker.waitFor({ state: 'visible' });
       timings.push(Date.now() - start);
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toBeHidden();
+      while ((await page.getByRole('dialog').count()) > 0) await page.keyboard.press('Escape');
     }
 
     console.log(
