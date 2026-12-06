@@ -551,7 +551,7 @@ test('history: a first run on a new task dir logs no history warning', async () 
 });
 
 test('stale re-run: changes/<input>.diff when the doc was based on an older input', async () => {
-  const { ensureRepo, commitAll } = require('../lib/doc-history');
+  const { ensureRepo, commitAll } = require('../server/src/docs/doc-history.ts');
   const { repo, runner, events } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-133-x');
   const work = path.join(repo, '.agent-work', 'ABC-133');
@@ -576,7 +576,7 @@ test('stale re-run: changes/<input>.diff when the doc was based on an older inpu
 });
 
 test('history: a git failure is logged in the run log, never fails the run', async () => {
-  const { ensureRepo } = require('../lib/doc-history');
+  const { ensureRepo } = require('../server/src/docs/doc-history.ts');
   const { repo, runner, events } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-134-x');
   const work = path.join(repo, '.agent-work', 'ABC-134');

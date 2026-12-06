@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } = require('../lib/board');
-const { ensureRepo, commitAll } = require('../lib/doc-history');
+const { ensureRepo, commitAll } = require('../server/src/docs/doc-history.ts');
 const { suggestAction } = require('../lib/runner');
 
 const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));

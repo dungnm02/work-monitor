@@ -6,11 +6,11 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync, execFile } = require('child_process');
 const { taskKeyFromBranch } = require('./board');
-const { agentSettings, readAgents, settingsOf } = require('./agents');
+const { agentSettings, readAgents, settingsOf } = require('../server/src/agents/agents.ts');
 const { QUERY, HARNESSES, getHarness } = require('./harnesses');
 const { childEnv } = require('./harnesses/shared');
 const { contextRoot, readIndex } = require('./task-context');
-const { ensureRepo, commitAll, diff: docDiff, findCommit, headOf } = require('./doc-history');
+const { ensureRepo, commitAll, diff: docDiff, findCommit, headOf } = require('../server/src/docs/doc-history.ts');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

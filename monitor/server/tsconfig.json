@@ -18,6 +18,7 @@
     "../lib/events.js",
     "../lib/harness-decl.js",
     "../lib/task-key.js",
+    "../lib/web-build.js",
     "../lib/harnesses",
     "../hooks",
     "../doctor.js",

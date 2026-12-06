@@ -693,7 +693,7 @@ async function showDoc(key, file) {
   const md = ok && /\.md$/i.test(file);
   pre.hidden = md;
   $('logMd').hidden = !md;
-  // mdToHtml escapes all file text itself (lib/markdown.js), so innerHTML only gets its own tags
+  // mdToHtml escapes all file text itself (server/src/board/markdown.ts), so innerHTML only gets its own tags
   if (md) { $('logMd').innerHTML = mdToHtml(text); $('logMd').scrollTop = 0; }
   else { pre.textContent = text; pre.scrollTop = 0; }
 }

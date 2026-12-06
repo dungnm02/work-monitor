@@ -1,0 +1,278 @@
+// Pure time math for the board: working days, per-card time badge, weekly capacity. Dates are 'YYYY-MM-DD' strings.
+import { shouldPrompt, stepEnded } from '../../../shared/src/time.ts';
+
+export { shouldPrompt, stepEnded };
+
+export type Level = 'plain' | 'info' | 'warn' | 'danger';
+
+export interface Flag {
+  id: string;
+  level: Level;
+  text: string;
+}
+
+export interface TimeBadge {
+  text: string;
+  label: string;
+  level: Level;
+  flags: Flag[];
+}
+
+// Card fields the time math reads. Sprint dates are unknown: a malformed value is treated as no date.
+export interface TimeCard {
+  key?: string;
+  title?: string;
+  column?: string;
+  oe?: number | null;
+  remaining?: number | null;
+  logged?: number | null;
+  loggedTotal?: number | null;
+  due?: unknown;
+  start?: unknown;
+  analyzed?: boolean;
+  analyzerSize?: string | null;
+  since?: string;
+}
+
+// A line of events.jsonl as the time math reads it.
+export interface TimeEvent {
+  event?: string;
+  task?: string;
+  ts?: string;
+  date?: string;
+  minutes?: number;
+  remainingMinutes?: number;
+  reason?: string;
+  week?: string;
+  days?: string[];
+}
+
+export interface Calib {
+  n: number;
+  oe: number;
+  actual: number;
+  ratio: number;
+}
+
+const HOURS_PER_DAY = 5.6; // 8h × 70%
+const SIZE_HOURS: Readonly<Record<string, number>> = { S: 4, M: 8, L: 16 };
+const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (s: unknown): s is string => typeof s === 'string' && DATE_RE.test(s);
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const utc = (s: string) => { const [y = 0, m = 0, d = 0] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+const dow = (s: string) => utc(s).getUTCDay();
+const isWeekend = (s: string) => dow(s) === 0 || dow(s) === 6;
+function addDays(s: string, n: number): string {
+  const d = utc(s);
+  d.setUTCDate(d.getUTCDate() + n);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+const round1 = (h: number) => +h.toFixed(1);
+// Plain object lookup: a missing size (null) gives undefined.
+const hoursForSize = (size: string | null | undefined): number | undefined => SIZE_HOURS[String(size)];
+
+export function localDate(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// Monday of the week containing `today`; Sat/Sun → the next Monday.
+export function weekOf(today: string): string {
+  const d = dow(today);
+  return addDays(today, d === 0 ? 1 : d === 6 ? 2 : 1 - d);
+}
+
+export function weekDays(monday: string): string[] {
+  return [0, 1, 2, 3, 4].map((i) => addDays(monday, i));
+}
+
+export function workingDays(from: string, to: string, daysOff: readonly string[] = []): number {
+  if (!isDate(from) || !isDate(to)) return 0; // a malformed date would make the loop below never end
+  let n = 0;
+  for (let d = from; d <= to; d = addDays(d, 1)) if (!isWeekend(d) && !daysOff.includes(d)) n++;
+  return n;
+}
+
+// shortcut: only the current week's days off are known, so a due date in a later week only skips weekends; upgrade if days off are stored for more weeks.
+const hoursLeft = (today: string, due: string, daysOff: readonly string[]) => workingDays(today, due, daysOff) * HOURS_PER_DAY;
+
+const DONE_NO_LOG = 'Done chưa log giờ';
+
+const actualOf = (c: TimeCard) => c.loggedTotal ?? c.logged ?? 0;
+
+// Per analyzer size: actual logged hours / OE over Done cards that have both.
+// shortcut: only the cards the board sees (active sprint); persist Done snapshots if older sprints are needed.
+export function calibration(cards: readonly TimeCard[]): Record<string, Calib> {
+  const out: Record<string, Calib> = {};
+  for (const c of cards) {
+    const size = String(c.analyzerSize);
+    if (c.column !== 'done' || !((c.oe ?? 0) > 0) || !(actualOf(c) > 0) || !hoursForSize(size)) continue;
+    const s = (out[size] ??= { n: 0, oe: 0, actual: 0, ratio: 0 });
+    s.n++; s.oe += c.oe ?? 0; s.actual += actualOf(c);
+  }
+  for (const s of Object.values(out)) s.ratio = Math.round((s.actual / s.oe) * 10) / 10;
+  return out;
+}
+
+// Plain-text estimate report for the user to paste: one line per task with an OE or logged time, raise reasons, calibration.
+export function estimateReport(cards: readonly TimeCard[], events: ReadonlyArray<TimeEvent | null>, { sprint, today }: { sprint?: string; today: string }): string {
+  const lines = [`Báo cáo estimate${sprint ? ` — ${sprint}` : ''} (${today})`, ''];
+  for (const c of cards) {
+    const actual = actualOf(c);
+    const oe = c.oe ?? 0;
+    if (!(oe > 0) && !actual) continue;
+    const done = c.column === 'done';
+    // Done: what it took; open: logged + remaining as the forecast.
+    const total = done ? actual : actual + (c.remaining ?? 0);
+    const parts = [oe > 0 ? `OE ${round1(oe)}h` : 'chưa có OE', `đã log ${round1(actual)}h`];
+    if (!done && c.remaining != null) parts.push(`còn ${round1(c.remaining)}h`);
+    if (oe > 0) parts.push(`${total > oe ? '+' : ''}${Math.round((total / oe) * 100 - 100)}% so với OE`);
+    lines.push(`- ${c.key} ${c.title}${done ? ' [Done]' : ''}: ${parts.join(' · ')}`);
+    for (const ev of events) {
+      if (ev && ev.event === 'worklog' && ev.task === c.key && ev.reason) lines.push(`  · ${ev.date}: tăng remaining lên ${round1(Number(ev.remainingMinutes) / 60)}h — ${ev.reason}`);
+    }
+  }
+  if (lines.length === 2) lines.push('(chưa có task nào có OE hoặc giờ đã log)');
+  const cal = calibration(cards);
+  const sized = Object.keys(SIZE_HOURS).flatMap((size) => {
+    const entry = cal[size];
+    return entry ? [`${size} ${entry.ratio}× (${entry.n} task)`] : [];
+  });
+  if (sized.length) lines.push('', 'Thực tế / OE theo size: ' + sized.join(' · '));
+  return lines.join('\n');
+}
+
+export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: { today: string; daysOff?: readonly string[]; calib?: Record<string, Calib> }): TimeBadge | null {
+  if (card.column === 'done') {
+    return (card.loggedTotal ?? card.logged) ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
+  }
+  const { oe, remaining, logged, analyzed } = card;
+  const due = isDate(card.due) ? card.due : null; // a malformed date from the sprint file is treated as no date
+  const start = isDate(card.start) ? card.start : null;
+  if (oe == null && remaining == null && due == null && !analyzed) return null;
+  const estimate = oe ?? 0;
+
+  const flags: Flag[] = [];
+  const overdue = due != null && due < today;
+  if (overdue) flags.push({ id: 'overdue', level: 'danger', text: 'quá hạn' });
+  if (!overdue && due != null && remaining != null && remaining > hoursLeft(today, due, daysOff)) {
+    flags.push({ id: 'will-miss', level: 'danger', text: 'không kịp hạn' });
+  }
+  const spent = (logged ?? 0) + (remaining ?? 0);
+  if (estimate > 0 && spent > estimate) {
+    const pct = Math.max(1, Math.round((spent / estimate) * 100 - 100)); // a tiny overrun must not read "+0%"
+    flags.push({ id: 'over-estimate', level: 'warn', text: `vượt OE +${pct}%` });
+  }
+  if (remaining === 0) flags.push({ id: 'remaining-zero', level: 'warn', text: 'còn 0h — chưa Done?' });
+  if (start != null && start <= today && card.column === 'todo') flags.push({ id: 'should-start', level: 'warn', text: 'lẽ ra đã bắt đầu' });
+  if (analyzed && !estimate) {
+    const hint = hoursForSize(card.analyzerSize);
+    const cal = calib[String(card.analyzerSize)];
+    const seen = cal ? `; size ${card.analyzerSize} thực tế ${cal.ratio}× OE, ${cal.n} task` : '';
+    flags.push({ id: 'missing-oe', level: 'info', text: hint ? `thiếu OE (gợi ý ~${hint}h${seen})` : 'thiếu OE' });
+  }
+  if (due != null && (isWeekend(due) || daysOff.includes(due))) flags.push({ id: 'due-off-day', level: 'info', text: 'hạn rơi vào ngày nghỉ' });
+
+  const hours = [remaining != null && `còn ${round1(remaining)}h`, estimate > 0 && `OE ${round1(estimate)}h`].filter(Boolean).join(' / ');
+  const text = [hours, due != null && `hạn ${WEEKDAY_VI[dow(due)]}`].filter(Boolean).join(' · ');
+  const label = [text, flags[0] && flags[0].text].filter(Boolean).join(' · ');
+  return { text, label, level: flags[0]?.level ?? 'plain', flags };
+}
+
+export function capacity(cards: readonly TimeCard[], { today, daysOff = [] }: { today: string; daysOff?: readonly string[] }) {
+  const week = weekOf(today);
+  const friday = addDays(week, 4);
+  const sum = (list: readonly TimeCard[], f: 'oe' | 'logged' | 'remaining') => list.reduce((a, c) => a + (c[f] ?? 0), 0);
+  const hours = round1((5 - daysOff.length) * HOURS_PER_DAY);
+  const committed = round1(sum(cards, 'oe'));
+  const logged = round1(sum(cards, 'logged'));
+  const remaining = round1(sum(cards.filter((c) => c.column !== 'done'), 'remaining'));
+  const left = round1(workingDays(today > week ? today : week, friday, daysOff) * HOURS_PER_DAY);
+  const warnings: string[] = [];
+  if (committed > hours) warnings.push('OE đã nhận vượt capacity');
+  if (remaining > left) warnings.push('Còn lại vượt capacity còn lại tuần này');
+  return { week, daysOff, hours, committed, logged, remaining, left, warnings };
+}
+
+// Events are append-only, so the last matching one is the newest.
+export function daysOffFor(events: ReadonlyArray<TimeEvent | null>, monday: string): string[] {
+  let days: string[] = [];
+  for (const ev of events) if (ev && ev.event === 'days-off' && ev.week === monday && Array.isArray(ev.days)) days = ev.days;
+  return days;
+}
+
+// null unless every item is a weekday of the week starting `monday`; else sorted and de-duplicated.
+export function validDaysOff(days: unknown, monday: string): string[] | null {
+  if (!Array.isArray(days)) return null;
+  const allowed = weekDays(monday);
+  const items: unknown[] = days;
+  if (!items.every((d): d is string => typeof d === 'string' && DATE_RE.test(d) && allowed.includes(d))) return null;
+  return [...new Set(items)].sort();
+}
+
+// Monday of the week containing `today`; Sat/Sun → the Monday before (unlike weekOf).
+export const mondayOnOrBefore = (today: string): string => addDays(today, -((dow(today) + 6) % 7));
+
+// Dates a worklog may be logged for: Monday of this week … today.
+export function logDates(today: string): string[] {
+  const out: string[] = [];
+  for (let d = mondayOnOrBefore(today); d <= today; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+const GAP_MS = 30 * 60e3; // shortcut: fixed 30-min gap, make it configurable if users complain
+
+// An event with a timestamp that parses; others cannot place a draft on a day.
+type TimedEvent = TimeEvent & { ts: string };
+const isTimed = (ev: TimeEvent | null): ev is TimedEvent => !!ev && Number.isFinite(Date.parse(ev.ts ?? ''));
+
+// Draft hours for (key, date): sum of event gaps ≤ 30 min, minus what the board already logged that day.
+export function draftHours(events: ReadonlyArray<TimeEvent | null>, key: string, date: string): { hours: number; started: string | null } {
+  const onDay = (ev: TimeEvent | null): ev is TimedEvent => isTimed(ev) && ev.task === key && localDate(new Date(ev.ts)) === date;
+  const counted = events.filter((ev): ev is TimedEvent => onDay(ev) && ev.event !== 'worklog').sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  const logs = events.filter((ev): ev is TimeEvent => !!ev && ev.event === 'worklog' && ev.task === key && ev.date === date);
+  let worked = 0;
+  let prevAt: number | undefined;
+  for (const ev of counted) {
+    const at = Date.parse(ev.ts);
+    if (prevAt !== undefined && at - prevAt <= GAP_MS) worked += at - prevAt;
+    prevAt = at;
+  }
+  const already = logs.reduce((a, ev) => a + (Number(ev.minutes) || 0), 0);
+  const hours = Math.round(Math.max(0, worked / 3.6e6 - already / 60) * 4) / 4;
+  const lastLog = logs.filter(isTimed).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).pop();
+  let started: string | null = counted[0]?.ts ?? null;
+  if (lastLog) {
+    const after = counted.find((ev) => Date.parse(ev.ts) > Date.parse(lastLog.ts));
+    // a log made on a later day than its `date` must not move `started` to that later day
+    started = after ? after.ts : localDate(new Date(lastLog.ts)) === date ? lastLog.ts : started;
+  }
+  return { hours, started };
+}
+
+export interface DayDraft {
+  key: string;
+  title: string;
+  hours: number;
+  started: string | null;
+}
+
+// The day's draft per sprint card (cards = the board's), only cards with hours; earliest start first.
+export function dayDrafts(events: ReadonlyArray<TimeEvent | null>, date: string, cards: ReadonlyArray<{ key: string; title: string }>): DayDraft[] {
+  const items: DayDraft[] = [];
+  for (const c of cards) {
+    const { hours, started } = draftHours(events, c.key, date);
+    if (hours > 0) items.push({ key: c.key, title: c.title, hours, started });
+  }
+  return items.sort((a, b) => Date.parse(a.started ?? '') - Date.parse(b.started ?? ''));
+}
+
+// Jira worklog `started`: local time with a ±hhmm offset, e.g. 2026-11-29T09:00:00.000+0700.
+export function jiraStarted(d: Date): string {
+  const off = -d.getTimezoneOffset();
+  const a = Math.abs(off);
+  return `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.000${off >= 0 ? '+' : '-'}${pad(Math.floor(a / 60))}${pad(a % 60)}`;
+}
+
+export { DATE_RE, HOURS_PER_DAY, SIZE_HOURS };

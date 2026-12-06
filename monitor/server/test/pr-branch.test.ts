@@ -1,19 +1,18 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync, spawn } = require('child_process');
-const { implementKey, branchCandidates } = require('../lib/pr-branch');
+import assert from 'node:assert/strict';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { branchCandidates, implementKey } from '../src/agents/pr-branch.ts';
 
-const SERVER = path.join(__dirname, '..', 'server.js');
+const SERVER = path.join(import.meta.dirname, '..', '..', 'server.js');
 // Needed once server.js loads TypeScript modules (V2+); harmless before.
 const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
 // A temp repo whose origin is a bare repo with the given branches, all pointing at one commit.
-function tempRemote(branches) {
+function tempRemote(branches: string[]) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-branch-')));
   const origin = path.join(root, 'origin.git');
   const work = path.join(root, 'work');
@@ -72,11 +71,11 @@ test('branchCandidates: no origin is a readable error, not a throw', async () =>
   git(repo, 'init', '-q');
   const out = await branchCandidates(repo, 'ABC-095');
   assert.deepEqual(out.branches, []);
-  assert.match(out.error, /git ls-remote lỗi: .*origin/);
+  assert.match(String(out.error), /git ls-remote lỗi: .*origin/);
 });
 
 // Spawned board server: the route reads the review card from the mock sprint and asks its repo's origin.
-async function waitForCard(base, child, key) {
+async function waitForCard(base: string, child: ChildProcess, key: string) {
   const deadline = Date.now() + 10000;
   let last = '';
   while (Date.now() < deadline) {
@@ -84,11 +83,11 @@ async function waitForCard(base, child, key) {
     try {
       const res = await fetch(`${base}/api/state`);
       if (res.ok) {
-        const card = (await res.json()).cards.find((c) => c.key === key);
+        const card = ((await res.json()) as { cards: Array<{ key: string }> }).cards.find((c) => c.key === key);
         if (card) return card;
       } else last = `HTTP ${res.status}`;
     } catch (e) {
-      last = e.message;
+      last = (e as Error).message;
     }
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -116,7 +115,7 @@ test('GET /api/pr-branches: review card -> implement key + branches; 404 unknown
   const base = `http://127.0.0.1:${port}`;
   await waitForCard(base, child, 'ABC-112');
 
-  const get = async (key) => {
+  const get = async (key: string) => {
     const res = await fetch(`${base}/api/pr-branches?key=${encodeURIComponent(key)}`);
     return [res.status, await res.json()];
   };

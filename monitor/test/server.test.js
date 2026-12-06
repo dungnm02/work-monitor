@@ -83,7 +83,7 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
 });
 
 test('doc history API + stale flag: rev, versions, diff, bad sha, context/ excluded, unknown file (docs/09 §3)', async (t) => {
-  const { ensureRepo, commitAll } = require('../lib/doc-history');
+  const { ensureRepo, commitAll } = require('../server/src/docs/doc-history.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-doc-'));
   const repo = path.join(tmp, 'repo');
   const work = path.join(repo, '.agent-work', 'ABC-101');
@@ -234,7 +234,7 @@ async function startMock(t, events, extra = {}) {
 
 // shortcut: these date cases can flake if the run crosses midnight.
 test('log work: guard, validation, mock log, event, draft, page injection (WM-20)', async (t) => {
-  const { localDate, logDates } = require('../lib/time');
+  const { localDate, logDates } = require('../server/src/board/time.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
@@ -307,7 +307,7 @@ test('log work: the Jira write succeeded but the event cannot be written → 200
   const events = path.join(tmp, 'events-dir');
   fs.mkdirSync(events); // readEvents → [], appendEvent throws
   const { post, card } = await startMock(t, events);
-  const { localDate } = require('../lib/time');
+  const { localDate } = require('../server/src/board/time.ts');
   const [code, out] = await post('/api/worklog', { key: 'ABC-105', date: localDate(new Date()), hours: 1 });
   assert.equal(code, 200);
   assert.equal(out.ok, true);
@@ -316,7 +316,7 @@ test('log work: the Jira write succeeded but the event cannot be written → 200
 });
 
 test('log work: targets = the card or its phase sub-tasks, default = current phase (Part B)', async (t) => {
-  const { localDate } = require('../lib/time');
+  const { localDate } = require('../server/src/board/time.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
@@ -976,7 +976,7 @@ test('log work: the parent target shows the Jira status, not the column guess', 
 });
 
 test('worklog day: the drafts of the sprint cards for a date, date validated', async (t) => {
-  const { localDate } = require('../lib/time');
+  const { localDate } = require('../server/src/board/time.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');
   const today = localDate(new Date());

@@ -8,7 +8,7 @@ const { spawn } = require('child_process');
 const { harnessCommand } = require('./runner');
 const { HARNESSES } = require('./harnesses');
 const { childEnv } = require('./harnesses/shared');
-const { DATE_RE } = require('./time');
+const { DATE_RE } = require('../server/src/board/time.ts');
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
 

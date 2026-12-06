@@ -1,11 +1,10 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { readAgents, agentSettings, saveAgent, listAgents } = require('../lib/agents');
-const { ACTIONS } = require('../lib/runner');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { listAgents, readAgents, saveAgent, agentSettings } from '../src/agents/agents.ts';
+import { ACTIONS } from '../../lib/runner.js';
 
 const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'wm-agents-'));
 const CFG = { harness: 'claude', reviewHarness: 'gemini' };
@@ -45,7 +44,7 @@ test('readAgents: invalid JSON or non-object is treated as empty; bad stored val
   assert.deepEqual(readAgents(file), {});
   fs.writeFileSync(file, '[1]');
   assert.deepEqual(readAgents(file), {});
-  assert.deepEqual(readAgents(undefined), {});
+  assert.deepEqual(readAgents(undefined as unknown as string), {});
   fs.writeFileSync(file, JSON.stringify({ a: { harness: 'cursor', model: 'x; rm', agent: 'bad agent', enabled: 0 }, b: null }));
   assert.deepEqual(agentSettings(file, 'a', 'claude'), { harness: 'claude', model: null, agent: null, enabled: true });
   assert.deepEqual(agentSettings(file, 'b', 'gemini'), { harness: 'gemini', model: null, agent: null, enabled: true });

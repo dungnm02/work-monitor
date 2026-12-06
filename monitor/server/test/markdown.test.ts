@@ -1,7 +1,6 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { mdToHtml } = require('../lib/markdown');
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mdToHtml } from '../src/board/markdown.ts';
 
 test('mdToHtml: blocks', () => {
   const html = mdToHtml('# Title\n\nSome **bold** and *it* text\nwrapped.\n\n- [x] done\n- [ ] todo\n\n1. one\n2. two\n\n```js\nconst a = 1 < 2;\n```\n\n> quote\n\n---\n| A | B |\n|---|:-:|\n| `x` | y |');

@@ -2,7 +2,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { headOf } = require('./doc-history');
+const { headOf } = require('../server/src/docs/doc-history.ts');
 const { taskKeyFromBranch } = require('./task-key');
 
 const COLUMNS = ['todo', 'ai', 'you', 'doing', 'others', 'done'];

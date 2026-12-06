@@ -1,16 +1,16 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const { parseSkill, buildSkill, applyEdits } = require('../lib/skill-form');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { applyEdits, buildSkill, parseSkill } from '../src/agents/skill-form.ts';
 
-const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
-const real = () => fs.readdirSync(SKILLS).map((n) => [n, fs.readFileSync(path.join(SKILLS, n, 'SKILL.md'), 'utf8')]);
+const SKILLS = path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills');
+const real = () => fs.readdirSync(SKILLS).map((n): [string, string] => [n, fs.readFileSync(path.join(SKILLS, n, 'SKILL.md'), 'utf8')]);
 const TEXT = '---\nname: demo\ndescription: Old one\n---\n\n# demo\n\nPreamble here.\n\n## Input\nSome input.\n\n## Rules\n```md\n## not a heading\n```\nA rule.\n\n## Report status (Work Monitor)\nLocked body.\n';
 
 // Edits that keep every section as the file has it; tests override one field at a time.
-const edits = (text, over = {}) => {
+interface EditsFixture { version: string; description: string; preamble: string; sections: Array<{ heading: string; body: string }> }
+const edits = (text: string, over: Partial<EditsFixture> = {}): EditsFixture => {
   const p = parseSkill(text);
   return { version: p.version, description: p.description, preamble: p.preamble, sections: p.sections.map((s) => ({ heading: s.heading, body: s.body })), ...over };
 };
@@ -22,7 +22,7 @@ test('round trip: every real SKILL.md rebuilds byte for byte', () => {
 });
 
 test('round trip: a CRLF copy keeps CRLF', () => {
-  const lf = real()[0][1].replace(/\r\n/g, '\n');
+  const lf = (real()[0]?.[1] ?? '').replace(/\r\n/g, '\n');
   const crlf = lf.replace(/\n/g, '\r\n');
   assert.equal(parseSkill(crlf).eol, '\r\n');
   assert.equal(parseSkill(lf).eol, '\n');
@@ -36,7 +36,7 @@ test('parse: fenced "# " / "## " lines are body text, locked section is flagged'
   assert.equal(p.title, '# demo');
   assert.equal(p.preamble, 'Preamble here.');
   assert.deepEqual(p.sections.map((s) => [s.heading, s.locked]), [['## Input', false], ['## Rules', false], ['## Report status (Work Monitor)', true]]);
-  assert.equal(p.sections[1].body, '```md\n## not a heading\n```\nA rule.');
+  assert.equal(p.sections[1]?.body, '```md\n## not a heading\n```\nA rule.');
 });
 
 test('parse: a JSON-quoted description is unquoted', () => {
@@ -54,8 +54,8 @@ test('applyEdits: changes description (quoted when it needs it) and a body, and 
   assert.match(out, /^description: ".*"$/m);
   const p = parseSkill(out);
   assert.equal(p.description, 'Use when: a fix is needed');
-  assert.equal(p.sections[0].body, 'New input.');
-  assert.equal(p.sections[1].body, 'Other rule.');
+  assert.equal(p.sections[0]?.body, 'New input.');
+  assert.equal(p.sections[1]?.body, 'Other rule.');
 });
 
 test('applyEdits: a locked section keeps the file body whatever is sent', () => {
@@ -67,11 +67,11 @@ test('applyEdits: a locked section keeps the file body whatever is sent', () => 
 test('applyEdits: a "## " line inside a fenced block of a body is accepted', () => {
   const body = 'Code:\n```\n## inside fence\n```\nafter';
   const out = applyEdits(TEXT, edits(TEXT, { sections: [{ heading: '## Input', body }, { heading: '## Rules', body: 'b' }, { heading: '## Report status (Work Monitor)', body: '' }] }));
-  assert.equal(parseSkill(out).sections[0].body, body);
+  assert.equal(parseSkill(out).sections[0]?.body, body);
 });
 
 test('applyEdits: rejects a stale version with code 409', () => {
-  assert.throws(() => applyEdits(TEXT, { ...edits(TEXT), version: 'stale' }), (e) => e.code === 409 && /File đã đổi/.test(e.message));
+  assert.throws(() => applyEdits(TEXT, { ...edits(TEXT), version: 'stale' }), { code: 409, message: /File đã đổi/ });
 });
 
 test('applyEdits: rejects renamed, missing or reordered headings', () => {

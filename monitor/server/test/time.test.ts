@@ -1,13 +1,17 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { localDate, weekOf, weekDays, workingDays, timeBadge, calibration, estimateReport, capacity, daysOffFor, validDaysOff, mondayOnOrBefore, logDates, draftHours, dayDrafts, jiraStarted, stepEnded, shouldPrompt } = require('../lib/time');
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { StepCard } from '../../shared/src/time.ts';
+import {
+  calibration, capacity, dayDrafts, daysOffFor, draftHours, estimateReport, jiraStarted, localDate, logDates,
+  mondayOnOrBefore, shouldPrompt, stepEnded, timeBadge, type TimeBadge, type TimeCard, type TimeEvent, validDaysOff,
+  weekDays, weekOf, workingDays,
+} from '../src/board/time.ts';
 
 // Week of Mon 2026-11-30 … Fri 2026-12-04. 2026-11-29 is a Sunday.
 const MON = '2026-11-30';
 const TODAY = '2026-12-01'; // Tue
-const badge = (card, opts = {}) => timeBadge({ column: 'doing', oe: null, remaining: null, logged: null, due: null, start: null, analyzed: false, ...card }, { today: TODAY, daysOff: [], ...opts });
-const ids = (b) => b.flags.map((f) => f.id);
+const badge = (card: TimeCard, opts: { daysOff?: string[] } = {}): TimeBadge => timeBadge({ column: 'doing', oe: null, remaining: null, logged: null, due: null, start: null, analyzed: false, ...card }, { today: TODAY, daysOff: [], ...opts }) as TimeBadge;
+const ids = (b: TimeBadge) => b.flags.map((f) => f.id);
 
 test('weekOf: Mon → same day, Fri → that Monday, Sat/Sun → next Monday', () => {
   assert.equal(weekOf(MON), MON);
@@ -64,8 +68,8 @@ test('flag over-estimate', () => {
   const b = badge({ oe: 8, logged: 6, remaining: 3 });
   assert.deepEqual(b.flags, [{ id: 'over-estimate', level: 'warn', text: 'vượt OE +13%' }]);
   assert.equal(b.level, 'warn');
-  assert.equal(badge({ oe: 8, logged: 9 }).flags[0].text, 'vượt OE +13%', 'remaining null counts as 0');
-  assert.equal(badge({ oe: 8, logged: 8.02 }).flags[0].text, 'vượt OE +1%', 'tiny overrun shows at least +1%');
+  assert.equal(badge({ oe: 8, logged: 9 }).flags[0]?.text, 'vượt OE +13%', 'remaining null counts as 0');
+  assert.equal(badge({ oe: 8, logged: 8.02 }).flags[0]?.text, 'vượt OE +1%', 'tiny overrun shows at least +1%');
   assert.deepEqual(ids(badge({ oe: 8, logged: 4, remaining: 4 })), []);
   assert.deepEqual(ids(badge({ oe: null, logged: 4, remaining: 4 })), []);
   assert.deepEqual(ids(badge({ oe: 0, logged: 4, remaining: 4 })), []);
@@ -84,8 +88,8 @@ test('flag should-start: start <= today and still todo', () => {
 
 test('flag missing-oe: analyzed and oe null / 0, hint from analyzer size', () => {
   assert.deepEqual(badge({ analyzed: true, analyzerSize: 'M' }).flags, [{ id: 'missing-oe', level: 'info', text: 'thiếu OE (gợi ý ~8h)' }]);
-  assert.equal(badge({ analyzed: true, oe: 0, remaining: 2 }).flags[0].text, 'thiếu OE');
-  assert.equal(badge({ analyzed: true, analyzerSize: 'XL' }).flags[0].text, 'thiếu OE', 'unknown size → no hours');
+  assert.equal(badge({ analyzed: true, oe: 0, remaining: 2 }).flags[0]?.text, 'thiếu OE');
+  assert.equal(badge({ analyzed: true, analyzerSize: 'XL' }).flags[0]?.text, 'thiếu OE', 'unknown size → no hours');
   assert.deepEqual(ids(badge({ analyzed: false, remaining: 2 })), []);
   assert.deepEqual(ids(badge({ analyzed: true, oe: 8 })), []);
 });
@@ -122,7 +126,7 @@ test('capacity: both warnings, days off, today mid-week', () => {
 });
 
 test('capacity: Sunday → next week, full week left, warning only above 28h', () => {
-  const at = (remaining) => capacity([{ column: 'doing', remaining }], { today: '2026-11-29', daysOff: [] });
+  const at = (remaining: number) => capacity([{ column: 'doing', remaining }], { today: '2026-11-29', daysOff: [] });
   assert.equal(at(28).week, MON);
   assert.equal(at(28).left, 28);
   assert.deepEqual(at(28).warnings, []);
@@ -170,13 +174,13 @@ test('logDates: Monday … today inclusive', () => {
 });
 
 // Local times, so the test passes in any timezone.
-const at = (h, min, s = 0, day = 25) => new Date(2026, 10, day, h, min, s).toISOString();
-const ev = (task, ts, event = 'Stop') => ({ ts, task, event });
+const at = (h: number, min: number, s = 0, day = 25) => new Date(2026, 10, day, h, min, s).toISOString();
+const ev = (task: string, ts: string, event = 'Stop'): TimeEvent => ({ ts, task, event });
 const DAY = '2026-11-25';
 
 test('draftHours: gaps > 30 min cut, other task / date ignored, no events → 0 / null', () => {
   assert.deepEqual(draftHours([], 'A-1', DAY), { hours: 0, started: null });
-  const evs = [at(9, 0), at(9, 20), at(9, 40), at(11, 0), at(11, 10)].map((ts) => ev('A-1', ts));
+  const evs: Array<TimeEvent | null> = [at(9, 0), at(9, 20), at(9, 40), at(11, 0), at(11, 10)].map((ts) => ev('A-1', ts));
   evs.push(ev('B-1', at(9, 10)), ev('A-1', at(9, 50, 0, 24)), { task: 'A-1', event: 'Stop', ts: 'garbage' }, null);
   assert.deepEqual(draftHours(evs.reverse(), 'A-1', DAY), { hours: 0.75, started: at(9, 0) });
 });
@@ -188,7 +192,7 @@ test('draftHours: a gap of exactly 30 min counts, 30 min + 1 s is cut', () => {
 
 test('draftHours: board worklogs are subtracted, not counted, floor at 0; started after the last worklog', () => {
   const base = [ev('A-1', at(9, 0)), ev('A-1', at(9, 30)), ev('A-1', at(10, 0))]; // 1h
-  const log = (ts, minutes, date = DAY) => ({ ts, task: 'A-1', event: 'worklog', date, minutes });
+  const log = (ts: string, minutes: number, date = DAY): TimeEvent => ({ ts, task: 'A-1', event: 'worklog', date, minutes });
   assert.deepEqual(draftHours([...base, log(at(10, 5), 30)], 'A-1', DAY), { hours: 0.5, started: at(10, 5) }, 'no event after the worklog → its ts');
   assert.equal(draftHours([...base, log(at(10, 5), 120)], 'A-1', DAY).hours, 0);
   assert.equal(draftHours([...base, log(at(10, 5), 30, '2026-11-24')], 'A-1', DAY).hours, 1, 'a worklog for another date is ignored');
@@ -216,7 +220,7 @@ test('jiraStarted: local time + ±hhmm offset, round-trips', () => {
   assert.ok(out.startsWith('2026-11-25T09:05:07.000'));
   assert.equal(new Date(out.replace(/([+-]\d{2})(\d{2})$/, '$1:$2')).getTime(), d.getTime());
   // Sign flipped, zero padded, half-hour zones.
-  const fake = (off) => Object.assign(new Date(2026, 0, 2, 3, 4, 5), { getTimezoneOffset: () => off });
+  const fake = (off: number) => Object.assign(new Date(2026, 0, 2, 3, 4, 5), { getTimezoneOffset: () => off });
   assert.ok(jiraStarted(fake(-420)).endsWith('+0700'));
   assert.ok(jiraStarted(fake(-330)).endsWith('+0530'));
   assert.ok(jiraStarted(fake(300)).endsWith('-0500'));
@@ -224,7 +228,7 @@ test('jiraStarted: local time + ±hhmm offset, round-trips', () => {
 });
 
 test('stepEnded: only real step ends prompt', () => {
-  const c = (column, more = {}) => ({ key: 'A-1', since: 'T1', column, urgent: false, reason: null, ...more });
+  const c = (column: string, more: Partial<StepCard> & { blocked?: boolean } = {}) => ({ key: 'A-1', since: 'T1', column, urgent: false, reason: null, ...more });
   assert.equal(stepEnded('ai', c('you')), 'A-1|T1');
   assert.equal(stepEnded('ai', c('others')), 'A-1|T1');
   assert.equal(stepEnded('ai', c('you', { urgent: true })), null, 'permission wait');
@@ -246,7 +250,7 @@ test('shouldPrompt: ≥ 0.25h, and ≥ 0.25h more than the dismissed draft', () 
 });
 
 test('stepEnded / shouldPrompt run from their source alone (they are injected into the page)', () => {
-  const [se, sp] = new Function(`${stepEnded}\n${shouldPrompt}\nreturn [stepEnded, shouldPrompt]`)();
+  const [se, sp] = new Function(`${stepEnded}\n${shouldPrompt}\nreturn [stepEnded, shouldPrompt]`)() as [typeof stepEnded, typeof shouldPrompt];
   assert.equal(se('ai', { key: 'A-1', since: 'T', column: 'you', reason: 'Hết quota harness — x' }), null);
   assert.equal(se('ai', { key: 'A-1', since: 'T', column: 'you' }), 'A-1|T');
   assert.equal(sp(0.5, null), true);
@@ -274,10 +278,10 @@ test('calibration: actual / OE per analyzer size over Done cards only (WM-21)', 
     { column: 'done', oe: 8, logged: 5, analyzerSize: null },
   ];
   assert.deepEqual(calibration(cards), { M: { n: 2, oe: 16, actual: 24, ratio: 1.5 }, S: { n: 1, oe: 4, actual: 2, ratio: 0.5 } });
-  const b = timeBadge({ column: 'todo', oe: null, remaining: null, due: null, analyzed: true, analyzerSize: 'M' }, { today: '2026-11-25', calib: calibration(cards) });
-  assert.equal(b.flags[0].text, 'thiếu OE (gợi ý ~8h; size M thực tế 1.5× OE, 2 task)');
-  const plain = timeBadge({ column: 'todo', oe: null, remaining: null, due: null, analyzed: true, analyzerSize: 'L' }, { today: '2026-11-25', calib: calibration(cards) });
-  assert.equal(plain.flags[0].text, 'thiếu OE (gợi ý ~16h)');
+  const b = timeBadge({ column: 'todo', oe: null, remaining: null, due: null, analyzed: true, analyzerSize: 'M' }, { today: '2026-11-25', calib: calibration(cards) }) as TimeBadge;
+  assert.equal(b.flags[0]?.text, 'thiếu OE (gợi ý ~8h; size M thực tế 1.5× OE, 2 task)');
+  const plain = timeBadge({ column: 'todo', oe: null, remaining: null, due: null, analyzed: true, analyzerSize: 'L' }, { today: '2026-11-25', calib: calibration(cards) }) as TimeBadge;
+  assert.equal(plain.flags[0]?.text, 'thiếu OE (gợi ý ~16h)');
 });
 
 test('estimateReport: Done uses logged, open adds remaining, raise reasons per task, calibration footer (WM-21)', () => {
@@ -309,7 +313,7 @@ test('malformed sprint dates: TBD due returns without hanging, numeric due does 
   const card = { column: 'todo', oe: 8, remaining: 8, logged: null, analyzed: false };
   assert.equal(workingDays('2026-11-30', 'TBD'), 0);
   assert.equal(workingDays('TBD', '2026-12-03'), 0);
-  const tbd = timeBadge({ ...card, due: 'TBD' }, { today: '2026-11-30' });
+  const tbd = timeBadge({ ...card, due: 'TBD' }, { today: '2026-11-30' }) as TimeBadge;
   assert.ok(tbd, 'returns a badge');
   assert.equal(tbd.flags.some((f) => f.id === 'will-miss' || f.id === 'overdue'), false, 'a bad due date is treated as no due date');
   assert.doesNotThrow(() => timeBadge({ ...card, due: 20261203 }, { today: '2026-11-30' }));

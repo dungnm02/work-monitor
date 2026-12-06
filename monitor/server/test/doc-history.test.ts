@@ -1,17 +1,14 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync } = require('child_process');
-const {
-  ensureRepo, commitAll, versions, show, diff, findCommit, headOf, archive,
-} = require('../lib/doc-history');
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { archive, commitAll, diff, ensureRepo, findCommit, headOf, show, versions } from '../src/docs/doc-history.ts';
 
 const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'doc-history-test-')));
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
-const write = (dir, file, text) => {
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
+const write = (dir: string, file: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
   fs.writeFileSync(path.join(dir, file), text);
 };
@@ -21,11 +18,11 @@ function seed() {
   const dir = tmp();
   ensureRepo(dir);
   write(dir, 'design.md', 'v1\n');
-  const v1 = commitAll(dir, 'manual edits');
+  const v1 = commitAll(dir, 'manual edits') as string;
   write(dir, 'design.md', 'v2\n');
-  const v2 = commitAll(dir, 'run 1 · design');
+  const v2 = commitAll(dir, 'run 1 · design') as string;
   write(dir, 'design.md', 'v3\n');
-  const v3 = commitAll(dir, 'run 2 · review(design) · needs-fix');
+  const v3 = commitAll(dir, 'run 2 · review(design) · needs-fix') as string;
   return { dir, v1, v2, v3 };
 }
 
@@ -60,7 +57,7 @@ test('ensureRepo: a .git file pointing to an outer repo is replaced, and the out
   fs.writeFileSync(path.join(dir, '.git'), `gitdir: ${path.join(outer, '.git')}\n`);
   assert.deepEqual(ensureRepo(dir), { recreated: true });
   write(dir, 'design.md', 'v1\n');
-  assert.match(commitAll(dir, 'manual edits'), /^[0-9a-f]{40}$/);
+  assert.match(String(commitAll(dir, 'manual edits')), /^[0-9a-f]{40}$/);
   assert.equal(git(outer, 'rev-parse', 'HEAD'), outerHead, 'the outer repo got no commit');
   assert.equal(git(outer, 'ls-files'), 'outer.md', 'the outer index is unchanged');
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('.git.broken-')).length, 1);
@@ -74,7 +71,7 @@ test('ensureRepo: a broken .git is renamed and replaced, and the repo commits ag
   assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('.git.broken-')).length, 1);
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   write(dir, 'a.md', 'a\n');
-  assert.match(commitAll(dir, 'manual edits'), /^[0-9a-f]{40}$/);
+  assert.match(String(commitAll(dir, 'manual edits')), /^[0-9a-f]{40}$/);
   const committed = git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n');
   assert.ok(!committed.some((f) => f.startsWith('.git.broken-')), 'the repaired .git is ignored');
 });
@@ -101,13 +98,13 @@ test('commitAll: sha on a change, null when nothing changed, ignored files never
   const dir = tmp();
   ensureRepo(dir);
   const first = commitAll(dir, 'manual edits');
-  assert.match(first, /^[0-9a-f]{40}$/);
+  assert.match(String(first), /^[0-9a-f]{40}$/);
   assert.equal(commitAll(dir, 'manual edits'), null);
   write(dir, 'runs/run.log', 'log\n');
   assert.equal(commitAll(dir, 'only ignored'), null);
   write(dir, 'a.md', 'a\n');
   const second = commitAll(dir, 'run 1 · design');
-  assert.match(second, /^[0-9a-f]{40}$/);
+  assert.match(String(second), /^[0-9a-f]{40}$/);
   assert.notEqual(second, first);
 });
 
@@ -171,9 +168,9 @@ test('show: raw bytes at a commit, null for an unknown commit or file', () => {
 test('diff: unified patch between two versions, empty between the same one', () => {
   const { dir, v1, v3 } = seed();
   const patch = diff(dir, 'design.md', v1, v3);
-  assert.match(patch, /^diff --git a\/design\.md b\/design\.md$/m);
-  assert.match(patch, /^-v1$/m);
-  assert.match(patch, /^\+v3$/m);
+  assert.match(String(patch), /^diff --git a\/design\.md b\/design\.md$/m);
+  assert.match(String(patch), /^-v1$/m);
+  assert.match(String(patch), /^\+v3$/m);
   assert.equal(diff(dir, 'design.md', v1, v1), '');
   assert.equal(diff(dir, 'design.md', v1, '0'.repeat(40)), null, 'a well-formed sha not in this repo is null, not a git error');
 });
@@ -219,7 +216,7 @@ test('file paths are literal pathspecs, not globs', () => {
   commitAll(dir, 'manual edits');
   assert.equal(versions(dir, 'a[1].md').length, 1);
   assert.deepEqual(versions(dir, '*.md'), []);
-  assert.match(headOf(dir, 'a[1].md'), /^[0-9a-f]{40}$/);
+  assert.match(String(headOf(dir, 'a[1].md')), /^[0-9a-f]{40}$/);
   assert.equal(headOf(dir, '*.md'), null);
 });
 
