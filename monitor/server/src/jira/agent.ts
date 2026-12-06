@@ -17,6 +17,12 @@ const DATE_FIELDS = ['due', 'start'];
 const NUM_FIELDS = ['oe', 'remaining', 'logged', 'loggedTotal'];
 const isDate = (v: unknown): boolean => typeof v === 'string' && DATE_RE.test(v);
 const isNumber = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+// links: keep { type, key } string pairs only; a bad list (or entry) is dropped, never a crash.
+const isLink = (v: unknown): v is { type: string; key: string } => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const l = v as Record<string, unknown>;
+  return typeof l.type === 'string' && l.type !== '' && typeof l.key === 'string' && l.key !== '';
+};
 export function normaliseIssues(list: unknown): RawIssue[] {
   if (!Array.isArray(list)) return [];
   return list
@@ -25,6 +31,7 @@ export function normaliseIssues(list: unknown): RawIssue[] {
       const o: Record<string, unknown> = { ...i };
       for (const f of DATE_FIELDS) if (f in o && !isDate(o[f])) o[f] = null;
       for (const f of NUM_FIELDS) if (f in o && !isNumber(o[f])) o[f] = null;
+      if ('links' in o) o.links = Array.isArray(o.links) ? o.links.filter(isLink) : [];
       return o as unknown as RawIssue;
     });
 }
@@ -33,12 +40,15 @@ export const SPRINT_SHAPE = `{
   "sprint": { "name": "Sprint 12", "start": "2026-11-30T00:00:00Z", "end": "2026-12-11T23:59:59Z" },
   "issues": [
     { "key": "ABC-101", "summary": "title", "subtask": false, "statusCategory": "new | indeterminate | done",
-      "parentKey": null, "url": "https://jira.example/browse/ABC-101", "description": "plain text, keep every URL",
+      "parentKey": null, "url": "https://jira.example/browse/ABC-101",
+      "description": "plain text, keep every URL, line breaks and section headings",
+      "links": [{ "type": "Relates", "key": "ABC-095" }],
       "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30" }
   ]
 }
 Times are seconds (original estimate, remaining estimate, time spent, time spent incl. sub-tasks). Dates are YYYY-MM-DD.
-statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.`;
+statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.
+links: every issue link of the issue, in both directions; "type" is the Jira link type name (e.g. "Relates"), "key" the other issue. Use [] when the issue has none.`;
 
 // Atlassian MCP tools live in the claude adapter: the core only asks for a neutral mcp grant (docs/11 4.3).
 
@@ -73,7 +83,7 @@ export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }: Sy
     ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", pick the first transition whose target status is in the Jira status category given by "to" ("indeterminate" = In Progress, "done" = Done), then call transitionJiraIssue with its transitionId. If there is no such transition, the result is ok:false with error "no transition to <to>".`
     : `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status in the Jira category given by "to": "indeterminate" = In Progress, "done" = Done. Use the company Jira skill to find the transition. If the skill cannot do it, the result is ok:false with error "skill cannot transition issue".`;
   const sprint = mcp
-    ? `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. Then call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>. If there is no active sprint, write {"sprint": null, "issues": []}. Overwrite ${file} with JSON in exactly this shape:`
+    ? `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. Then call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","issuelinks","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>. If there is no active sprint, write {"sprint": null, "issues": []}. Overwrite ${file} with JSON in exactly this shape:`
     : `Step 2 — sprint. Find the active sprint and every issue in it assigned to me (sub-tasks included). Overwrite ${file} with JSON in exactly this shape:`;
   return [
     'You are running headless: no human can answer questions during this run.',

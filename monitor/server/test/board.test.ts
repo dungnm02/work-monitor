@@ -26,6 +26,14 @@ test('classify: only parent tasks and in-progress review sub-tasks become cards'
   assert.equal(byKey['ABC-112'], 'review', 'review sub-task still To Do is a card too');
 });
 
+test('classify: the whole word "review"; "Preview" is not a review, "fix" is excluded', () => {
+  const subIssue = (summary: string): RawIssue => ({ key: 'X-9', summary, subtask: true, statusCategory: 'new' });
+  assert.equal(classify(subIssue('Preview page')), null);
+  assert.equal(classify(subIssue('Code review')), 'review');
+  assert.equal(classify(subIssue('Review code')), 'review');
+  assert.equal(classify(subIssue('Fix review comments')), null);
+});
+
 test('classify: parent review container vs review mid-title (WM-10)', () => {
   const parent = (summary: string): RawIssue => ({ key: 'X-1', summary, subtask: false, statusCategory: 'new' });
   assert.equal(classify(parent('Board: parent tasks whose title mentions "review" disappear')), 'task', 'AC-1');
@@ -691,6 +699,32 @@ test('review: done column with the sub-task and parent already Done -> nothing; 
   const orphan = [reviewSub('RV-4', 'Review Design — ABC-096', 'indeterminate', 'NOPE-1')];
   const done = [ev('RV-4', '2026-12-02T10:00:00Z', 'move', { column: 'done' })];
   assert.deepEqual(reviewCard(orphan, done, 'RV-4').proposals!, [{ issue: 'RV-4', label: 'Review Design — ABC-096', to: 'done' }]);
+});
+
+test('review: implementKey is the first relates-to link that is not the parent; a review without one warns', () => {
+  const issues: RawIssue[] = [
+    reviewParent(),
+    { ...reviewSub('RV-2', 'Review Design — design page', 'new'), links: [{ type: 'Blocks', key: 'ABC-1' }, { type: 'Relates', key: 'RV-1' }, { type: 'relates', key: 'ABC-095' }] },
+    reviewSub('RV-3', 'Review Implement — ABC-090 code', 'new'),
+    task('RV-9'),
+  ];
+  const b = buildBoard({ sprint: {} as Sprint, issues, events: [] });
+  const linked = b.cards.find((c) => c.key === 'RV-2')!;
+  assert.equal(linked.implementKey, 'ABC-095', 'case-insensitive, skips the Task Review parent and other link types');
+  assert.deepEqual(linked.flags, []);
+  const missing = b.cards.find((c) => c.key === 'RV-3')!;
+  assert.equal(missing.implementKey, null);
+  assert.deepEqual(missing.flags, [{ id: 'no-implement-link', level: 'warn', text: 'Thiếu liên kết relates to tới task implement' }]);
+  const plainTask = b.cards.find((c) => c.key === 'RV-9')!;
+  assert.equal(plainTask.implementKey, null);
+  assert.deepEqual(plainTask.flags, []);
+});
+
+test('review: the mock sprint links each review to the task it reviews', () => {
+  const b = board();
+  assert.equal(b.cards.find((c) => c.key === 'ABC-111')!.implementKey, 'ABC-090');
+  assert.equal(b.cards.find((c) => c.key === 'ABC-112')!.implementKey, 'ABC-095');
+  assert.deepEqual(b.cards.find((c) => c.key === 'ABC-111')!.flags, []);
 });
 
 test('confluenceUrls: Confluence URLs from a wiki string or ADF, deduped', () => {

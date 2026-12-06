@@ -1,7 +1,7 @@
 // Pure board logic: Jira issues + local events -> kanban columns, WIP rules, priority.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Card, DocLink, Phase, Proposal, Wip } from '../../../shared/src/state.ts';
+import type { Card, DocLink, Flag, Phase, Proposal, Wip } from '../../../shared/src/state.ts';
 import { taskKeyFromBranch } from '../../../lib/task-key.js';
 
 export { taskKeyFromBranch };
@@ -14,6 +14,12 @@ const WIP_COLUMNS = new Set<string>(['ai', 'you', 'doing']);
 
 export type StatusCategory = 'new' | 'indeterminate' | 'done';
 
+// A Jira issue link as the board reads it: the link type name ("Relates") and the key of the other issue.
+export interface IssueLink {
+  type: string;
+  key: string;
+}
+
 // Raw issue from a Jira adapter (jira/index.ts): time fields in seconds, dates 'YYYY-MM-DD'.
 export interface RawIssue {
   key: string;
@@ -23,6 +29,7 @@ export interface RawIssue {
   parentKey?: string | null;
   url?: string | null;
   description?: unknown; // string (wiki) or ADF object
+  links?: IssueLink[]; // absent = []
   oe?: number | null;
   remaining?: number | null;
   logged?: number | null;
@@ -129,7 +136,9 @@ interface PhaseSub {
 type HoursFn = (s: number | null | undefined) => number | null;
 
 const PARENT_REVIEW_RE = /^review/i;
-const DEFAULT_CLASSIFY: ClassifyOpts = { reviewRegex: /review/i, parentReviewRegex: PARENT_REVIEW_RE, excludeRegex: /fix/i };
+const DEFAULT_CLASSIFY: ClassifyOpts = { reviewRegex: /\breview\b/i, parentReviewRegex: PARENT_REVIEW_RE, excludeRegex: /fix/i };
+// Shown on a review card whose relates-to link is missing (docs/13 §4): the card stays, the warning says why.
+const NO_IMPLEMENT_LINK: Flag = { id: 'no-implement-link', level: 'warn', text: 'Thiếu liên kết relates to tới task implement' };
 
 // Company sub-tasks of a Task Implement, in workflow order. Override with JIRA_PHASES (see parsePhases).
 const PHASES: PhaseDef[] = [
@@ -199,6 +208,11 @@ function classify(issue: RawIssue, opts: ClassifyOpts = DEFAULT_CLASSIFY): 'task
   // Container = title starts with "Review" (WM-10 — "review" mid-title is a normal task).
   const parentReviewRegex = opts.parentReviewRegex || PARENT_REVIEW_RE;
   return parentReviewRegex.test(issue.summary) && !excluded ? null : 'task';
+}
+
+// The task a review sub-task reviews: its first relates-to link that is not the review's own Task Review parent.
+function implementKeyOf(issue: RawIssue): string | null {
+  return (issue.links || []).find((l) => /relat/i.test(l.type) && l.key !== issue.parentKey)?.key || null;
 }
 
 // events.jsonl lines written before the neutral events (docs/07 section 4): Claude hook names -> neutral names.
@@ -360,6 +374,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const actionNewer = !!run && (!step || run.ts > (extra.stepAt || ''));
     const phase = pickPhase(step, phases, { action: run?.action, actionNewer });
     const isTask = type === 'task';
+    const implementKey = isTask ? null : implementKeyOf(issue);
     const reviewParent = isTask ? null : issue.parentKey || null;
     const parentIssue = reviewParent ? issuesByKey.get(reviewParent) : undefined;
     const siblings = reviewParent ? reviewSubs.get(reviewParent) || [] : [];
@@ -377,6 +392,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       phaseHint: phaseHint(phases, phase),
       reviewKind: isTask ? null : reviewKindOf(issue.summary),
       parentKey: reviewParent,
+      implementKey,
+      flags: !isTask && !implementKey ? [NO_IMPLEMENT_LINK] : [],
       proposals: isTask
         ? proposalsFor(phases, phase, {
           column,

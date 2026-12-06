@@ -44,10 +44,11 @@ test('rest adapter: active sprint, paginated issues, raw mapping, basic auth', a
   assert.equal(sprint!.name, 'Sprint 48');
   assert.equal(issues.length, 101);
   const review = issues.find((i) => i.key === 'ABC-200')!;
-  assert.deepEqual(review, { key: 'ABC-200', summary: 'Review Implement — ABC-9', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-1', url: 'https://acme.atlassian.net/browse/ABC-200', description: null, oe: null, remaining: null, logged: null, loggedTotal: null, due: null, start: null });
+  assert.deepEqual(review, { key: 'ABC-200', summary: 'Review Implement — ABC-9', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-1', url: 'https://acme.atlassian.net/browse/ABC-200', description: null, links: [], oe: null, remaining: null, logged: null, loggedTotal: null, due: null, start: null });
   assert.equal(classify(review), 'review');
   assert.equal(calls[0]!.opts.headers.Authorization!, 'Basic ' + Buffer.from('me@acme.com:t0k').toString('base64'));
   assert.match(calls[1]!.url!, /jql=assignee%20%3D%20currentUser\(\)/);
+  assert.match(calls[1]!.url!, /fields=[^&]*issuelinks/, 'the sprint query asks for issuelinks');
 });
 
 test('rest adapter: time fields fetched and mapped, custom start field', async () => {
@@ -88,6 +89,23 @@ test('toRaw: loggedTotal = aggregatetimespent (incl. subtasks), else timespent (
   assert.equal(toRaw({ key: 'A-1', fields: { timespent: 0, aggregatetimespent: 7200 } }, '').loggedTotal, 7200);
   assert.equal(toRaw({ key: 'A-1', fields: { timespent: 3600 } }, '').loggedTotal, 3600);
   assert.equal(toRaw({ key: 'A-1', fields: {} }, '').loggedTotal, null);
+});
+
+test('toRaw: issuelinks -> { type, key } from either direction; malformed entries skipped', () => {
+  const issuelinks = [
+    { type: { name: 'Relates' }, inwardIssue: { key: 'ABC-095' } },
+    { type: { name: 'Relates' }, outwardIssue: { key: 'ABC-096' } },
+    { type: { name: 'Blocks' } },
+    { type: {}, outwardIssue: { key: 'ABC-1' } },
+    { inwardIssue: { key: 'ABC-2' } },
+    null,
+  ] as unknown as { type?: { name?: string }; inwardIssue?: { key?: string }; outwardIssue?: { key?: string } }[];
+  assert.deepEqual(toRaw({ key: 'ABC-1', fields: { issuelinks } }, '').links, [
+    { type: 'Relates', key: 'ABC-095' },
+    { type: 'Relates', key: 'ABC-096' },
+  ]);
+  const bad = { key: 'ABC-2', fields: { issuelinks: 'nope' } } as unknown as Parameters<typeof toRaw>[0];
+  assert.deepEqual(toRaw(bad, '').links, [], 'wrong type -> []');
 });
 
 test('rest logWork: URL, method, headers, body, ADF comment, errors (WM-20, stubbed fetch)', async () => {

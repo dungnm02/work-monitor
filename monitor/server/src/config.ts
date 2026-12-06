@@ -223,7 +223,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // Minutes an interactive AI session may stay without a new message before the card warns (warning only).
     stallMin: Number(env.WATCH_STALL_MIN) > 0 ? Number(env.WATCH_STALL_MIN) : 20,
     classify: {
-      reviewRegex: new RegExp(env.JIRA_REVIEW_REGEX || 'review', 'i'),
+      reviewRegex: new RegExp(env.JIRA_REVIEW_REGEX || '\\breview\\b', 'i'),
       parentReviewRegex: new RegExp(env.JIRA_PARENT_REVIEW_REGEX || '^review', 'i'),
       excludeRegex: new RegExp(env.JIRA_EXCLUDE_REGEX || 'fix', 'i'),
       phases: phasesFromEnv(env.JIRA_PHASES),

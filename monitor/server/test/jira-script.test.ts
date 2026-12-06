@@ -29,6 +29,16 @@ test('getSprint: parses stdout and normalises issues', async () => {
   assert.equal(r.issues[0]!.oe, null);
 });
 
+test('getSprint: links pass through; bad entries and a wrong type are dropped', async () => {
+  const cmd = script(`process.stdout.write(JSON.stringify({ sprint: null, issues: [
+    { key: 'A-1', links: [{ type: 'Relates', key: 'A-2' }, { type: 5, key: 'A-3' }, null] },
+    { key: 'A-4', links: 'nope' },
+    { key: 'A-5' }
+  ] }));`);
+  const r = await scriptAdapter({ sprint: cmd }).getSprint();
+  assert.deepEqual(r.issues.map((i) => i.links), [[{ type: 'Relates', key: 'A-2' }], [], undefined]);
+});
+
 test('getSprint: sends {} on stdin', async () => {
   const cmd = script(`let s = ''; process.stdin.on('data', (d) => (s += d)); process.stdin.on('end', () => process.stdout.write(JSON.stringify({ sprint: { name: s }, issues: [] })));`);
   const r = await scriptAdapter({ sprint: cmd }).getSprint();

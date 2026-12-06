@@ -1,5 +1,5 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
-import type { RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import type { IssueLink, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
 import type { JiraAdapter, TransitionTarget, WorklogInput } from './index.ts';
@@ -26,9 +26,17 @@ interface JiraIssueJson {
     timespent?: number | null;
     aggregatetimespent?: number | null;
     duedate?: string | null;
+    issuelinks?: JiraLinkJson[];
     comment?: { comments?: { author?: { displayName?: string }; created?: string; body?: unknown }[] };
     [customField: string]: unknown;
   };
+}
+
+// One entry of fields.issuelinks; only a type name and one issue key are read.
+interface JiraLinkJson {
+  type?: { name?: string };
+  inwardIssue?: { key?: string };
+  outwardIssue?: { key?: string };
 }
 
 // Jira Cloud REST, auth = account email + personal API token.
@@ -92,7 +100,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       const issues: RawIssue[] = [];
       const jql = encodeURIComponent('assignee = currentUser()');
       for (let startAt = 0; ; startAt += 100) {
-        const page = await get<{ issues?: JiraIssueJson[]; total?: number }>(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}&maxResults=100&startAt=${startAt}`);
+        const page = await get<{ issues?: JiraIssueJson[]; total?: number }>(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description,issuelinks,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}&maxResults=100&startAt=${startAt}`);
         for (const it of page.issues || []) issues.push(toRaw(it, root, startField));
         if (startAt + 100 >= (page.total || 0)) break;
       }
@@ -113,6 +121,7 @@ export function toRaw(it: JiraIssueJson, root: string, startField = 'customfield
     parentKey: (f.parent && f.parent.key) || null,
     url: `${root}/browse/${it.key}`,
     description: f.description || null, // string (wiki) or ADF object — board.baLinks handles both
+    links: linksOf(f.issuelinks),
     oe: f.timeoriginalestimate ?? null,
     remaining: f.timeestimate ?? null,
     logged: f.timespent ?? null,
@@ -120,4 +129,17 @@ export function toRaw(it: JiraIssueJson, root: string, startField = 'customfield
     due: f.duedate || null,
     start: (f[startField] as string | undefined) || null,
   };
+}
+
+// Jira issuelinks -> [{ type: type.name, key: (inwardIssue ?? outwardIssue).key }], skipping malformed entries.
+function linksOf(list: unknown): IssueLink[] {
+  if (!Array.isArray(list)) return [];
+  const out: IssueLink[] = [];
+  for (const item of list) {
+    const l = item as JiraLinkJson | null;
+    const type = l && typeof l === 'object' && l.type && l.type.name;
+    const key = l && typeof l === 'object' ? ((l.inwardIssue && l.inwardIssue.key) ?? (l.outwardIssue && l.outwardIssue.key)) : undefined;
+    if (typeof type === 'string' && type && typeof key === 'string' && key) out.push({ type, key });
+  }
+  return out;
 }

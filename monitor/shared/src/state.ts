@@ -22,6 +22,10 @@ export type Phase = z.infer<typeof PhaseSchema>;
 export const ProposalSchema = z.object({ issue: z.string(), label: z.string(), to: z.string() }).passthrough();
 export type Proposal = z.infer<typeof ProposalSchema>;
 
+// A reason shown on the time chip (tooltip, and the first one in the chip text).
+export const FlagSchema = z.object({ id: z.string(), level: z.enum(['plain', 'info', 'warn', 'danger']), text: z.string() }).passthrough();
+export type Flag = z.infer<typeof FlagSchema>;
+
 // Agent docs are files (open in the doc dialog); Jira/Confluence links are external (http(s) only, checked by the UI).
 // source 'context' marks a cached task-context file (file under context/); its href is the original page, or null.
 // stale (agent docs only, server.js): the reason a based-on input changed since this doc was written (docs/09 §2.7).
@@ -36,7 +40,7 @@ export const TimeBadgeSchema = z
     text: z.string(),
     label: z.string(),
     level: z.string(),
-    flags: z.array(z.object({ id: z.string(), level: z.string(), text: z.string() }).passthrough()),
+    flags: z.array(FlagSchema),
   })
   .passthrough()
   .nullable();
@@ -57,6 +61,10 @@ export const CardSchema = z
     // Review cards only: what is reviewed (design page or PR code), and the parent Task Review.
     reviewKind: z.enum(['design', 'code']).nullish(),
     parentKey: z.string().nullish(),
+    // Review cards only: the task this review is for, from its first relates-to link (docs/13 §4); null without one.
+    implementKey: z.string().nullish(),
+    // Warnings the board computed for the card (the time chip shows them).
+    flags: z.array(FlagSchema).optional(),
     phases: z.array(PhaseSchema),
     // The task's own status on Jira (the parent in the transition dialog).
     statusCategory: z.enum(['new', 'indeterminate', 'done']).optional(),

@@ -33,6 +33,8 @@ export interface TimeCard {
   analyzed?: boolean;
   analyzerSize?: string | null;
   since?: string | null;
+  // Warnings the board already computed for the card (docs/13 §4); shown on the chip like the time ones.
+  flags?: readonly Flag[];
 }
 
 // A line of events.jsonl as the time math reads it.
@@ -144,7 +146,7 @@ export function estimateReport(cards: readonly TimeCard[], events: ReadonlyArray
   return lines.join('\n');
 }
 
-export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: { today: string; daysOff?: readonly string[]; calib?: Record<string, Calib> }): TimeBadge | null {
+function baseBadge(card: TimeCard, { today, daysOff = [], calib = {} }: { today: string; daysOff?: readonly string[]; calib?: Record<string, Calib> }): TimeBadge | null {
   if (card.column === 'done') {
     return (card.loggedTotal ?? card.logged) ? null : { text: '', label: DONE_NO_LOG, level: 'warn', flags: [{ id: 'done-no-log', level: 'warn', text: DONE_NO_LOG }] };
   }
@@ -179,6 +181,19 @@ export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: {
   const text = [hours, due != null && `hạn ${WEEKDAY_VI[dow(due)]}`].filter(Boolean).join(' · ');
   const label = [text, flags[0] && flags[0].text].filter(Boolean).join(' · ');
   return { text, label, level: flags[0]?.level ?? 'plain', flags };
+}
+
+const LEVEL_RANK: Record<Level, number> = { plain: 0, info: 1, warn: 2, danger: 3 };
+
+// The time badge plus the card's own warnings: a card with a warning but no time data still gets a chip.
+export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: { today: string; daysOff?: readonly string[]; calib?: Record<string, Calib> }): TimeBadge | null {
+  const base = baseBadge(card, { today, daysOff, calib });
+  const extra = card.flags ?? [];
+  const first = extra[0];
+  if (!first) return base;
+  if (!base) return { text: '', label: extra.map((f) => f.text).join(' · '), level: first.level, flags: [...extra] };
+  const level = [...base.flags, ...extra].reduce<Level>((worst, f) => (LEVEL_RANK[f.level] > LEVEL_RANK[worst] ? f.level : worst), base.level);
+  return { text: base.text, label: [base.label, ...extra.map((f) => f.text)].filter(Boolean).join(' · '), level, flags: [...base.flags, ...extra] };
 }
 
 export function capacity(cards: readonly TimeCard[], { today, daysOff = [] }: { today: string; daysOff?: readonly string[] }) {
