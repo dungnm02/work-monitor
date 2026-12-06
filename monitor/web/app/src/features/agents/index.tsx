@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { Agent, BoardState } from '@work-monitor/shared';
+import type { Agent, AgentBody, BoardState } from '@work-monitor/shared';
 import { useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
@@ -64,7 +64,7 @@ function AgentRow({ agent, runner, onEdit }: { agent: Agent; runner: Runner; onE
         model: next.model.trim(),
         agent: next.agent.trim(),
         enabled: next.enabled,
-      });
+      } satisfies AgentBody);
     } catch (err) {
       // Old board: the reason is toasted and the controls go back to what the server has.
       toast(err instanceof ApiError ? err.reason : 'Không lưu được agent');

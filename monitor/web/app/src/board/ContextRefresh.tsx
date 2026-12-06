@@ -1,4 +1,4 @@
-import type { BoardState, Card } from '@work-monitor/shared';
+import type { BoardState, Card, ContextRefreshBody } from '@work-monitor/shared';
 import { CARD_GHOST } from '../app/ui';
 import { postTracked } from '../features/activity/store';
 import { useBoardSelect } from '../features/run/boardSelect';
@@ -16,7 +16,14 @@ export function ContextRefresh({ card }: { card: Card }) {
       type="button"
       title="Lấy lại mô tả, comment và trang Confluence"
       disabled={card.context?.status === 'fetching'}
-      onClick={() => void postTracked(`Lấy tài liệu · ${card.key}`, '/api/context/refresh', { key: card.key }, 'Không lấy được tài liệu')}
+      onClick={() =>
+        void postTracked(
+          `Lấy tài liệu · ${card.key}`,
+          '/api/context/refresh',
+          { key: card.key } satisfies ContextRefreshBody,
+          'Không lấy được tài liệu',
+        )
+      }
       className={CARD_GHOST}
       aria-label="↻ Tài liệu"
     >

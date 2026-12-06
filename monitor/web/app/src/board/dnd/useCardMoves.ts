@@ -1,5 +1,5 @@
 import type { DragEndEvent } from '@dnd-kit/core';
-import type { Card } from '@work-monitor/shared';
+import type { Card, MoveBody } from '@work-monitor/shared';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { ApiError, postJson } from '../../api/client';
 import { useToast } from '../../app/toast';
@@ -43,7 +43,7 @@ export function useCardMoves(cards: Card[]) {
     async (key: string, column: string) => {
       setOverrides((prev) => ({ ...prev, [key]: { column, settled: false } }));
       try {
-        await postJson('/api/move', { key, column });
+        await postJson('/api/move', { key, column } satisfies MoveBody);
         setOverrides((prev) => (prev[key]?.column === column ? { ...prev, [key]: { column, settled: true } } : prev));
       } catch (err) {
         // Only this move's override is dropped: a newer move of the same card keeps its own.

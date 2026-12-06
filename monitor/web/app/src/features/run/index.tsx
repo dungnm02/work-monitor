@@ -1,5 +1,5 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import type { BoardState, Card } from '@work-monitor/shared';
+import type { BoardState, Card, KeyBody, RunBody } from '@work-monitor/shared';
 import { Fragment, type ReactNode, useState } from 'react';
 import { useDialogActions } from '../../app/dialog';
 import { Diff, Editor, Log, Play, Stop } from '../../app/icons';
@@ -83,7 +83,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
     tracked(
       `Chạy ${request.action} · ${key}`,
       '/api/run',
-      { key, action: request.action, note, session: request.session, branch },
+      { key, action: request.action, note, session: request.session, branch } satisfies RunBody,
       'Không chạy được agent',
       { kind: 'run', key },
     );
@@ -105,7 +105,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       {editor && (
         <Btn
           title="Mở worktree bằng RUNNER_EDITOR"
-          onClick={() => tracked(`Mở editor · ${key}`, '/api/open-editor', { key }, 'Không mở được editor')}
+          onClick={() => tracked(`Mở editor · ${key}`, '/api/open-editor', { key } satisfies KeyBody, 'Không mở được editor')}
         >
           <Editor />
           Editor
@@ -125,7 +125,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   if (card.running) {
     return (
       <>
-        <Btn onClick={() => tracked(`Huỷ agent · ${key}`, '/api/cancel', { key }, 'Không huỷ được')}>
+        <Btn onClick={() => tracked(`Huỷ agent · ${key}`, '/api/cancel', { key } satisfies KeyBody, 'Không huỷ được')}>
           <Stop />
           Huỷ
         </Btn>

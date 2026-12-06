@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import type { SkillBody } from '@work-monitor/shared';
 import { useId, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { CloseButton } from '../../app/CloseButton';
@@ -72,8 +73,8 @@ function SkillForm({ skill }: { skill: SkillData }) {
       version: skill.version,
       description,
       preamble,
-      sections: skill.sections.map((s, i) => ({ heading: s.heading, body: s.locked ? s.body : bodies[i] })),
-    };
+      sections: skill.sections.map((s, i) => ({ heading: s.heading, body: s.locked ? s.body : (bodies[i] as string) })),
+    } satisfies SkillBody;
     try {
       await postJson('/api/skill', body);
       toast(`Đã lưu ${skill.name}`, { ok: true });

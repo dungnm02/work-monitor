@@ -37,7 +37,7 @@ npm start            # rồi mở http://localhost:4317/
 
 - `npm start` tự build khi chưa có `monitor/web/dist` (cần `node_modules`; thiếu thì in lệnh `npm ci && npm run build` và thoát).
 - Bản build cũ hơn mã nguồn (thường sau `git pull`): server vẫn chạy bản đang có và in cảnh báo. Chạy `npm run build` để cập nhật. `npm run doctor` báo mục `Web build`.
-- Khi sửa giao diện mới: `npm run dev` build lại web khi đổi mã, và khởi động lại server khi đổi `monitor/server.js`.
+- Khi sửa giao diện mới: `npm run dev` build lại web khi đổi mã, và khởi động lại server khi đổi mã trong `monitor/server/src/`.
 
 ## Tự chạy khi mở máy (Windows)
 
@@ -163,7 +163,12 @@ Board lấy: sprint **active** của board đó · issue **giao cho bạn** · t
 
 ```
 monitor/
-  server.js            web server + SSE + API (/api/state, /api/stream, /api/move, /api/days-off, /api/refresh)
+  server.js            lối vào: chạy server/src/main.ts (TypeScript; tự thêm cờ --experimental-strip-types)
+  server/src/main.ts   khởi động: đọc config, tạo app, lắng nghe 127.0.0.1, bật poll và watcher
+  server/src/config.ts mọi biến môi trường của server, đọc một lần thành Config
+  server/src/http/     app, bảo mật Host/token/Origin, static, SSE, route table, đọc body (zod)
+  server/src/routes/   route theo nhóm: state, docs, runs, jira, agents, context, report, days-off, pr-branches
+  shared/src/api.ts    schema zod của body các POST (dùng chung với web)
   web/app/             giao diện mới (React + Vite), build vào web/dist
   legacy/index.html    giao diện cũ (1 file), chạy ở /legacy đến khi bỏ
   server/src/board/board.ts  logic thuần: cột, WIP, ưu tiên — có test

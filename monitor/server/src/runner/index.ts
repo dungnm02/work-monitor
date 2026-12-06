@@ -2,12 +2,9 @@
 import crypto from 'node:crypto';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
 import { commitAll } from '../docs/doc-history.ts';
-import { contextRoot } from '../context/task-context.ts';
 import { HARNESSES, QUERY, getHarness } from '../../../lib/harnesses/index.js';
 import { childEnv } from '../../../lib/harnesses/shared.js';
 import type { AdapterRun, SpawnSpec } from '../../../lib/harnesses/shared.js';
@@ -28,7 +25,7 @@ export { editorCommand, editorEnv } from './editor.ts';
 export { usageLimit } from './usage.ts';
 export { copyLocalFiles, ensureWorktree, slugify, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
 
-const RUNNER_DIR = path.dirname(fileURLToPath(import.meta.url));
+export { runnerConfigFromEnv } from '../config.ts';
 
 export interface RunnerConfig {
   repo: string;
@@ -131,11 +128,6 @@ interface RunState {
   sentChars: number;
 }
 
-// Minutes from env: non-positive, NaN or empty -> the default.
-const positiveOr = (v: string | undefined, dflt: number): number => {
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : dflt;
-};
 
 export function createRunner({ config, appendEvent, onChange = () => {}, commandFor = harnessCommand, now = () => Date.now() }: CreateRunnerOptions) {
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
@@ -449,39 +441,5 @@ export function createRunner({ config, appendEvent, onChange = () => {}, command
     diff,
     diffAsync,
     openEditor,
-  };
-}
-
-export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RunnerConfig | null {
-  if (!env.RUNNER_REPO) return null;
-  const repo = path.resolve(env.RUNNER_REPO);
-  return {
-    repo,
-    base: env.RUNNER_BASE_BRANCH || 'main',
-    worktreeRoot: path.resolve(env.RUNNER_WORKTREE_ROOT || path.join(path.dirname(repo), path.basename(repo) + '-worktrees')),
-    // Claude Code by default (home); the company laptop sets RUNNER_HARNESS=gemini.
-    harness: env.RUNNER_HARNESS || 'claude',
-    // Same harness, fresh headless session, unless a second harness is configured for cross-review.
-    reviewHarness: env.RUNNER_REVIEW_HARNESS || env.RUNNER_HARNESS || 'claude',
-    // Repo root is four levels up from runner/ (src, server, monitor, root).
-    skillsDir: path.resolve(env.RUNNER_SKILLS_DIR || path.join(RUNNER_DIR, '..', '..', '..', '..', '.agents', 'skills')),
-    // Untracked / gitignored rule and skill files of RUNNER_REPO, copied into each task worktree before every run.
-    localFiles: (env.RUNNER_LOCAL_FILES || '').split(/\s+/).filter(Boolean),
-    // Comma-separated: tool patterns contain spaces, e.g. "Bash(npm test *),WebFetch".
-    extraTools: (env.RUNNER_EXTRA_TOOLS || '').split(',').map((t) => t.trim()).filter(Boolean),
-    // Same var the Jira adapter uses; tells the analyzer which site to read the issue from.
-    jiraBase: env.JIRA_BASE_URL || null,
-    // Task context cache: copied into each task worktree before a run (WORK_MONITOR_CONTEXT_DIR overrides, for tests).
-    contextRoot: contextRoot(env),
-    editor: env.RUNNER_EDITOR || 'code',
-    // Comma-separated git pathspec globs hidden from every diff; .agent-work is always hidden (diffExcludes).
-    diffIgnore: (env.DIFF_IGNORE || '').split(',').map((p) => p.trim()).filter((p) => p && !p.startsWith(':')),
-    // Per-agent harness / model / enabled, set from the board's ⚙ Agents dialog.
-    agentsFile: path.resolve(env.RUNNER_AGENTS_FILE || path.join(os.homedir(), '.work-monitor', 'agents.json')),
-    // OpenCode only: --auto approves everything its config does not explicitly deny.
-    opencodeAuto: env.RUNNER_OPENCODE_AUTO === '1',
-    // Silent for this many minutes -> the board warns (never kills). Hard timeout -> the run is killed.
-    silentMin: positiveOr(env.RUNNER_SILENT_MIN, 10),
-    timeoutMin: positiveOr(env.RUNNER_TIMEOUT_MIN, 60),
   };
 }

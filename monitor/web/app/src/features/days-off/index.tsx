@@ -1,4 +1,4 @@
-import type { Capacity } from '@work-monitor/shared';
+import type { Capacity, DaysOffBody } from '@work-monitor/shared';
 import { useState } from 'react';
 import { ApiError, postJson } from '../../api/client';
 
@@ -25,7 +25,7 @@ export function DaysOff({ cap }: { cap: Capacity }) {
     setOptimistic({ serverKey, days: next });
     setError(null);
     try {
-      await postJson('/api/days-off', { days: next });
+      await postJson('/api/days-off', { days: next } satisfies DaysOffBody);
     } catch (err) {
       setOptimistic(null);
       setError(err instanceof ApiError ? err.reason : 'Không lưu được ngày nghỉ');

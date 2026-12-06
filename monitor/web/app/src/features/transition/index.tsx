@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import type { BoardState } from '@work-monitor/shared';
+import type { BoardState, TransitionBody, TransitionTarget } from '@work-monitor/shared';
 import { useRef, useState } from 'react';
 import { ApiError, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
@@ -92,7 +92,10 @@ export function TransitionDialog({ request }: DialogProps<'transition'>) {
     setBusy(true);
     setOutcome(null);
     try {
-      const reply = await postJson<Reply>('/api/transition', { key, items: list.map(({ issue, to }) => ({ issue, to })) });
+      const reply = await postJson<Reply>('/api/transition', {
+        key,
+        items: list.map(({ issue, to }) => ({ issue, to: to as TransitionTarget })),
+      } satisfies TransitionBody);
       setOutcome(outcomeOf(list, reply));
     } catch (err) {
       // An answer with an error status (ApiError) is safe to resend. No answer (timeout / dropped) is not.

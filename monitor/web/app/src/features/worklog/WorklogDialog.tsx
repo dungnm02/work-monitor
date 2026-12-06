@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { WorklogBody } from '@work-monitor/shared';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
@@ -114,7 +115,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
       hours: Number(form.hours),
       remaining: form.remaining === '' ? null : Number(form.remaining),
       comment: form.comment,
-    };
+    } satisfies WorklogBody;
     const label = `${body.target}${body.target !== key ? ` (${key})` : ''}`;
     setSending(true);
     setError(null);

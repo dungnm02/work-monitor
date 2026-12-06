@@ -1,0 +1,91 @@
+// Request bodies of the board's POST routes. The server parses them (server/src/http/body.ts) and answers 400
+// with the Vietnamese reason given here; the web types its calls with the inferred types.
+import { z } from 'zod';
+
+export const INVALID_BODY = 'Dữ liệu không hợp lệ';
+export const KEY_REASON = 'Mã task không hợp lệ';
+export const DAYS_OFF_REASON = 'Ngày nghỉ không hợp lệ (T2–T6 của tuần này)';
+export const DATE_REASON = 'Ngày phải từ thứ Hai tuần này đến hôm nay';
+export const HOURS_REASON = 'Số giờ phải > 0 và ≤ 12';
+export const REMAINING_REASON = 'Remaining phải từ 0 đến 999 giờ';
+export const COMMENT_REASON = 'Comment không hợp lệ';
+export const SUB_TASK_REASON = 'Sub-task không thuộc thẻ này';
+const ITEMS_REASON = 'Cần từ 1 đến 10 sub-task';
+const TARGET_REASON = 'Trạng thái đích không hợp lệ';
+const ENABLED_REASON = 'Trạng thái bật/tắt phải là true hoặc false';
+const DESCRIPTION_REASON = 'Mô tả phải từ 1 đến 1024 ký tự, một dòng';
+const PREAMBLE_REASON = 'Lời dặn chung: nội dung không hợp lệ';
+
+export const MoveBody = z.object({
+  key: z.string({ error: INVALID_BODY }),
+  column: z.string({ error: INVALID_BODY }),
+}, { error: INVALID_BODY });
+
+export const DaysOffBody = z.object({
+  days: z.array(z.string({ error: DAYS_OFF_REASON }), { error: DAYS_OFF_REASON }),
+}, { error: DAYS_OFF_REASON });
+
+export const WorklogBody = z.object({
+  key: z.string({ error: KEY_REASON }),
+  date: z.string({ error: DATE_REASON }),
+  target: z.string({ error: SUB_TASK_REASON }).nullish(),
+  hours: z.number({ error: HOURS_REASON }),
+  remaining: z.union([z.number({ error: REMAINING_REASON }), z.literal('', { error: REMAINING_REASON })], { error: REMAINING_REASON }).nullish(),
+  comment: z.string({ error: COMMENT_REASON }).nullish(),
+}, { error: KEY_REASON });
+
+// The Jira status categories a sub-task may move to (the board's transition dialog offers only these two).
+export const TRANSITION_TARGETS = ['indeterminate', 'done'] as const;
+export type TransitionTarget = (typeof TRANSITION_TARGETS)[number];
+
+export const TransitionBody = z.object({
+  key: z.string({ error: KEY_REASON }),
+  items: z.array(
+    z.object({
+      issue: z.string({ error: SUB_TASK_REASON }),
+      to: z.enum(TRANSITION_TARGETS, { error: TARGET_REASON }),
+    }, { error: SUB_TASK_REASON }),
+    { error: ITEMS_REASON },
+  ).min(1, { error: ITEMS_REASON }).max(10, { error: ITEMS_REASON }),
+}, { error: KEY_REASON });
+
+export const ContextRefreshBody = z.object({ key: z.string({ error: KEY_REASON }) }, { error: KEY_REASON });
+
+export const RunBody = z.object({
+  key: z.string({ error: INVALID_BODY }),
+  action: z.string({ error: INVALID_BODY }),
+  note: z.string({ error: INVALID_BODY }).nullish(),
+  session: z.string({ error: INVALID_BODY }).optional(),
+  branch: z.string({ error: INVALID_BODY }).nullish(),
+}, { error: INVALID_BODY });
+
+export const KeyBody = z.object({ key: z.string({ error: INVALID_BODY }) }, { error: INVALID_BODY });
+
+export const AgentBody = z.object({
+  name: z.string({ error: INVALID_BODY }),
+  harness: z.string({ error: INVALID_BODY }).nullish(),
+  model: z.string({ error: INVALID_BODY }).nullish(),
+  agent: z.string({ error: INVALID_BODY }).nullish(),
+  enabled: z.boolean({ error: ENABLED_REASON }),
+}, { error: INVALID_BODY });
+
+export const SkillBody = z.object({
+  name: z.string({ error: INVALID_BODY }),
+  version: z.string({ error: INVALID_BODY }),
+  description: z.string({ error: DESCRIPTION_REASON }),
+  preamble: z.string({ error: PREAMBLE_REASON }).optional(),
+  sections: z.array(z.object({
+    heading: z.string({ error: INVALID_BODY }),
+    body: z.string({ error: INVALID_BODY }),
+  }, { error: INVALID_BODY })).optional(),
+}, { error: INVALID_BODY });
+
+export type MoveBody = z.infer<typeof MoveBody>;
+export type DaysOffBody = z.infer<typeof DaysOffBody>;
+export type WorklogBody = z.infer<typeof WorklogBody>;
+export type TransitionBody = z.infer<typeof TransitionBody>;
+export type ContextRefreshBody = z.infer<typeof ContextRefreshBody>;
+export type RunBody = z.infer<typeof RunBody>;
+export type KeyBody = z.infer<typeof KeyBody>;
+export type AgentBody = z.infer<typeof AgentBody>;
+export type SkillBody = z.infer<typeof SkillBody>;

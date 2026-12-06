@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { WorklogBody } from '@work-monitor/shared';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, getJson, postJson } from '../../api/client';
 import { CloseButton } from '../../app/CloseButton';
@@ -85,7 +86,7 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
           hours: Number(row.hours),
           remaining: null,
           comment: row.comment,
-        });
+        } satisfies WorklogBody);
         const text = [reply.queued ? 'Đã xếp hàng' : '✓ Đã log', reply.warning].filter(Boolean).join(' · ');
         setRow(item.key, { checked: false, status: { tone: 'ok', text } });
       } catch (err) {

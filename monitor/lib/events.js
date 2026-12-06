@@ -5,8 +5,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-function eventsPath() {
-  return process.env.WORK_MONITOR_EVENTS || path.join(os.homedir(), '.work-monitor', 'events.jsonl');
+/** @param {NodeJS.ProcessEnv} [env] */
+function eventsPath(env = process.env) {
+  return env.WORK_MONITOR_EVENTS || path.join(os.homedir(), '.work-monitor', 'events.jsonl');
 }
 
 /**

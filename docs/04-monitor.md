@@ -147,7 +147,7 @@ flowchart LR
   J[Jira adapter<br/>mock / REST] -->|poll| SV
   H[Claude Code hooks<br/>monitor/hooks/] -->|append| E[(~/.work-monitor/events.jsonl)]
   S[Skill status.jsonl<br/>M3] -->|append| E
-  E -->|watch| SV[Board server<br/>monitor/server.js]
+  E -->|watch| SV[Board server<br/>monitor/server/src/main.ts]
   SV -->|SSE| B[Trình duyệt localhost]
   B -->|kéo thẻ| SV
   SV -->|append| E

@@ -1,32 +1,40 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const http = require('http');
-const os = require('os');
-const path = require('path');
-const { spawn, execFileSync } = require('child_process');
-const { freePort } = require('./free-port');
+import test, { type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import type { AddressInfo } from 'node:net';
+import { freePort } from '../../test/free-port.js';
+import { commitAll, ensureRepo } from '../src/docs/doc-history.ts';
+import { localDate, logDates } from '../src/board/time.ts';
+import { ACTIONS } from '../src/runner/index.ts';
 
-const SERVER = path.join(__dirname, '..', 'server.js');
+const SERVER = path.join(import.meta.dirname, '..', '..', 'server.js');
 // Needed once server.js loads TypeScript modules (V2+); harmless before.
 const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
 // Task context cache: every spawned server writes here, never to ~/.work-monitor.
 const CONTEXT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
 
+// A board reply read as JSON (a JSON boundary): the assertions check its fields, so the test does not type each one.
+async function jsonOf(res: Response): Promise<any> {
+  return res.json();
+}
+
 // Polls until the spawned server answers GET /api/state with 200 (the port is up), then returns the state. A fixed
 // delay flaked under parallel load; this waits as long as the server needs, up to 10 s, and fails if it exited.
-async function waitForServer(base, child, timeoutMs = 10000) {
+async function waitForServer(base: string, child: ChildProcess, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
   let lastError = '';
   while (Date.now() < deadline) {
     if (child.exitCode !== null) assert.fail(`server exited with code ${child.exitCode} before it answered`);
     try {
       const res = await fetch(`${base}/api/state`);
-      if (res.ok) return await res.json();
+      if (res.ok) return await jsonOf(res);
       lastError = `HTTP ${res.status}`;
     } catch (err) {
-      lastError = err.message;
+      lastError = (err as Error).message;
     }
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -53,29 +61,29 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   await waitForServer(base, child);
 
   // The mock adapter caches a context per card in the background: the cached docs replace the BA links.
-  const cached = async (key) => {
+  const cached = async (key: string) => {
     for (let i = 0; i < 100; i++) {
-      const c = (await (await fetch(`${base}/api/state`)).json()).cards.find((x) => x.key === key);
-      if (c.docs.some((d) => d.file === 'context/jira.md')) return c;
+      const c = (await jsonOf(await fetch(`${base}/api/state`))).cards.find((x: any) => x.key === key);
+      if (c.docs.some((d: any) => d.file === 'context/jira.md')) return c;
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.fail(`${key}: context not cached`);
   };
   const card = await cached('ABC-101');
-  assert.deepEqual(card.docs.map((d) => d.label), ['Jira', 'Đặc tả luồng đăng nhập', 'Trang bị khoá', 'Ghi chú thiết kế sub-task', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
-  assert.deepEqual((await cached('ABC-102')).docs.map((d) => d.label), ['Jira'], 'empty cached context: no BA link, no agent docs (no event cwd)');
+  assert.deepEqual(card.docs.map((d: any) => d.label), ['Jira', 'Đặc tả luồng đăng nhập', 'Trang bị khoá', 'Ghi chú thiết kế sub-task', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
+  assert.deepEqual((await cached('ABC-102')).docs.map((d: any) => d.label), ['Jira'], 'empty cached context: no BA link, no agent docs (no event cwd)');
 
-  const doc = async (key, file) => {
+  const doc = async (key: string, file: string) => {
     const res = await fetch(`${base}/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}`);
-    return [res.status, await res.text()];
+    return [res.status, await res.text()] as const;
   };
   assert.deepEqual(await doc('ABC-101', 'analysis.md'), [200, 'content of analysis.md']);
-  for (const [key, file] of [['ABC-101', '../../secret.md'], ['ABC-101', path.join(repo, 'secret.md')], ['ABC-101', 'status.jsonl'], ['ABC-101', 'runs/x.md'], ['ABC-102', 'other.md'], ['../ABC-102', 'other.md']]) {
+  for (const [key, file] of [['ABC-101', '../../secret.md'], ['ABC-101', path.join(repo, 'secret.md')], ['ABC-101', 'status.jsonl'], ['ABC-101', 'runs/x.md'], ['ABC-102', 'other.md'], ['../ABC-102', 'other.md']] as [string, string][]) {
     assert.equal((await doc(key, file))[0], 404, `${key} ${file}`);
   }
 
   // DNS rebinding: a foreign Host header is refused on GET and POST.
-  const status = (method, host) => new Promise((resolve, reject) => {
+  const status = (method: string, host: string) => new Promise<number | undefined>((resolve, reject) => {
     http.request({ host: '127.0.0.1', port, method, path: '/api/doc?key=ABC-101&file=analysis.md', headers: { Host: host } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject).end();
   });
   assert.equal(await status('GET', 'evil.example:' + port), 403);
@@ -84,12 +92,11 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
 });
 
 test('doc history API + stale flag: rev, versions, diff, bad sha, context/ excluded, unknown file (docs/09 §3)', async (t) => {
-  const { ensureRepo, commitAll } = require('../server/src/docs/doc-history.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-doc-'));
   const repo = path.join(tmp, 'repo');
   const work = path.join(repo, '.agent-work', 'ABC-101');
   ensureRepo(work);
-  const write = (f, text) => fs.writeFileSync(path.join(work, f), text);
+  const write = (f: string, text: string) => fs.writeFileSync(path.join(work, f), text);
   write('analysis.md', '# analysis v1\n');
   const a1 = commitAll(work, 'manual edits');
   write('design.md', `<!-- based-on: analysis.md@${a1} -->\n# design v1\n`);
@@ -100,11 +107,11 @@ test('doc history API + stale flag: rev, versions, diff, bad sha, context/ exclu
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
   const { base, card } = await startMock(t, events, { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
-  const get = async (p) => {
+  const get = async (p: string) => {
     const res = await fetch(base + p);
-    return [res.status, await res.text()];
+    return [res.status, await res.text()] as const;
   };
-  const waitFor = async (check) => {
+  const waitFor = async (check: (c: any) => any) => {
     for (let i = 0; i < 100; i++) {
       const c = await card('ABC-101');
       const out = check(c);
@@ -115,10 +122,10 @@ test('doc history API + stale flag: rev, versions, diff, bad sha, context/ exclu
   };
 
   // The doc chip carries the stale reason: design.md is based on analysis v1, the newest analysis commit is v2.
-  await waitFor((c) => c && c.docs.some((d) => d.file === 'design.md'));
+  await waitFor((c: any) => c && c.docs.some((d: any) => d.file === 'design.md'));
   let c = await card('ABC-101');
-  assert.equal(c.docs.find((d) => d.file === 'design.md').stale, 'dựa trên analysis.md cũ');
-  assert.equal(c.docs.find((d) => d.file === 'analysis.md').stale, undefined, 'no based-on line -> no flag');
+  assert.equal(c.docs.find((d: any) => d.file === 'design.md').stale, 'dựa trên analysis.md cũ');
+  assert.equal(c.docs.find((d: any) => d.file === 'analysis.md').stale, undefined, 'no based-on line -> no flag');
 
   // One old revision of an agent doc.
   assert.deepEqual(await get(`/api/doc?key=ABC-101&file=design.md&rev=${d1}`), [200, '<!-- based-on: analysis.md@' + a1 + ' -->\n# design v1\n']);
@@ -130,7 +137,7 @@ test('doc history API + stale flag: rev, versions, diff, bad sha, context/ exclu
   const [vc, vtext] = await get('/api/doc/versions?key=ABC-101&file=design.md');
   assert.equal(vc, 200);
   const versions = JSON.parse(vtext);
-  assert.deepEqual(versions.map(({ sha, n, message }) => ({ sha, n, message })), [{ sha: d1, n: 1, message: 'run 1 · design · needs-human' }]);
+  assert.deepEqual(versions.map(({ sha, n, message }: any) => ({ sha, n, message })), [{ sha: d1, n: 1, message: 'run 1 · design · needs-human' }]);
   assert.ok(versions[0].at, 'commit date');
   assert.deepEqual(JSON.parse((await get('/api/doc/versions?key=ABC-101&file=design.md&skip=1'))[1]), []);
   assert.equal((await get('/api/doc/versions?key=ABC-101&file=nope.md'))[0], 404, 'unknown file');
@@ -149,7 +156,7 @@ test('doc history API + stale flag: rev, versions, diff, bad sha, context/ exclu
   assert.deepEqual(JSON.parse(ubody), { ok: false, reason: 'Không có phiên bản này' });
 
   // context/ has its own cache and no history: 400 on every versioned route.
-  const ctx = await waitFor((x) => x && x.docs.some((d) => d.file === 'context/jira.md'));
+  const ctx = await waitFor((x: any) => x && x.docs.some((d: any) => d.file === 'context/jira.md'));
   assert.ok(ctx);
   for (const p of [
     `/api/doc?key=ABC-101&file=context/jira.md&rev=${d1}`,
@@ -159,7 +166,7 @@ test('doc history API + stale flag: rev, versions, diff, bad sha, context/ exclu
     assert.equal((await get(p))[0], 400, p);
   }
   c = await card('ABC-101');
-  assert.equal(c.docs.find((d) => d.file === 'context/jira.md').stale, undefined, 'context docs carry no stale flag');
+  assert.equal(c.docs.find((d: any) => d.file === 'context/jira.md').stale, undefined, 'context docs carry no stale flag');
 });
 
 test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', async (t) => {
@@ -175,24 +182,24 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
-  const getState = async () => (await fetch(`${base}/api/state`)).json();
+  const getState = async () => jsonOf(await fetch(`${base}/api/state`));
   let state = await waitForServer(base, child);
 
-  const card = (key) => state.cards.find((c) => c.key === key);
+  const card = (key: any) => state.cards.find((c: any) => c.key === key);
   assert.equal(card('ABC-101').analyzed, true);
   assert.equal(card('ABC-102').analyzed, false);
   assert.equal(card('ABC-104').time, null, 'Done card has no badge');
   assert.ok(card('ABC-101').time, 'card with OE has a badge');
   for (const k of ['week', 'hours', 'warnings']) assert.ok(k in state.capacity, k);
 
-  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/legacy')).text())[1];
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/legacy')).text())![1]!;
   // http.request: sets Origin by hand, like the page's own origin.
-  const post = (body, headers = {}) => new Promise((resolve, reject) => {
+  const post = (body: any, headers: Record<string, string> = {}) => new Promise<[number, any]>((resolve, reject) => {
     const data = JSON.stringify(body);
     http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/days-off', headers: { 'Content-Type': 'application/json', Origin: base, 'Content-Length': Buffer.byteLength(data), ...headers } }, (res) => {
       let text = '';
-      res.on('data', (c) => { text += c; });
-      res.on('end', () => resolve([res.statusCode, JSON.parse(text)]));
+      res.on('data', (c: any) => { text += c; });
+      res.on('end', () => resolve([res.statusCode as number, JSON.parse(text)]));
     }).on('error', reject).end(data);
   });
   const monday = state.capacity.week;
@@ -212,7 +219,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
 });
 
 // WM-20 helpers: spawn a mock-Jira server (never the real Jira), wait for it, read the page token.
-async function startMock(t, events, extra = {}) {
+async function startMock(t: TestContext, events: string, extra: Record<string, string> = {}) {
   const port = await freePort();
   const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
@@ -220,22 +227,21 @@ async function startMock(t, events, extra = {}) {
   const base = `http://127.0.0.1:${port}`;
   const state = await waitForServer(base, child);
   const html = await (await fetch(base + '/legacy')).text();
-  const token = /const TOKEN = '([0-9a-f]+)'/.exec(html)[1];
-  const post = (p, body, headers = { 'X-WM-Token': token }) => new Promise((resolve, reject) => {
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(html)![1]!;
+  const post = (p: string, body: any, headers: Record<string, string> = { 'X-WM-Token': token }) => new Promise<[number, any]>((resolve, reject) => {
     const data = JSON.stringify(body);
     http.request({ host: '127.0.0.1', port, method: 'POST', path: p, headers: { 'Content-Type': 'application/json', Origin: base, 'Content-Length': Buffer.byteLength(data), ...headers } }, (res) => {
       let text = '';
-      res.on('data', (c) => { text += c; });
-      res.on('end', () => resolve([res.statusCode, JSON.parse(text)]));
+      res.on('data', (c: any) => { text += c; });
+      res.on('end', () => resolve([res.statusCode as number, JSON.parse(text)]));
     }).on('error', reject).end(data);
   });
-  const card = async (key) => (await (await fetch(`${base}/api/state`)).json()).cards.find((c) => c.key === key);
+  const card = async (key: any) => (await jsonOf(await fetch(`${base}/api/state`))).cards.find((c: any) => c.key === key);
   return { base, html, post, card };
 }
 
 // shortcut: these date cases can flake if the run crosses midnight.
 test('log work: guard, validation, mock log, event, draft, page injection (WM-20)', async (t) => {
-  const { localDate, logDates } = require('../server/src/board/time.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
@@ -246,9 +252,9 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.ok(!html.includes('/*__WM_PROMPT__*/'), 'placeholder replaced');
 
   const today = localDate(new Date());
-  const shift = (day, n) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return localDate(d); };
+  const shift = (day: string, n: number) => { const d = new Date(`${day}T12:00:00`); d.setDate(d.getDate() + n); return localDate(d); };
   const tomorrow = shift(today, 1);
-  const beforeMonday = shift(logDates(today)[0], -1);
+  const beforeMonday = shift(logDates(today)[0] as string, -1);
   const ok = { key: 'ABC-105', date: today, hours: 1.5, remaining: 2, comment: 'x' };
 
   assert.equal((await post('/api/worklog', ok, {}))[0], 403, 'no token');
@@ -259,7 +265,7 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
     ['remaining −1', { ...ok, remaining: -1 }], ['remaining 1000', { ...ok, remaining: 1000 }],
     ['comment not a string', { ...ok, comment: 5 }], ['comment > 4000', { ...ok, comment: 'x'.repeat(4001) }],
     ['null body', null],
-  ]) {
+  ] as [string, unknown][]) {
     const [code, out] = await post('/api/worklog', body);
     assert.equal(code, 400, name);
     assert.equal(out.ok, false, name);
@@ -281,7 +287,7 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.deepEqual(await post('/api/worklog', { ...ok, hours: 0.25, remaining: '', comment: undefined }), [200, { ok: true }], "remaining '' → auto");
 
   assert.deepEqual(await post('/api/worklog', { ...ok, hours: 0.25, remaining: 1, comment: 'lower' }), [200, { ok: true }]);
-  const last = JSON.parse(fs.readFileSync(events, 'utf8').trim().split('\n').pop());
+  const last = JSON.parse(fs.readFileSync(events, 'utf8').trim().split('\n').pop() as string);
   assert.deepEqual([last.remainingMinutes, last.reason], [60, undefined], 'remaining set to the auto value or lower → no reason');
   const report = await (await fetch(`${base}/api/report`)).text();
   assert.match(report, /^Báo cáo estimate/);
@@ -289,7 +295,7 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   assert.match(report, new RegExp(`· ${today}: tăng remaining lên 2h — x`));
   assert.doesNotMatch(report, /lower/);
 
-  const draft = await (await fetch(`${base}/api/worklog-draft?key=ABC-105`)).json();
+  const draft = await jsonOf(await fetch(`${base}/api/worklog-draft?key=ABC-105`));
   assert.equal(draft.ok, true);
   assert.deepEqual(draft.dates, logDates(today));
   assert.equal(draft.date, today);
@@ -298,7 +304,7 @@ test('log work: guard, validation, mock log, event, draft, page injection (WM-20
   for (const q of ['key=abc', 'key=ZZZ-1', `key=ABC-105&date=${tomorrow}`, `key=ABC-105&date=${beforeMonday}`]) {
     const res = await fetch(`${base}/api/worklog-draft?${q}`);
     assert.equal(res.status, 400, q);
-    assert.ok((await res.json()).reason, q);
+    assert.ok((await jsonOf(res)).reason, q);
   }
   assert.equal((await card('ABC-104')).time, null, 'logged Done card has no badge');
 });
@@ -308,7 +314,6 @@ test('log work: the Jira write succeeded but the event cannot be written → 200
   const events = path.join(tmp, 'events-dir');
   fs.mkdirSync(events); // readEvents → [], appendEvent throws
   const { post, card } = await startMock(t, events);
-  const { localDate } = require('../server/src/board/time.ts');
   const [code, out] = await post('/api/worklog', { key: 'ABC-105', date: localDate(new Date()), hours: 1 });
   assert.equal(code, 200);
   assert.equal(out.ok, true);
@@ -317,7 +322,6 @@ test('log work: the Jira write succeeded but the event cannot be written → 200
 });
 
 test('log work: targets = the card or its phase sub-tasks, default = current phase (Part B)', async (t) => {
-  const { localDate } = require('../server/src/board/time.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
@@ -325,11 +329,11 @@ test('log work: targets = the card or its phase sub-tasks, default = current pha
   const today = localDate(new Date());
 
   // ABC-101: Implement (ABC-109) is In Progress, so it is the current phase.
-  const draft = await (await fetch(`${base}/api/worklog-draft?key=ABC-101`)).json();
+  const draft = await jsonOf(await fetch(`${base}/api/worklog-draft?key=ABC-101`));
   assert.equal(draft.target, 'ABC-109');
-  assert.deepEqual(draft.targets.map((x) => x.key), ['ABC-101', 'ABC-106', 'ABC-108', 'ABC-109', 'ABC-114']);
+  assert.deepEqual(draft.targets.map((x: any) => x.key), ['ABC-101', 'ABC-106', 'ABC-108', 'ABC-109', 'ABC-114']);
   assert.equal(draft.targets[0].label, 'Task (cha)');
-  const impl = draft.targets.find((x) => x.key === 'ABC-109');
+  const impl = draft.targets.find((x: any) => x.key === 'ABC-109');
   assert.deepEqual([impl.oe, impl.logged, impl.remaining], [4, 2, 2]);
 
   // A target sub-task: the adapter gets its key, the event keeps the parent as task and names the sub-task in issue.
@@ -337,7 +341,7 @@ test('log work: targets = the card or its phase sub-tasks, default = current pha
   let lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map(({ task, issue, minutes }) => ({ task, issue, minutes })), [{ task: 'ABC-101', issue: 'ABC-114', minutes: 30 }]);
   const after = await card('ABC-101');
-  assert.equal(after.phases.find((p) => p.key === 'ABC-114').logged, 0.5, 'the mock logged on the sub-task');
+  assert.equal(after.phases.find((p: any) => p.key === 'ABC-114').logged, 0.5, 'the mock logged on the sub-task');
   assert.equal(after.logged, 6, 'the parent logged is unchanged');
 
   // The card itself: no issue field, the parent is logged.
@@ -375,7 +379,7 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
   t.after(() => child.kill());
   const state = await waitForServer(`http://127.0.0.1:${port}`, child);
   assert.equal(state.runner.enabled, true);
-  assert.deepEqual(state.cards.find((c) => c.key === 'ABC-101').resumable, ['analyze']);
+  assert.deepEqual(state.cards.find((c: any) => c.key === 'ABC-101').resumable, ['analyze']);
 });
 
 test('vendor: only the listed diff2html files are served (WM-25)', async (t) => {
@@ -383,7 +387,7 @@ test('vendor: only the listed diff2html files are served (WM-25)', async (t) => 
   const { base } = await startMock(t, path.join(tmp, 'events.jsonl'));
   const js = await fetch(base + '/vendor/diff2html.min.js');
   assert.equal(js.status, 200);
-  assert.match(js.headers.get('content-type'), /javascript/);
+  assert.match(js.headers.get('content-type') ?? '', /javascript/);
   assert.match(await js.text(), /Diff2Html/);
   assert.equal((await fetch(base + '/vendor/diff2html.min.css')).status, 200);
   for (const p of ['/vendor/diff2html.LICENSE.md', '/vendor/../server.js', '/vendor/%2e%2e/server.js', '/vendor/__proto__']) {
@@ -399,7 +403,7 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   const skills = path.join(tmp, 'skills', 'plan-writer');
   fs.mkdirSync(skills, { recursive: true });
   const file = path.join(skills, 'SKILL.md');
-  fs.copyFileSync(path.join(__dirname, '..', '..', '.agents', 'skills', 'plan-writer', 'SKILL.md'), file);
+  fs.copyFileSync(path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills', 'plan-writer', 'SKILL.md'), file);
   const events = path.join(tmp, 'events.jsonl');
   const env = { ...process.env, WORK_MONITOR_PORT: String(await freePort()), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
   const port = env.WORK_MONITOR_PORT;
@@ -407,27 +411,27 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
   const state = await waitForServer(base, child);
-  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/legacy')).text())[1];
-  const post = (body) => fetch(`${base}/api/skill`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, 'X-WM-Token': token }, body: JSON.stringify(body) });
+  const token = /const TOKEN = '([0-9a-f]+)'/.exec(await (await fetch(base + '/legacy')).text())![1]!;
+  const post = (body: any) => fetch(`${base}/api/skill`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, 'X-WM-Token': token }, body: JSON.stringify(body) });
 
-  const got = await (await fetch(`${base}/api/skill?name=plan-writer`)).json();
+  const got = await jsonOf(await fetch(`${base}/api/skill?name=plan-writer`));
   assert.equal(got.ok, true);
   assert.equal(got.name, 'plan-writer');
-  assert.ok(got.sections.some((s) => s.locked), 'Report status is locked');
+  assert.ok(got.sections.some((s: any) => s.locked), 'Report status is locked');
   assert.equal(fs.existsSync(path.join(tmp, 'skills', 'code-reviewer')), false);
   assert.equal((await fetch(`${base}/api/skill?name=..%2Fplan-writer`)).status, 404, 'traversal name');
   assert.equal((await fetch(`${base}/api/skill?name=nope`)).status, 404, 'unknown name');
 
   const before = fs.readFileSync(file, 'utf8');
-  const edit = { name: 'plan-writer', version: got.version, description: 'Edited: from the test', preamble: got.preamble, sections: got.sections.map((s) => ({ heading: s.heading, body: s.body })) };
+  const edit = { name: 'plan-writer', version: got.version, description: 'Edited: from the test', preamble: got.preamble, sections: got.sections.map((s: any) => ({ heading: s.heading, body: s.body })) };
   const ok = await post(edit);
   assert.equal(ok.status, 200);
-  const saved = await ok.json();
+  const saved = await jsonOf(ok);
   assert.equal(saved.ok, true);
   assert.notEqual(saved.version, got.version);
   const text = fs.readFileSync(file, 'utf8');
   assert.match(text, /^description: "Edited: from the test"\r?$/m);
-  const noDesc = (s) => s.replace(/^description:.*$/m, '');
+  const noDesc = (s: any) => s.replace(/^description:.*$/m, '');
   assert.equal(noDesc(text), noDesc(before), 'only the description changed');
   assert.equal(text.includes('\r\n'), before.includes('\r\n'), 'EOL kept');
 
@@ -438,25 +442,25 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
 });
 
 // WM-26: a local fake of the Jira REST endpoints the board reads and transitions (never the real Jira).
-async function fakeJira(t, { failKey = null } = {}) {
-  const posted = [];
-  const issue = (key, summary, cat, parent) => ({ key, fields: { summary, issuetype: { subtask: !!parent }, status: { statusCategory: { key: cat } }, ...(parent && { parent: { key: parent } }) } });
+async function fakeJira(t: TestContext, { failKey = null }: { failKey?: string | null } = {}) {
+  const posted: { key: string; body: any }[] = [];
+  const issue = (key: string, summary: string, cat: string, parent?: string) => ({ key, fields: { summary, issuetype: { subtask: !!parent }, status: { statusCategory: { key: cat } }, ...(parent && { parent: { key: parent } }) } });
   const issues = [issue('ABC-101', 'Task login', 'indeterminate'), issue('ABC-109', 'Implement login', 'indeterminate', 'ABC-101'), issue('ABC-114', 'Self test login', 'new', 'ABC-101')];
   const srv = http.createServer((req, res) => {
-    const json = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
-    const u = new URL(req.url, 'http://x');
+    const json = (code: number, body: unknown) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+    const u = new URL(req.url ?? '/', 'http://x');
     if (u.pathname === '/rest/agile/1.0/board/1/sprint') return json(200, { values: [{ id: 7, name: 'Sprint T' }] });
     if (u.pathname === '/rest/agile/1.0/sprint/7/issue') return json(200, { total: issues.length, issues });
     const m = /^\/rest\/api\/3\/issue\/([^/]+)\/transitions$/.exec(u.pathname);
     if (m && req.method === 'GET') return json(200, { transitions: [{ id: '21', to: { statusCategory: { key: 'indeterminate' } } }, { id: '31', to: { statusCategory: { key: 'done' } } }] });
     if (m && req.method === 'POST') {
-      const key = decodeURIComponent(m[1]);
+      const key = decodeURIComponent(m[1] ?? '');
       let data = '';
-      req.on('data', (c) => { data += c; });
+      req.on('data', (c: any) => { data += c; });
       req.on('end', () => {
         posted.push({ key, body: JSON.parse(data) });
         if (key === failKey) return json(500, { errorMessages: ['boom'] });
-        const it = issues.find((i) => i.key === key);
+        const it = issues.find((i: any) => i.key === key);
         if (it) it.fields.status.statusCategory.key = JSON.parse(data).transition.id === '31' ? 'done' : 'indeterminate';
         res.writeHead(204);
         res.end();
@@ -465,13 +469,13 @@ async function fakeJira(t, { failKey = null } = {}) {
     }
     json(404, {});
   });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
   t.after(() => srv.close());
-  return { url: `http://127.0.0.1:${srv.address().port}`, posted };
+  return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, posted };
 }
 
 // A phase-stop event on ABC-101 (P10 = Self test): proposals = Implement -> Done, Self test -> In Progress.
-const SELFTEST_STOP = (task) => JSON.stringify({ ts: '2026-11-29T10:00:00Z', task, event: 'stop', status: { status: 'needs-human', step: 'P10', next: 'x' } }) + '\n';
+const SELFTEST_STOP = (task: any) => JSON.stringify({ ts: '2026-11-29T10:00:00Z', task, event: 'stop', status: { status: 'needs-human', step: 'P10', next: 'x' } }) + '\n';
 
 test('transition: proposals on the card, POST /api/transition validation, mock apply, event (WM-26)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
@@ -499,7 +503,7 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
     ['to string', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 5 }] }, /Trạng thái đích/],
     ['null body', null, /Mã task/],
   ];
-  for (const [name, body, reason] of bad) {
+  for (const [name, body, reason] of bad as [string, unknown, RegExp][]) {
     const [code, out] = await post('/api/transition', body);
     assert.equal(code, 400, name);
     assert.equal(out.ok, false, name);
@@ -510,12 +514,12 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
   const [code, out] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] });
   assert.deepEqual([code, out], [200, { ok: true, results: [{ issue: 'ABC-109', ok: true }], queued: false }]);
   let c = await card('ABC-101');
-  for (let i = 0; i < 30 && c.phases.find((p) => p.key === 'ABC-109').statusCategory !== 'done'; i++) {
+  for (let i = 0; i < 30 && c.phases.find((p: any) => p.key === 'ABC-109').statusCategory !== 'done'; i++) {
     await new Promise((r) => setTimeout(r, 100));
     c = await card('ABC-101');
   }
-  assert.equal(c.phases.find((p) => p.key === 'ABC-109').statusCategory, 'done', 'the mock applied it');
-  assert.equal(c.phases.find((p) => p.key === 'ABC-114').statusCategory, 'new', 'the other sub-task is untouched');
+  assert.equal(c.phases.find((p: any) => p.key === 'ABC-109').statusCategory, 'done', 'the mock applied it');
+  assert.equal(c.phases.find((p: any) => p.key === 'ABC-114').statusCategory, 'new', 'the other sub-task is untouched');
   const lines = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const tr = lines.filter((l) => l.event === 'transition');
   assert.deepEqual(tr.map(({ source, task, issue, to }) => ({ source, task, issue, to })), [{ source: 'board', task: 'ABC-101', issue: 'ABC-109', to: 'done' }]);
@@ -523,13 +527,12 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
 });
 
 test('review cards: only the review action, PR branch checks, transition on the review and its parent', async (t) => {
-  const { ACTIONS } = require('../server/src/runner/index.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');
   fs.mkdirSync(repo);
   execFileSync('git', ['init', '-q', repo]);
   const sprint = path.join(tmp, 'sprint.json');
-  const issue = (key, summary, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  const issue = (key: string, summary: string, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
   fs.writeFileSync(sprint, JSON.stringify({
     sprint: { name: 'Sprint review', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
     issues: [
@@ -568,7 +571,7 @@ test('review cards: hasPatch marks a peer-review patch, /api/diff serves it, a f
   fs.mkdirSync(repo);
   execFileSync('git', ['init', '-q', repo]);
   const sprint = path.join(tmp, 'sprint.json');
-  const issue = (key, summary, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  const issue = (key: string, summary: string, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
   fs.writeFileSync(sprint, JSON.stringify({
     sprint: { name: 'Sprint patch', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
     issues: [
@@ -620,19 +623,19 @@ test('transition: partial failure is 200 ok:false with per-item results; the age
   assert.equal(out.results[1].issue, 'ABC-114');
   assert.equal(out.results[1].ok, false);
   assert.match(out.results[1].error, /Jira 500/);
-  assert.deepEqual(jira.posted.map((p) => [p.key, p.body]), [['ABC-109', { transition: { id: '31' } }], ['ABC-114', { transition: { id: '21' } }]]);
+  assert.deepEqual(jira.posted.map((p: any) => [p.key, p.body]), [['ABC-109', { transition: { id: '31' } }], ['ABC-114', { transition: { id: '21' } }]]);
   const tr = fs.readFileSync(events, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.event === 'transition');
   assert.deepEqual(tr.map((l) => l.issue), ['ABC-109'], 'one event per success only');
 
   // Agent adapter: the change is queued in the outbox, nothing is sent to Jira here.
   const dir = path.join(tmp, 'agent');
   fs.mkdirSync(dir);
-  fs.copyFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
   const agent = await startMock(t, path.join(tmp, 'events-agent.jsonl'), { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
   fs.writeFileSync(path.join(tmp, 'events-agent.jsonl'), SELFTEST_STOP('ABC-101'));
   const [code2, out2] = await agent.post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] });
   assert.deepEqual([code2, out2.ok, out2.queued], [200, true, true]);
-  const outbox = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const outbox = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(outbox.map(({ type, key, to }) => ({ type, key, to })), [{ type: 'transition', key: 'ABC-109', to: 'done' }]);
 });
 
@@ -646,11 +649,11 @@ test('transition: stale dialog -> skipped, no write and no event; agent duplicat
   // ABC-109 is In Progress: asking for In Progress again is a no-op.
   assert.deepEqual(await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'indeterminate' }] }), [200, { ok: true, results: [{ issue: 'ABC-109', ok: true, skipped: 'đã đúng trạng thái' }], queued: false }]);
   assert.equal(eventCount(), 0, 'no event for a skipped item');
-  assert.equal((await card('ABC-101')).phases.find((p) => p.key === 'ABC-109').statusCategory, 'indeterminate');
+  assert.equal((await card('ABC-101')).phases.find((p: any) => p.key === 'ABC-109').statusCategory, 'indeterminate');
 
   // Applied once, then the same request again (stale dialog): skipped the second time.
   assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }))[1].ok, true);
-  for (let i = 0; i < 30 && (await card('ABC-101')).phases.find((p) => p.key === 'ABC-109').statusCategory !== 'done'; i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 30 && (await card('ABC-101')).phases.find((p: any) => p.key === 'ABC-109').statusCategory !== 'done'; i++) await new Promise((r) => setTimeout(r, 100));
   assert.equal(eventCount(), 1);
   const [code, out] = await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] });
   assert.deepEqual([code, out.ok, out.results], [200, true, [{ issue: 'ABC-109', ok: true, skipped: 'đã đúng trạng thái' }]]);
@@ -661,11 +664,11 @@ test('agent queue: a queued change is shown as queued, not as a proposal; the sa
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const dir = path.join(tmp, 'agent');
   fs.mkdirSync(dir);
-  fs.copyFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
   const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
-  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
   assert.equal((await card('ABC-101')).proposals.length, 2);
   assert.equal(await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] }).then((r) => r[1].queued), true);
@@ -682,7 +685,7 @@ test('agent queue: a queued change is shown as queued, not as a proposal; the sa
   assert.equal((await post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-114', to: 'indeterminate' }] }))[1].results[0].skipped, undefined);
   assert.equal(outbox().length, 2);
   c = await card('ABC-101');
-  assert.deepEqual(c.queuedTransitions.map((q) => q.issue), ['ABC-109', 'ABC-114']);
+  assert.deepEqual(c.queuedTransitions.map((q: any) => q.issue), ['ABC-109', 'ABC-114']);
   assert.deepEqual(c.proposals, []);
 });
 
@@ -719,11 +722,11 @@ test('agent queue: the parent task change waits in the outbox like a sub-task, a
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const dir = path.join(tmp, 'agent');
   fs.mkdirSync(dir);
-  fs.copyFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
+  fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
   const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
-  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+  const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
   // ABC-102: parent To Do, Design In Progress -> the parent is proposed In Progress.
   assert.deepEqual((await card('ABC-102')).proposals, [{ issue: 'ABC-102', label: 'Task (cha)', to: 'indeterminate' }]);
@@ -737,7 +740,15 @@ test('agent queue: the parent task change waits in the outbox like a sub-task, a
 
 // Web: the new build (monitor/web/dist) at /, its assets under /assets/, the old board at /legacy, /next redirects to /.
 // WORK_MONITOR_WEB_DIST points at a temp dist, so the server never builds during tests.
-async function startWeb(t, dist) {
+interface RawReply {
+  status: number | undefined;
+  type: string | undefined;
+  location: string | undefined;
+  cache: string | undefined;
+  body: string;
+}
+
+async function startWeb(t: TestContext, dist: string) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-web-'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
@@ -748,18 +759,18 @@ async function startWeb(t, dist) {
   const base = `http://127.0.0.1:${port}`;
   await waitForServer(base, child);
   // Raw request: fetch() would normalise the dot segments and hide the traversal cases.
-  const raw = (urlPath, headers = {}) => new Promise((resolve, reject) => {
+  const raw = (urlPath: string, headers = {}) => new Promise<RawReply>((resolve, reject) => {
     http.request({ host: '127.0.0.1', port, method: 'GET', path: urlPath, headers: { Host: `localhost:${port}`, ...headers } }, (res) => {
       let body = '';
       res.setEncoding('utf8');
-      res.on('data', (c) => { body += c; });
+      res.on('data', (c: any) => { body += c; });
       res.on('end', () => resolve({ status: res.statusCode, type: res.headers['content-type'], location: res.headers.location, cache: res.headers['cache-control'], body }));
     }).on('error', reject).end();
   });
   return { base, port, raw };
 }
 
-function makeDist(root) {
+function makeDist(root: string) {
   const dist = path.join(root, 'dist');
   fs.mkdirSync(path.join(dist, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(dist, 'index.html'), '<meta name="wm-token" content="__WM_TOKEN__"><script src="/assets/app.js"></script>');
@@ -788,7 +799,7 @@ test('web: new board at /, assets under /assets/, token injected, traversal 404'
   for (const [f, type] of Object.entries(types)) {
     const r = await raw(`/assets/${f}`);
     assert.equal(r.status, 200, f);
-    assert.equal(r.type.split(';')[0], type.split(';')[0], f);
+    assert.equal(r.type?.split(';')[0], type.split(';')[0], f);
     assert.equal(r.cache, 'public, max-age=31536000, immutable', f);
     assert.equal(r.body, fs.readFileSync(path.join(dist, 'assets', f), 'utf8'), `${f} body is the file itself`);
   }
@@ -831,8 +842,8 @@ test('web: /legacy serves the old board (token and injected functions), /legacy/
   assert.ok(legacy.body.includes('<div id="sprint"') || legacy.body.includes('id="sprint"'), 'the old board markup');
   assert.ok(legacy.body.includes('/vendor/diff2html.min.js'), 'the vendored diff2html still loads');
   // Same token as the new board, so both pages can POST.
-  const newToken = /name="wm-token" content="([0-9a-f]{32})"/.exec((await raw('/')).body)[1];
-  assert.equal(/const TOKEN = '([0-9a-f]+)'/.exec(legacy.body)[1], newToken);
+  const newToken = /name="wm-token" content="([0-9a-f]{32})"/.exec((await raw('/')).body)![1];
+  assert.equal(/const TOKEN = '([0-9a-f]+)'/.exec(legacy.body)![1], newToken);
   // The old page's API calls stay absolute.
   assert.equal((await fetch(base + '/api/state')).status, 200);
   const slash = await raw('/legacy/');
@@ -862,7 +873,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
   const spyLog = path.join(tmp, 'readEvents.log');
   const preload = path.join(tmp, 'spy.js');
-  const eventsModule = path.join(__dirname, '..', 'lib', 'events.js');
+  const eventsModule = path.join(import.meta.dirname, '..', '..', 'lib', 'events.js');
   fs.writeFileSync(preload, `const ev = require(${JSON.stringify(eventsModule)});\nconst orig = ev.readEvents;\nev.readEvents = (...a) => { require('fs').appendFileSync(${JSON.stringify(spyLog)}, 'call\\n'); return orig(...a); };\n`);
 
   const port = await freePort();
@@ -886,19 +897,19 @@ test('task context: cached docs on the card, /api/doc reads only listed files, r
   const { base, post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
-  while (Date.now() < deadline && !(c.docs || []).some((d) => d.file === 'context/jira.md')) {
+  while (Date.now() < deadline && !(c.docs || []).some((d: any) => d.file === 'context/jira.md')) {
     await new Promise((r) => setTimeout(r, 50));
     c = await card('ABC-101');
   }
-  assert.equal(c.docs.find((d) => d.file === 'context/jira.md').label, 'Jira');
-  assert.ok(c.docs.some((d) => d.label === 'Đặc tả luồng đăng nhập' && d.file.startsWith('context/')), 'page doc listed');
-  assert.equal(c.docs.some((d) => d.href && !d.file), false, 'BA links are dropped once the context exists');
+  assert.equal(c.docs.find((d: any) => d.file === 'context/jira.md').label, 'Jira');
+  assert.ok(c.docs.some((d: any) => d.label === 'Đặc tả luồng đăng nhập' && d.file.startsWith('context/')), 'page doc listed');
+  assert.equal(c.docs.some((d: any) => d.href && !d.file), false, 'BA links are dropped once the context exists');
   assert.equal(c.context.status, 'ok');
-  assert.equal((await (await fetch(`${base}/api/state`)).json()).jira.context, true);
+  assert.equal((await jsonOf(await fetch(`${base}/api/state`))).jira.context, true);
 
-  const doc = async (file) => {
+  const doc = async (file: any) => {
     const res = await fetch(`${base}/api/doc?key=ABC-101&file=${encodeURIComponent(file)}`);
-    return [res.status, await res.text()];
+    return [res.status, await res.text()] as const;
   };
   const [status, text] = await doc('context/jira.md');
   assert.equal(status, 200);
@@ -918,17 +929,17 @@ test('task context: a task\'s phase sub-tasks are cached in the same jira.md, an
   const { base, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
-  while (Date.now() < deadline && !(c.docs || []).some((d) => d.file === 'context/jira.md')) {
+  while (Date.now() < deadline && !(c.docs || []).some((d: any) => d.file === 'context/jira.md')) {
     await new Promise((r) => setTimeout(r, 50));
     c = await card('ABC-101');
   }
-  assert.ok(c.docs.some((d) => d.label === 'Ghi chú thiết kế sub-task' && d.file.startsWith('context/')), 'sub-task page listed');
+  assert.ok(c.docs.some((d: any) => d.label === 'Ghi chú thiết kế sub-task' && d.file.startsWith('context/')), 'sub-task page listed');
   const res = await fetch(`${base}/api/doc?key=ABC-101&file=${encodeURIComponent('context/jira.md')}`);
   const text = await res.text();
   assert.equal(res.status, 200);
   assert.match(text, /## Sub-task Implement · ABC-109/);
   assert.match(text, /SUBTASK_CONTEXT_MARKER/);
-  assert.equal(c.docs.some((d) => d.label === 'Đặc tả luồng đăng nhập (bản sao)'), false, 'a page with a url already listed is not stored twice');
+  assert.equal(c.docs.some((d: any) => d.label === 'Đặc tả luồng đăng nhập (bản sao)'), false, 'a page with a url already listed is not stored twice');
 });
 
 test('task context: an adapter without getContext says so and refuses a refresh', async (t) => {
@@ -936,7 +947,7 @@ test('task context: an adapter without getContext says so and refuses a refresh'
   const sprint = path.join(tmp, 'sprint.js');
   fs.writeFileSync(sprint, `process.stdout.write(JSON.stringify({ sprint: null, issues: [] }));`);
   const { base, post } = await startMock(t, path.join(tmp, 'events.jsonl'), { JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: '' });
-  assert.equal((await (await fetch(`${base}/api/state`)).json()).jira.context, false);
+  assert.equal((await jsonOf(await fetch(`${base}/api/state`))).jira.context, false);
   const [status, body] = await post('/api/context/refresh', { key: 'ABC-101' });
   assert.equal(status, 400);
   assert.equal(body.reason, 'Adapter Jira không hỗ trợ lấy tài liệu');
@@ -972,31 +983,30 @@ test('log work: the parent target shows the Jira status, not the column guess', 
   // ABC-102 is To Do on Jira (statusCategory new), but an event moves its card to "you" (waiting for the human).
   fs.writeFileSync(events, `${JSON.stringify({ ts: new Date().toISOString(), event: 'waiting', task: 'ABC-102', message: 'AI đang chờ bạn' })}\n`);
   const { base } = await startMock(t, events);
-  const card = (await (await fetch(`${base}/api/state`)).json()).cards.find((c) => c.key === 'ABC-102');
+  const card = (await jsonOf(await fetch(`${base}/api/state`))).cards.find((c: any) => c.key === 'ABC-102');
   assert.equal(card.column, 'you');
-  const draft = await (await fetch(`${base}/api/worklog-draft?key=ABC-102`)).json();
+  const draft = await jsonOf(await fetch(`${base}/api/worklog-draft?key=ABC-102`));
   assert.equal(draft.targets[0].key, 'ABC-102');
   assert.equal(draft.targets[0].statusCategory, 'new');
 });
 
 test('worklog day: the drafts of the sprint cards for a date, date validated', async (t) => {
-  const { localDate } = require('../server/src/board/time.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');
   const today = localDate(new Date());
-  const stop = (task, time) => JSON.stringify({ ts: new Date(`${today}T${time}`).toISOString(), task, event: 'Stop' });
+  const stop = (task: string, time: string) => JSON.stringify({ ts: new Date(`${today}T${time}`).toISOString(), task, event: 'Stop' });
   // ABC-101 0.25 h, ABC-105 0.5 h, NOT-1 is not on the board.
   fs.writeFileSync(events, [stop('ABC-105', '09:00:00'), stop('ABC-105', '09:30:00'), stop('ABC-101', '08:00:00'), stop('ABC-101', '08:15:00'), stop('NOT-1', '10:00:00'), stop('NOT-1', '10:10:00')].join('\n') + '\n');
   const { base, card } = await startMock(t, events);
 
-  const day = await (await fetch(`${base}/api/worklog-day`)).json();
+  const day = await jsonOf(await fetch(`${base}/api/worklog-day`));
   assert.equal(day.date, today, 'no date → today');
-  assert.deepEqual(day.items.map((i) => [i.key, i.hours]), [['ABC-101', 0.25], ['ABC-105', 0.5]]);
+  assert.deepEqual(day.items.map((i: any) => [i.key, i.hours]), [['ABC-101', 0.25], ['ABC-105', 0.5]]);
   assert.equal(day.items[0].title, (await card('ABC-101')).title);
-  assert.deepEqual(await (await fetch(`${base}/api/worklog-day?date=2000-01-03`)).json(), { date: '2000-01-03', items: [] });
+  assert.deepEqual(await jsonOf(await fetch(`${base}/api/worklog-day?date=2000-01-03`)), { date: '2000-01-03', items: [] });
   for (const q of ['date=2026-1-5', 'date=yesterday']) {
     const res = await fetch(`${base}/api/worklog-day?${q}`);
     assert.equal(res.status, 400, q);
-    assert.ok((await res.json()).reason, q);
+    assert.ok((await jsonOf(res)).reason, q);
   }
 });

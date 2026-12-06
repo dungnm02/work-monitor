@@ -5,18 +5,19 @@ export { shouldPrompt, stepEnded };
 
 export type Level = 'plain' | 'info' | 'warn' | 'danger';
 
-export interface Flag {
+// Type aliases, not interfaces: a card's passthrough schema only accepts object types with an index signature.
+export type Flag = {
   id: string;
   level: Level;
   text: string;
-}
+};
 
-export interface TimeBadge {
+export type TimeBadge = {
   text: string;
   label: string;
   level: Level;
   flags: Flag[];
-}
+};
 
 // Card fields the time math reads. Sprint dates are unknown: a malformed value is treated as no date.
 export interface TimeCard {
@@ -31,7 +32,7 @@ export interface TimeCard {
   start?: unknown;
   analyzed?: boolean;
   analyzerSize?: string | null;
-  since?: string;
+  since?: string | null;
 }
 
 // A line of events.jsonl as the time math reads it.
@@ -116,7 +117,7 @@ export function calibration(cards: readonly TimeCard[]): Record<string, Calib> {
 }
 
 // Plain-text estimate report for the user to paste: one line per task with an OE or logged time, raise reasons, calibration.
-export function estimateReport(cards: readonly TimeCard[], events: ReadonlyArray<TimeEvent | null>, { sprint, today }: { sprint?: string; today: string }): string {
+export function estimateReport(cards: readonly TimeCard[], events: ReadonlyArray<TimeEvent | null>, { sprint, today }: { sprint?: string | null; today: string }): string {
   const lines = [`Báo cáo estimate${sprint ? ` — ${sprint}` : ''} (${today})`, ''];
   for (const c of cards) {
     const actual = actualOf(c);

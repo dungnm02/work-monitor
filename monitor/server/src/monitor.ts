@@ -1,0 +1,180 @@
+// The board's live state: the Jira sprint, the agent runner, the task context cache, and the last computed board.
+import type { ServerResponse } from 'node:http';
+import { HARNESSES, harnessNames } from '../../lib/harnesses/index.js';
+import { declPath, declSummary, readDeclarations } from '../../lib/harness-decl.js';
+import { appendEvent, readEvents } from '../../lib/events.js';
+import { buildBoard, stallInfo, type BoardEvent, type Card } from './board/board.ts';
+import { calibration, capacity, daysOffFor, localDate, timeBadge, weekOf } from './board/time.ts';
+import type { Config } from './config.ts';
+import { agentDocs } from './docs/agent-docs.ts';
+import { adapterFromConfig, type JiraAdapter, type SprintData } from './jira/index.ts';
+import { listAgents } from './agents/agents.ts';
+import { ACTIONS, suggestAction } from './runner/actions.ts';
+import { createRunner } from './runner/index.ts';
+import { contextDocs, createContextQueue, gatherContext, readIndex, type ContextQueue, type ContextStatus } from './context/task-context.ts';
+
+// Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
+const CONTEXT_ORDER = ['you', 'ai', 'doing'];
+
+export function createMonitor(config: Config) {
+  const adapter: JiraAdapter = adapterFromConfig(config.jira, { onDone: () => pollJira() });
+  let jira: SprintData = { sprint: null, issues: [] };
+  let jiraErrorMessage: string | null = null;
+  let lastJson = '';
+  let lastState: ReturnType<typeof buildState> | null = null;
+  const clients = new Set<ServerResponse>();
+
+  const runnerConfig = config.runner;
+  const runner = runnerConfig && createRunner({ config: runnerConfig, appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
+
+  // Task context cache (task-context.ts): only when the adapter has getContext. Fetches run in the background, one at a time.
+  // A task card also caches its phase sub-tasks (the board's phases); review cards and everything else cache their own key only.
+  const getContext = adapter.getContext?.bind(adapter);
+  const contextQueue: ContextQueue | null = getContext
+    ? createContextQueue({ getContext: (key) => gatherContext(getContext, key, phaseSubtasksOf(key)), root: config.contextRoot, onChange: () => broadcast() })
+    : null;
+
+  function phaseSubtasksOf(key: string) {
+    const card = cardFor(key);
+    return card && card.type === 'task' ? (card.phases || []).map((p) => ({ key: p.key, label: p.label })) : [];
+  }
+
+  function state() {
+    lastState = buildState();
+    return lastState;
+  }
+
+  function cardFor(key: string): Card | undefined {
+    return (lastState || state()).cards.find((c) => c.key === key);
+  }
+
+  function contextState(key: string, index: ReturnType<typeof readIndex>) {
+    const q: { status: ContextStatus; error?: string } = contextQueue ? contextQueue.status(key) : { status: 'none' };
+    // A cache from an earlier run counts as ok while nothing newer is fetching or failed.
+    const status = q.status === 'none' && index ? 'ok' : q.status;
+    return { status, ...(index && { fetchedAt: index.fetchedAt }), ...(q.error && { error: q.error }) };
+  }
+
+  // issue key -> `to` of transitions waiting in the agent outbox (empty for the other adapters).
+  function pendingTransitionsOf() {
+    return typeof adapter.pendingTransitions === 'function' ? adapter.pendingTransitions() : new Map<string | undefined, string | undefined>();
+  }
+
+  // Per harness: whether the board can restrict its permissions, and what the setup agent declared about its own config.
+  function harnessInfoOf(decls: ReturnType<typeof readDeclarations>) {
+    return Object.fromEntries(harnessNames().map((n) => {
+      const d = decls[n] || null;
+      return [n, { scoped: !!HARNESSES[n]?.permissions?.scoped, declared: d, summary: d ? declSummary(d) : null }];
+    }));
+  }
+
+  // A review card runs only the peer review; a task card runs every lean action.
+  const cardActions = (c: Card): string[] => (c.type === 'review' ? ['review'] : Object.keys(ACTIONS));
+
+  function buildState() {
+    // The JSON boundary: events.jsonl lines are trusted to the shape the board reads (a corrupt line is skipped on read).
+    const events = readEvents(config.eventsPath) as BoardEvent[];
+    const board = buildBoard({ ...jira, events, classifyOpts: config.classify, jiraBase: config.jiraBaseUrl, wip: config.wip });
+    const today = localDate(new Date());
+    const daysOff = daysOffFor(events, weekOf(today));
+    const calib = calibration(board.cards);
+    const nowMs = Date.now();
+    const queued = pendingTransitionsOf();
+    for (const c of board.cards) {
+      // Agent mode: a proposal already waiting in the outbox (same issue, same target) shows as queued, not as a proposal.
+      const isQueued = (p: { issue: string; to: string }) => queued.get(p.issue) === p.to;
+      c.queuedTransitions = (c.proposals || []).filter(isQueued).map(({ issue, label, to }) => ({ issue, label, to }));
+      c.proposals = (c.proposals || []).filter((p) => !isQueued(p));
+      const index = readIndex(config.contextRoot, c.key);
+      // A cached context replaces the BA links (its pages hold them, with their errors); agent docs stay as they are.
+      c.docs = (index ? [...contextDocs(index), ...c.docs.filter((d) => !d.href || d.file), ...agentDocs(c)] : [...c.docs, ...agentDocs(c)]) as Card['docs'];
+      c.context = contextState(c.key, index);
+      c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
+      c.time = timeBadge(c, { today, daysOff, calib });
+      c.stall = stallInfo(c, nowMs, config.stallMin);
+      c.actions = cardActions(c);
+    }
+    const cardsCapacity = capacity(board.cards, { today, daysOff });
+    let agents: ReturnType<typeof listAgents> = [];
+    const running = runner ? runner.running() : [];
+    if (runner && runnerConfig) {
+      agents = listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig);
+      const off = new Set(agents.filter((a) => !a.enabled).map((a) => a.name));
+      const wts = runner.worktreeMap(); // shortcut: one `git worktree list` per state(); cache it if state() gets hot
+      for (const c of board.cards) {
+        c.worktree = wts.has(c.key);
+        c.running = runner.isRunning(c.key);
+        c.hasLog = runner.hasLog(c.key, c.cwd);
+        c.hasPatch = c.type === 'review' && runner.hasPatch(c.key);
+        c.resumable = runner.resumable(c.key, c.cwd);
+        c.suggest = c.column === 'done' || c.running ? null : suggestAction(c);
+        if (c.suggest && off.has(ACTIONS[c.suggest]?.skill ?? '')) c.suggest = null;
+        const r = running.find((x) => x.key === c.key);
+        c.silent = !!(r && r.silent);
+        c.lastOutputAt = r ? r.lastOutputAt : null;
+      }
+    }
+    return {
+      ...board,
+      capacity: cardsCapacity,
+      jira: { adapter: adapter.name, error: jiraErrorMessage, ...(adapter.syncState ? adapter.syncState() : {}), context: !!contextQueue },
+      runner: runner && runnerConfig
+        ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: harnessNames(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running }
+        : { enabled: false as const },
+      generatedAt: new Date().toISOString(),
+    };
+  }
+
+  function broadcast(force = false) {
+    const s = state();
+    const json = JSON.stringify({ ...s, generatedAt: undefined });
+    if (!force && json === lastJson) return;
+    lastJson = json;
+    const msg = `data: ${JSON.stringify(s)}\n\n`;
+    for (const res of clients) res.write(msg);
+  }
+
+  // After a good sprint: queue every open card without a cached context. Queuing only starts work in the background.
+  function queueContext() {
+    if (!contextQueue) return;
+    const rank = (c: Card) => (CONTEXT_ORDER.includes(c.column) ? CONTEXT_ORDER.indexOf(c.column) : CONTEXT_ORDER.length);
+    const cards = state().cards.filter((c) => c.column !== 'done').sort((a, b) => rank(a) - rank(b));
+    for (const c of cards) {
+      if (!readIndex(config.contextRoot, c.key)) contextQueue.enqueue(c.key); // enqueue refuses keys already queued or failed
+    }
+  }
+
+  async function pollJira() {
+    try {
+      jira = await adapter.getSprint();
+      jiraErrorMessage = null;
+    } catch (e) {
+      jiraErrorMessage = e instanceof Error ? e.message : String(e); // keep the last good sprint on screen
+    }
+    if (!jiraErrorMessage) {
+      try { queueContext(); } catch (e) { console.error('queueContext failed:', e); }
+    }
+    try {
+      broadcast();
+    } catch (e) {
+      console.error('broadcast failed:', e); // a throw here must not become an unhandled rejection
+    }
+  }
+
+  return {
+    config,
+    adapter,
+    contextQueue,
+    clients,
+    state,
+    cardFor,
+    broadcast,
+    pollJira,
+    pendingTransitions: pendingTransitionsOf,
+    jiraError: () => jiraErrorMessage,
+    // The runner with its config, or null when RUNNER_REPO is not set (the runner routes answer 400 then).
+    agentRunner: () => (runner && runnerConfig ? { runner, config: runnerConfig } : null),
+  };
+}
+
+export type Monitor = ReturnType<typeof createMonitor>;
