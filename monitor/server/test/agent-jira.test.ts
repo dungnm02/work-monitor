@@ -1,12 +1,11 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { agentAdapter, buildSyncPrompt, normaliseIssues, MCP_TOOLS } = require('../lib/agent-jira');
-const { adapterFromEnv } = require('../lib/jira');
-const { harnessCommand } = require('../lib/runner');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { agentAdapter, buildSyncPrompt, normaliseIssues, MCP_TOOLS, type AgentAdapter } from '../src/jira/agent.ts';
+import { adapterFromEnv } from '../src/jira/index.ts';
+import { harnessCommand } from '../../lib/runner.js';
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-agent-')), 'sprint.json');
 
@@ -30,12 +29,12 @@ test('logWork appends to the outbox; pending() counts ids without a done line', 
   assert.equal(a.pending(), 0);
   await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', comment: 'x', remainingMinutes: null });
   await a.logWork('ABC-2', { minutes: 60, started: '2026-11-30T10:00:00.000+0000', remainingMinutes: 120 });
-  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(lines.length, 2);
-  assert.equal(lines[1].comment, '');
-  assert.equal(lines[1].remainingMinutes, 120);
+  assert.equal(lines[1]!.comment, '');
+  assert.equal(lines[1]!.remainingMinutes, 120);
   assert.equal(a.pending(), 2);
-  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: lines[0].id, ok: true })}\nnot json\n`);
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: lines[0]!.id, ok: true })}\nnot json\n`);
   assert.equal(a.pending(), 1);
   assert.equal(a.syncState().pending, 1);
 });
@@ -49,7 +48,7 @@ test('sync: runs the fake agent, writes the sprint, reports state; a second sync
   assert.equal(a.sync(), true);
   assert.equal(a.sync(), false);
   await finished;
-  assert.equal((await a.getSprint()).sprint.name, 'S9');
+  assert.equal((await a.getSprint()).sprint!.name, 'S9');
   const st = a.syncState();
   assert.equal(st.syncing, false);
   assert.equal(st.syncError, null);
@@ -64,7 +63,7 @@ test('sync: non-zero exit -> syncError names the exit code and the log', async (
   const a = agentAdapter({ file, harness: 'claude', commandFor, onDone });
   a.sync();
   await finished;
-  assert.match(a.syncState().syncError, /exit 2/);
+  assert.match(a.syncState().syncError!, /exit 2/);
   assert.equal(a.syncState().syncing, false);
 });
 
@@ -76,7 +75,7 @@ test('sync: exit 0 without writing the sprint file -> syncError', async () => {
   const a = agentAdapter({ file, harness: 'claude', commandFor, onDone });
   a.sync();
   await finished;
-  assert.match(a.syncState().syncError, /không cập nhật/);
+  assert.match(a.syncState().syncError!, /không cập nhật/);
 });
 
 test('sync: a JSON-log harness gets the agent text in sync.log, not raw JSON events', async () => {
@@ -109,8 +108,8 @@ test('sync: a harness that cannot start -> syncError from the spawn error', asyn
 
 test('sync passes harness, tools and skill to the command builder', () => {
   const file = tmpFile();
-  const seen = [];
-  const commandFor = (h, action, platform) => { seen.push([h, action, platform]); return { cmd: process.execPath, args: ['-e', ''] }; };
+  const seen: unknown[] = [];
+  const commandFor = (h: string, action: unknown, platform: string) => { seen.push([h, action, platform]); return { cmd: process.execPath, args: ['-e', ''] }; };
   agentAdapter({ file, harness: 'gemini', commandFor, platform: 'linux', tools: ['Bash'] }).sync();
   assert.deepEqual(seen, [['gemini', { sync: true, tools: ['Bash'], dirs: [] }, 'linux']]);
 });
@@ -142,7 +141,7 @@ test('harnessCommand for sync: claude gets --allowedTools and no session; gemini
 });
 
 test('adapterFromEnv JIRA_ADAPTER=agent builds the agent adapter', () => {
-  const a = adapterFromEnv({ JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: tmpFile(), JIRA_SYNC_TOOLS: 'Bash Read' });
+  const a = adapterFromEnv({ JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: tmpFile(), JIRA_SYNC_TOOLS: 'Bash Read' }) as AgentAdapter;
   assert.equal(a.name, 'agent');
   assert.equal(typeof a.sync, 'function');
 });
@@ -166,12 +165,12 @@ test('transition: a typed outbox line, counted by pending(), applied by the sync
   const a = agentAdapter({ file, harness: 'claude' });
   await a.logWork('ABC-1', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', remainingMinutes: null });
   await a.transition('ABC-2', 'indeterminate');
-  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(lines[0].type, undefined, 'worklog lines have no type');
-  assert.deepEqual({ type: lines[1].type, key: lines[1].key, to: lines[1].to }, { type: 'transition', key: 'ABC-2', to: 'indeterminate' });
-  assert.ok(lines[1].id && lines[1].at);
+  const lines = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines[0]!.type, undefined, 'worklog lines have no type');
+  assert.deepEqual({ type: lines[1]!.type, key: lines[1]!.key, to: lines[1]!.to }, { type: 'transition', key: 'ABC-2', to: 'indeterminate' });
+  assert.ok(lines[1]!.id && lines[1]!.at);
   assert.equal(a.pending(), 2);
-  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: lines[1].id, ok: true })}\n`);
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: lines[1]!.id, ok: true })}\n`);
   assert.equal(a.pending(), 1);
 });
 
@@ -194,8 +193,8 @@ test('pendingTransitions: issue -> to of unfinished transition lines (newest win
   await a.logWork('ABC-2', { minutes: 30, started: '2026-11-30T09:00:00.000+0000', remainingMinutes: null });
   await a.transition('ABC-2', 'indeterminate');
   assert.deepEqual([...a.pendingTransitions()], [['ABC-2', 'indeterminate'], ['ABC-3', 'indeterminate']], 'newest line for ABC-2 wins');
-  const outbox = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: outbox[1].id, ok: true })}\n`);
+  const outbox = fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), `${JSON.stringify({ id: outbox[1]!.id, ok: true })}\n`);
   assert.deepEqual([...a.pendingTransitions()], [['ABC-2', 'indeterminate']], 'ABC-3 is done now; the newer ABC-2 line is still pending');
   fs.writeFileSync(path.join(dir, 'worklog-done.jsonl'), outbox.map((o) => `${JSON.stringify({ id: o.id, ok: true })}\n`).join(''));
   assert.equal(a.pendingTransitions().size, 0, 'all done');
@@ -211,9 +210,9 @@ test('buildSyncPrompt with mcp reaches Jira through the Atlassian MCP, not the c
 });
 
 test('agentAdapter with mcp passes MCP_TOOLS then the extra tools, and no skill dirs', () => {
-  const seen = [];
-  const commandFor = (h, action) => { seen.push(action); return { cmd: process.execPath, args: ['-e', ''] }; };
+  const seen: { tools: string[]; dirs: string[] }[] = [];
+  const commandFor = (h: string, action: { tools: string[]; dirs: string[] }) => { seen.push(action); return { cmd: process.execPath, args: ['-e', ''] }; };
   agentAdapter({ file: tmpFile(), harness: 'claude', commandFor, tools: ['Bash'], skillDir: '/s', mcp: { site: 'x.atlassian.net', boardId: '34', startField: 'customfield_10015' } }).sync();
-  assert.deepEqual(seen[0].tools, [...MCP_TOOLS, 'Bash']);
-  assert.deepEqual(seen[0].dirs, []);
+  assert.deepEqual(seen[0]!.tools, [...MCP_TOOLS, 'Bash']);
+  assert.deepEqual(seen[0]!.dirs, []);
 });

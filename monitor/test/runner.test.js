@@ -7,7 +7,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
 const { HARNESSES, QUERY } = require('../lib/harnesses');
-const { writeContext } = require('../lib/task-context');
+const { writeContext } = require('../server/src/context/task-context.ts');
 
 const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();

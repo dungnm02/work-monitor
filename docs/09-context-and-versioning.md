@@ -47,7 +47,7 @@ Chuỗi bàn giao:
 
 ### 2.4 Bản đồ context (giải H2)
 
-- Khi ghi cache context (`lib/task-context.js`), sinh thêm `INDEX.md`: mỗi file một dòng — tên, số ký tự, danh sách heading (`##`, `###`) kèm số dòng bắt đầu. Sinh bằng code, không gọi LLM.
+- Khi ghi cache context (`server/src/context/task-context.ts`), sinh thêm `INDEX.md`: mỗi file một dòng — tên, số ký tự, danh sách heading (`##`, `###`) kèm số dòng bắt đầu. Sinh bằng code, không gọi LLM.
 - Trang Confluence dài hơn ngưỡng (đề xuất 40k ký tự) được tách thành `<slug>/<nn>-<heading>.md` theo heading cấp 2; `INDEX.md` trỏ tới từng phần.
 - Prompt `analyze`: "Đọc `context/INDEX.md` trước, chỉ mở phần cần".
 

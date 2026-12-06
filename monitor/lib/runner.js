@@ -5,11 +5,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync, execFile } = require('child_process');
-const { taskKeyFromBranch } = require('./board');
+const { taskKeyFromBranch } = require('../server/src/board/board.ts');
 const { agentSettings, readAgents, settingsOf } = require('../server/src/agents/agents.ts');
 const { QUERY, HARNESSES, getHarness } = require('./harnesses');
 const { childEnv } = require('./harnesses/shared');
-const { contextRoot, readIndex } = require('./task-context');
+const { contextRoot, readIndex } = require('../server/src/context/task-context.ts');
 const { ensureRepo, commitAll, diff: docDiff, findCommit, headOf } = require('../server/src/docs/doc-history.ts');
 
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
@@ -86,7 +86,7 @@ function slugify(title) {
 function harnessCommand(harness, action, platform = process.platform, session = null) {
   const h = getHarness(harness);
   const run = action.sync
-    // Sync runs (agent-jira): only the tools they are given, no session.
+    // Sync runs (jira/agent.ts): only the tools they are given, no session.
     ? { sync: true, query: QUERY, model: null, session: null, allow: {}, tools: action.tools || [], dirs: action.dirs || [], repo: false } // sync runs in the sprint-file folder, not a repo
     // Every run reads git; coding runs get dev tools; review runs may run verify to check the code they read.
     : { query: QUERY, model: action.model || null, agent: action.agent || null, opencodeAuto: !!action.opencodeAuto, session: h.sessions ? session : null, allow: { verify: !!action.verify || !!action.review, docs: !!action.docs, git: true, dev: !!action.verify }, tools: action.extraTools || [], dirs: action.dirs || [] };
@@ -312,7 +312,7 @@ function addExclude(dir, line) {
   fs.appendFileSync(file, (cur && !cur.endsWith('\n') ? '\n' : '') + line + '\n');
 }
 
-// Cached task context (lib/task-context.js) -> <worktree>/.agent-work/<KEY>/context/, replaced on every run.
+// Cached task context (server/src/context/task-context.ts) -> <worktree>/.agent-work/<KEY>/context/, replaced on every run.
 // Returns { fetchedAt } when the copy is there; { fetchedAt: null, warning } when copying failed. Never throws.
 function copyContext(root, key, dir) {
   const index = root ? readIndex(root, key) : null;

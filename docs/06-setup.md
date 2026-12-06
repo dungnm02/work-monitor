@@ -46,7 +46,7 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 > **Chưa kiểm chứng** với skill Jira thật của công ty. Mô tả dưới đây là thiết kế; kiểm tra lại ở lần chạy đầu tiên.
 
 - Board **không gọi Jira**. Jira công ty chỉ truy cập được qua skill chạy trên trình duyệt, nên agent đọc thay board.
-- Bấm **↻ Tải lại sprint** → board chạy agent headless (harness `JIRA_SYNC_HARNESS`, mặc định là `RUNNER_HARNESS`) với skill Jira. Agent ghi sprint vào `~/.work-monitor/sprint.json` theo đúng format `SPRINT_SHAPE` trong [monitor/lib/agent-jira.js](../monitor/lib/agent-jira.js).
+- Bấm **↻ Tải lại sprint** → board chạy agent headless (harness `JIRA_SYNC_HARNESS`, mặc định là `RUNNER_HARNESS`) với skill Jira. Agent ghi sprint vào `~/.work-monitor/sprint.json` theo đúng format `SPRINT_SHAPE` trong [monitor/server/src/jira/agent.ts](../monitor/server/src/jira/agent.ts).
 - Board đọc lại file đó mỗi 10 giây. Chưa có file → banner báo "Chưa đồng bộ".
 - Log giờ (nút ⏱ Giờ): board ghi vào hàng chờ `worklog-outbox.jsonl` (cùng thư mục với file sprint) và báo "Đã xếp hàng". Lần đồng bộ tới, agent gửi lên Jira và ghi kết quả vào `worklog-done.jsonl` (`ok` hoặc lý do lỗi). Nút "Tải lại sprint" hiện số log đang chờ, ví dụ `(2)`.
 - Đổi trạng thái sub-task (sau khi bạn xác nhận đề xuất trên thẻ) cũng đi qua hàng chờ này: dòng có `"type":"transition"`. Lần đồng bộ tới, agent chuyển sub-task sang In Progress hoặc Done rồi ghi kết quả vào `worklog-done.jsonl` giống log giờ.

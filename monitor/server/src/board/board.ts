@@ -1,24 +1,146 @@
 // Pure board logic: Jira issues + local events -> kanban columns, WIP rules, priority.
-'use strict';
-const fs = require('fs');
-const path = require('path');
-const { headOf } = require('../server/src/docs/doc-history.ts');
-const { taskKeyFromBranch } = require('./task-key');
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Card, DocLink, Phase, Proposal, Wip } from '../../../shared/src/state.ts';
+import { taskKeyFromBranch } from '../../../lib/task-key.js';
+import { headOf } from '../docs/doc-history.ts';
 
-const COLUMNS = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
-const WIP_COLUMNS = new Set(['ai', 'you', 'doing']);
+export { taskKeyFromBranch };
 
-const DEFAULT_CLASSIFY = { reviewRegex: /review/i, parentReviewRegex: /^review/i, excludeRegex: /fix/i };
+export type Column = 'todo' | 'ai' | 'you' | 'doing' | 'others' | 'done';
+export type { Card };
+
+export const COLUMNS: Column[] = ['todo', 'ai', 'you', 'doing', 'others', 'done'];
+const WIP_COLUMNS = new Set<string>(['ai', 'you', 'doing']);
+
+export type StatusCategory = 'new' | 'indeterminate' | 'done';
+
+// Raw issue from a Jira adapter (jira/index.ts): time fields in seconds, dates 'YYYY-MM-DD'.
+export interface RawIssue {
+  key: string;
+  summary: string;
+  subtask?: boolean;
+  statusCategory: StatusCategory;
+  parentKey?: string | null;
+  url?: string | null;
+  description?: unknown; // string (wiki) or ADF object
+  oe?: number | null;
+  remaining?: number | null;
+  logged?: number | null;
+  loggedTotal?: number | null;
+  due?: string | null;
+  start?: string | null;
+}
+
+export interface Sprint {
+  name: string;
+  start?: string | null;
+  end?: string | null;
+}
+
+export interface PhaseDef {
+  id: string;
+  label: string;
+  re: RegExp;
+}
+
+export interface ClassifyOpts {
+  reviewRegex: RegExp;
+  parentReviewRegex?: RegExp;
+  excludeRegex: RegExp;
+  phases?: PhaseDef[];
+}
+
+export interface WipConfig {
+  limit: number;
+  reviewLimit: number;
+}
+
+// The status line an agent writes (status.jsonl), as the events carry it.
+export interface BoardStatus {
+  status?: string;
+  step?: string | null;
+  next?: string | null;
+  skill?: string | null;
+  mode?: string | null;
+  target?: string | null;
+  note?: string | null;
+  size?: string | null;
+  findings?: unknown;
+}
+
+// One line of events.jsonl (hook events, runner run-start / run-end, manual moves).
+export interface BoardEvent {
+  event: string;
+  task: string;
+  ts: string;
+  root?: string;
+  cwd?: string;
+  repo?: string;
+  status?: BoardStatus | null;
+  statusMtime?: string;
+  action?: string;
+  harness?: string;
+  permission?: boolean;
+  message?: string;
+  timedOut?: boolean;
+  canceled?: boolean;
+  exitCode?: number | null;
+  limit?: { resets?: string | null } | null;
+  column?: string;
+  [field: string]: unknown; // other fields of the line are not read by the board
+}
+
+// An event line as columnFromEvent reads it: only the event name is required.
+type EventLike = Pick<BoardEvent, 'event'> & Partial<BoardEvent>;
+
+interface StatusFields {
+  step: string | null;
+  next: string | null;
+  skill: string | null;
+  mode: string | null;
+  target: string | null;
+  findings: unknown;
+  size: string | null;
+}
+
+// What an event implies for its card: the column, the reason shown, and the status fields it carried.
+export interface Implied extends Partial<StatusFields> {
+  column: string;
+  reason: string;
+  urgent?: boolean;
+  blocked?: boolean;
+  stepAt?: string;
+}
+
+type TaskState = Implied & { ts: string; repo?: string | null };
+
+export interface Board {
+  sprint: Sprint | null;
+  columns: Column[];
+  cards: Card[];
+  wip: Wip;
+}
+
+interface PhaseSub {
+  phase: PhaseDef;
+  issue: RawIssue;
+}
+
+type HoursFn = (s: number | null | undefined) => number | null;
+
+const PARENT_REVIEW_RE = /^review/i;
+const DEFAULT_CLASSIFY: ClassifyOpts = { reviewRegex: /review/i, parentReviewRegex: PARENT_REVIEW_RE, excludeRegex: /fix/i };
 
 // Company sub-tasks of a Task Implement, in workflow order. Override with JIRA_PHASES (see parsePhases).
-const PHASES = [
+const PHASES: PhaseDef[] = [
   { id: 'analyze', label: 'Analyze', re: /analy[sz]/i },
   { id: 'design', label: 'Design', re: /design/i },
   { id: 'implement', label: 'Implement', re: /implement/i },
   { id: 'selftest', label: 'Self test', re: /self[\s-]?test|integrat/i },
 ];
 // Workflow step (docs/03-workflow-rebuild.md) -> the phase it works in.
-const STEP_PHASE = {
+const STEP_PHASE: Record<string, string> = {
   P1: 'analyze', P2: 'analyze',
   P3: 'design', P4: 'design',
   P7: 'implement', P8: 'implement', P9: 'implement',
@@ -26,13 +148,13 @@ const STEP_PHASE = {
 };
 // Action the runner started (run-start event) -> the phase it works in. Used when it is newer than the step.
 // `review` has no entry: it works in whatever phase the step is in.
-const ACTION_PHASE = {
+const ACTION_PHASE: Record<string, string> = {
   analyze: 'analyze', options: 'design', design: 'design',
   plan: 'implement', implement: 'implement',
   'test-checklist': 'selftest',
 };
 // Short Vietnamese names of the steps, shown on the card.
-const STEP_LABELS = {
+const STEP_LABELS: Record<string, string> = {
   P1: 'Nhận yêu cầu', P2: 'Duyệt phân tích', P3: 'Chọn phương án', P4: 'Duyệt design',
   P7: 'Duyệt plan logic', P8: 'Duyệt diff + finding', P9: 'Chạy với BE thật',
   P10: 'Self test', P14: 'Duyệt worklog', R1: 'Duyệt design + checklist', R2: 'Quyết định design', R3: 'Duyệt PR + finding',
@@ -40,8 +162,8 @@ const STEP_LABELS = {
 };
 
 // JIRA_PHASES="Analyze=analy[sz];Design=design" -> [{ id, label, re }]. Throws on a bad entry or regex.
-function parsePhases(text) {
-  const out = [];
+function parsePhases(text: unknown): PhaseDef[] {
+  const out: PhaseDef[] = [];
   for (const part of String(text).split(';')) {
     if (!part.trim()) continue;
     const eq = part.indexOf('=');
@@ -49,8 +171,8 @@ function parsePhases(text) {
     const src = eq < 0 ? '' : part.slice(eq + 1).trim();
     const id = label.toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!label || !src || !id) throw new Error(`phase entry needs Label=regex: "${part.trim()}"`);
-    let re;
-    try { re = new RegExp(src, 'i'); } catch (e) { throw new Error(`bad regex for ${label}: ${e.message}`); }
+    let re: RegExp;
+    try { re = new RegExp(src, 'i'); } catch (e) { throw new Error(`bad regex for ${label}: ${(e as Error).message}`); }
     out.push({ id, label, re });
   }
   if (!out.length) throw new Error('no phases given');
@@ -58,17 +180,15 @@ function parsePhases(text) {
 }
 
 // A sub-task that is neither a review nor excluded, and whose summary matches a phase -> that phase (else null).
-function phaseFor(issue, opts = DEFAULT_CLASSIFY) {
+function phaseFor(issue: RawIssue, opts: ClassifyOpts = DEFAULT_CLASSIFY): PhaseDef | null {
   if (!issue.subtask) return null;
   const summary = issue.summary || '';
   if (opts.excludeRegex.test(summary) || opts.reviewRegex.test(summary)) return null;
   return (opts.phases || PHASES).find((p) => p.re.test(summary)) || null;
 }
 
-// Raw issue: { key, summary, subtask, statusCategory: 'new'|'indeterminate'|'done', parentKey?, url?, description?,
-//   oe?, remaining?, logged? (seconds), due?, start? ('YYYY-MM-DD') }
 // -> 'task' | 'review' | null (not shown on the board)
-function classify(issue, opts = DEFAULT_CLASSIFY) {
+function classify(issue: RawIssue, opts: ClassifyOpts = DEFAULT_CLASSIFY): 'task' | 'review' | null {
   const excluded = opts.excludeRegex.test(issue.summary);
   if (issue.subtask) {
     // Review sub-tasks are always cards, also while To Do (they have their own flow, not the author's phases).
@@ -78,15 +198,15 @@ function classify(issue, opts = DEFAULT_CLASSIFY) {
   }
   // Parent "Task Review" is just a container; parent "Task Implement" is the main card.
   // Container = title starts with "Review" (WM-10 — "review" mid-title is a normal task).
-  const parentReviewRegex = opts.parentReviewRegex || DEFAULT_CLASSIFY.parentReviewRegex;
+  const parentReviewRegex = opts.parentReviewRegex || PARENT_REVIEW_RE;
   return parentReviewRegex.test(issue.summary) && !excluded ? null : 'task';
 }
 
 // events.jsonl lines written before the neutral events (docs/07 section 4): Claude hook names -> neutral names.
-const LEGACY_EVENTS = { UserPromptSubmit: 'prompt', Notification: 'waiting', Stop: 'stop' };
+const LEGACY_EVENTS: Record<string, string> = { UserPromptSubmit: 'prompt', Notification: 'waiting', Stop: 'stop' };
 
 // Map one local event to the column it implies. Returns null when the event does not move the card.
-function columnFromEvent(ev) {
+function columnFromEvent(ev: EventLike): Implied | null {
   switch (LEGACY_EVENTS[ev.event] || ev.event) {
     case 'prompt':
       return { column: 'ai', reason: 'AI đang chạy' };
@@ -106,14 +226,14 @@ function columnFromEvent(ev) {
       if (ev.limit) return { column: 'you', reason: `Hết quota harness — ${ev.limit.resets ? `reset ${ev.limit.resets}` : 'thử lại sau'}` };
       return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem log`, blocked: true };
     case 'move':
-      return { column: ev.column, reason: 'Bạn chuyển tay' };
+      return { column: ev.column as string, reason: 'Bạn chuyển tay' };
     default:
       return null;
   }
 }
 
 // A Stop event may carry the skill's status line (written during this run).
-function fromStatus(ev) {
+function fromStatus(ev: EventLike): Implied {
   const s = ev.status;
   if (!s || !s.status) return { column: 'you', reason: 'AI đã dừng' };
   const base = statusFields(s);
@@ -129,15 +249,15 @@ function fromStatus(ev) {
 }
 
 // Display fields of a status line. Agents write free text; only accept step codes from the rebuild doc (P7, R3, X6...).
-function statusFields(s) {
-  const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? s.step : null;
+function statusFields(s: BoardStatus): StatusFields {
+  const step = /^[PRX]\d{1,2}$/.test(s.step || '') ? (s.step as string) : null;
   const target = typeof s.target === 'string' ? s.target : null; // reviewer: design | plan | code
   return { step, next: s.next || null, skill: s.skill || null, mode: s.mode || null, target, findings: s.findings || null, size: s.size || null };
 }
 
 // Interactive session that stays "AI đang chạy" after its last prompt for stallMin minutes -> { minutes }, else null.
 // Only a hook prompt counts: runner runs ('▶ …') have their own silence warning, and a manual move to 'ai' is not a prompt.
-function stallInfo(card, nowMs, stallMin) {
+function stallInfo(card: { column?: string; reason?: string | null; since?: string | null } | null | undefined, nowMs: number, stallMin: number): { minutes: number } | null {
   if (!card || card.column !== 'ai' || card.reason !== 'AI đang chạy' || !card.since) return null;
   const since = Date.parse(card.since);
   if (!Number.isFinite(since)) return null;
@@ -145,31 +265,42 @@ function stallInfo(card, nowMs, stallMin) {
   return minutes >= stallMin ? { minutes: Math.floor(minutes) } : null;
 }
 
-function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }) {
+interface BuildBoardInput {
+  sprint: Sprint | null;
+  issues: RawIssue[];
+  events: BoardEvent[];
+  classifyOpts?: ClassifyOpts;
+  jiraBase?: string | null;
+  wip?: WipConfig;
+}
+
+function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }: BuildBoardInput): Board {
   const opts = classifyOpts || DEFAULT_CLASSIFY;
   const phaseDefs = opts.phases || PHASES;
-  const phaseSubs = new Map(); // parentKey -> [{ phase, issue }]: phase sub-tasks, attached to their card below
+  const phaseSubs = new Map<string, PhaseSub[]>(); // parentKey -> [{ phase, issue }]: phase sub-tasks, attached to their card below
   for (const issue of issues) {
     const phase = issue.parentKey && phaseFor(issue, opts);
-    if (!phase) continue;
+    if (!phase || !issue.parentKey) continue;
     if (!phaseSubs.has(issue.parentKey)) phaseSubs.set(issue.parentKey, []);
-    phaseSubs.get(issue.parentKey).push({ phase, issue });
+    phaseSubs.get(issue.parentKey)?.push({ phase, issue });
   }
-  const lastByTask = new Map();
-  const lastPrompt = new Map();
-  const lastCwd = new Map();
-  const lastStatus = new Map(); // task -> { fields, mtime }: newest status line seen, for Stops / run-ends without one
-  const lastRun = new Map(); // task -> { action, ts }: newest run-start (the action the runner started)
-  const ranPlan = new Set(); // tasks with a run-start of plan: the design was accepted before planning
+  const lastByTask = new Map<string, TaskState>();
+  const lastPrompt = new Map<string, string>();
+  const lastCwd = new Map<string, string>();
+  const lastStatus = new Map<string, { fields: StatusFields; mtime: string }>(); // task -> newest status line seen, for Stops / run-ends without one
+  const lastRun = new Map<string, { action?: string; ts: string }>(); // task -> newest run-start (the action the runner started)
+  const ranPlan = new Set<string>(); // tasks with a run-start of plan: the design was accepted before planning
   // shortcut: events carry only the last status line of a run, so a chained run can miss the size; upgrade by reading status.jsonl.
-  const analyzerSize = new Map(); // task -> { size, mtime }: from requirement-analyzer, kept after later skills
+  const analyzerSize = new Map<string, { size: string; mtime: string }>(); // task -> from requirement-analyzer, kept after later skills
   for (let ev of events) {
     if (!ev || !ev.task || !ev.ts) continue;
-    if (LEGACY_EVENTS[ev.event]) ev = { ...ev, event: LEGACY_EVENTS[ev.event] };
-    if (ev.root || ev.cwd) lastCwd.set(ev.task, ev.root || ev.cwd); // repo root holds .agent-work; old hook events only have cwd
+    if (LEGACY_EVENTS[ev.event]) ev = { ...ev, event: LEGACY_EVENTS[ev.event] as string };
+    const root = ev.root || ev.cwd; // repo root holds .agent-work; old hook events only have cwd
+    if (root) lastCwd.set(ev.task, root);
     if (ev.event === 'prompt' || ev.event === 'run-start') lastPrompt.set(ev.task, ev.ts);
     if (ev.event === 'run-start') {
-      if (!lastRun.has(ev.task) || ev.ts >= lastRun.get(ev.task).ts) lastRun.set(ev.task, { action: ev.action, ts: ev.ts });
+      const run = lastRun.get(ev.task);
+      if (!run || ev.ts >= run.ts) lastRun.set(ev.task, { action: ev.action, ts: ev.ts });
       if (ev.action === 'plan') ranPlan.add(ev.task);
     }
     const ends = ev.event === 'stop' || ev.event === 'run-end';
@@ -187,14 +318,14 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       if (!known || mtime >= known.mtime) analyzerSize.set(ev.task, { size: ev.status.size, mtime });
     }
     // A status line written before the current prompt belongs to an earlier run — ignore it.
-    if (ends && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < lastPrompt.get(ev.task)) {
+    if (ends && ev.status && ev.statusMtime && lastPrompt.has(ev.task) && ev.statusMtime < (lastPrompt.get(ev.task) as string)) {
       ev = { ...ev, status: null };
     }
     let implied = columnFromEvent(ev);
     if (!implied) continue;
     // No usable status now: keep the last known step / next / skill / mode (display only, never the column).
-    if (ends && !(ev.status && ev.status.status) && lastStatus.has(ev.task)) {
-      const known = lastStatus.get(ev.task);
+    const known = lastStatus.get(ev.task);
+    if (ends && !(ev.status && ev.status.status) && known) {
       implied = { ...known.fields, stepAt: known.mtime, ...implied };
       if (ev.event === 'stop') implied.reason = ['AI đã dừng', implied.step, implied.next].filter(Boolean).join(' · ');
     }
@@ -206,21 +337,21 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     if (!prev || ev.ts >= prev.ts) lastByTask.set(ev.task, { ...implied, ts: ev.ts, repo: ev.repo || (prev && prev.repo) || null });
   }
 
-  const hours = (s) => (s == null ? null : s / 3600);
+  const hours: HoursFn = (s) => (s == null ? null : s / 3600);
   const issuesByKey = new Map(issues.map((i) => [i.key, i]));
-  const reviewSubs = new Map(); // parentKey -> review sub-task issues, for the parent's status in a review's proposals
+  const reviewSubs = new Map<string, RawIssue[]>(); // parentKey -> review sub-task issues, for the parent's status in a review's proposals
   for (const issue of issues) {
     if (!issue.parentKey || classify(issue, opts) !== 'review') continue;
     if (!reviewSubs.has(issue.parentKey)) reviewSubs.set(issue.parentKey, []);
-    reviewSubs.get(issue.parentKey).push(issue);
+    reviewSubs.get(issue.parentKey)?.push(issue);
   }
-  const cards = [];
+  const cards: Card[] = [];
   for (const issue of issues) {
     const type = classify(issue, opts);
     if (!type) continue;
     const local = lastByTask.get(issue.key);
-    let column;
-    let extra = {};
+    let column: string;
+    let extra: Partial<TaskState> = {};
     if (issue.statusCategory === 'done') column = 'done';
     else if (local) { column = local.column; extra = local; }
     else column = issue.statusCategory === 'new' ? 'todo' : 'doing';
@@ -228,9 +359,11 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const step = extra.step || null;
     const run = lastRun.get(issue.key) || null;
     const actionNewer = !!run && (!step || run.ts > (extra.stepAt || ''));
-    const phase = pickPhase(step, phases, { action: run && run.action, actionNewer });
+    const phase = pickPhase(step, phases, { action: run?.action, actionNewer });
     const isTask = type === 'task';
     const reviewParent = isTask ? null : issue.parentKey || null;
+    const parentIssue = reviewParent ? issuesByKey.get(reviewParent) : undefined;
+    const siblings = reviewParent ? reviewSubs.get(reviewParent) || [] : [];
     cards.push({
       key: issue.key,
       title: issue.summary,
@@ -252,8 +385,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
           designReady: phase === 'selftest' || step === 'P7' || ranPlan.has(issue.key),
         })
         : reviewProposalsFor(issue, column, {
-          parent: reviewParent && issuesByKey.get(reviewParent),
-          siblings: (reviewSubs.get(reviewParent) || []).filter((s) => s.key !== issue.key),
+          parent: parentIssue,
+          siblings: siblings.filter((s) => s.key !== issue.key),
         }),
       next: extra.next || null,
       skill: extra.skill || null,
@@ -274,7 +407,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       loggedTotal: hours(issue.loggedTotal),
       due: issue.due || null,
       start: issue.start || null,
-      analyzerSize: (analyzerSize.get(issue.key) || {}).size || null,
+      analyzerSize: analyzerSize.get(issue.key)?.size ?? null,
     });
   }
 
@@ -283,8 +416,8 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
 }
 
 // Phase sub-tasks of one card -> [{ id, label, key, title, statusCategory, url, oe, remaining, logged }] in phase order.
-function phaseList(subs, phaseDefs, { jiraBase, hours }) {
-  const order = (id) => phaseDefs.findIndex((p) => p.id === id);
+function phaseList(subs: PhaseSub[], phaseDefs: PhaseDef[], { jiraBase, hours }: { jiraBase?: string | null; hours: HoursFn }): Phase[] {
+  const order = (id: string) => phaseDefs.findIndex((p) => p.id === id);
   return subs
     .slice()
     .sort((a, b) => order(a.phase.id) - order(b.phase.id) || a.issue.key.localeCompare(b.issue.key, undefined, { numeric: true }))
@@ -303,8 +436,8 @@ function phaseList(subs, phaseDefs, { jiraBase, hours }) {
 
 // The phase the card is in: the started action's phase when it is newer than the step (and has a sub-task),
 // else the step's phase when that has a sub-task, else the first one In Progress.
-function pickPhase(step, phases, { action, actionNewer } = {}) {
-  const fromAction = actionNewer && ACTION_PHASE[action];
+function pickPhase(step: string | null, phases: Phase[], { action, actionNewer }: { action?: string; actionNewer?: boolean } = {}): string | null {
+  const fromAction = actionNewer && action ? ACTION_PHASE[action] : undefined;
   if (fromAction && phases.some((p) => p.id === fromAction)) return fromAction;
   const fromStep = step && STEP_PHASE[step];
   if (fromStep && phases.some((p) => p.id === fromStep)) return fromStep;
@@ -313,32 +446,32 @@ function pickPhase(step, phases, { action, actionNewer } = {}) {
 }
 
 // Display only: the current phase's sub-task is not started, or an earlier phase is not Done yet.
-function phaseHint(phases, phase) {
-  if (!phase) return null;
+function phaseHint(phases: Phase[], phase: string | null): string | null {
   const idx = phases.findIndex((p) => p.id === phase);
   const cur = phases[idx];
+  if (!phase || !cur) return null;
   if (cur.statusCategory === 'new') return `${cur.label} chưa In Progress trên Jira`;
   const earlier = phases.slice(0, idx).find((p) => p.statusCategory !== 'done');
   return earlier ? `${earlier.label} chưa Done trên Jira` : null;
 }
 
 // Review sub-task summary -> which review it is. Task cards have no review kind (null).
-const reviewKindOf = (summary) => (/design/i.test(summary || '') ? 'design' : 'code');
+const reviewKindOf = (summary: string | undefined): 'design' | 'code' => (/design/i.test(summary || '') ? 'design' : 'code');
 
 // Status changes of a review card (applied only after the user confirms). `parent` is the raw Task Review issue (or undefined),
 // `siblings` the other review sub-tasks of that parent (raw issues).
 // - column todo: nothing. Column done: the sub-task -> done; the parent -> done once every sibling is done.
 // - any other column: the sub-task still To Do -> indeterminate; the parent still To Do -> indeterminate.
-function reviewProposalsFor(review, column, { parent, siblings }) {
+function reviewProposalsFor(review: RawIssue, column: string, { parent, siblings }: { parent?: RawIssue | null; siblings: RawIssue[] }): Proposal[] {
   const parentLabel = 'Task Review (cha)';
   if (column === 'todo') return [];
   if (column === 'done') {
-    const out = [];
+    const out: Proposal[] = [];
     if (review.statusCategory !== 'done') out.push({ issue: review.key, label: review.summary, to: 'done' });
     if (parent && parent.statusCategory !== 'done' && siblings.every((s) => s.statusCategory === 'done')) out.push({ issue: parent.key, label: parentLabel, to: 'done' });
     return out;
   }
-  const out = [];
+  const out: Proposal[] = [];
   if (review.statusCategory === 'new') out.push({ issue: review.key, label: review.summary, to: 'indeterminate' });
   if (parent && parent.statusCategory === 'new') out.push({ issue: parent.key, label: parentLabel, to: 'indeterminate' });
   return out;
@@ -349,8 +482,8 @@ function reviewProposalsFor(review, column, { parent, siblings }) {
 // - else with a current phase: earlier phases not Done -> done (Design only when designReady: the design review is over);
 //   the current phase still To Do -> indeterminate; the parent still To Do -> indeterminate (last).
 // [] without a current phase, unless the column is done.
-function proposalsFor(phases, phase, { column, parent, designReady } = {}) {
-  const parentItem = (to) => (parent && parent.statusCategory !== 'done' ? [{ issue: parent.key, label: 'Task (cha)', to }] : []);
+function proposalsFor(phases: Phase[], phase: string | null, { column, parent, designReady }: { column?: string; parent?: { key: string; statusCategory: StatusCategory } | null; designReady?: boolean } = {}): Proposal[] {
+  const parentItem = (to: string): Proposal[] => (parent && parent.statusCategory !== 'done' ? [{ issue: parent.key, label: 'Task (cha)', to }] : []);
   if (column === 'done') {
     return [
       ...phases.filter((p) => p.statusCategory !== 'done').map((p) => ({ issue: p.key, label: p.label, to: 'done' })),
@@ -360,7 +493,8 @@ function proposalsFor(phases, phase, { column, parent, designReady } = {}) {
   if (!phase) return [];
   const idx = phases.findIndex((p) => p.id === phase);
   const cur = phases[idx];
-  const out = phases.slice(0, idx)
+  if (!cur) return [];
+  const out: Proposal[] = phases.slice(0, idx)
     .filter((p) => p.statusCategory !== 'done' && (p.id !== 'design' || designReady))
     .map((p) => ({ issue: p.key, label: p.label, to: 'done' }));
   if (cur.statusCategory === 'new') out.push({ issue: cur.key, label: cur.label, to: 'indeterminate' });
@@ -369,17 +503,17 @@ function proposalsFor(phases, phase, { column, parent, designReady } = {}) {
 }
 
 // Only http(s) links: a javascript: or data: URL from the sprint file must never reach an href.
-const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
+const safeUrl = (u: unknown): string | null => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
 
-function wipState(cards, { limit, reviewLimit }) {
+function wipState(cards: Card[], { limit, reviewLimit }: WipConfig): Wip {
   const inWip = cards.filter((c) => WIP_COLUMNS.has(c.column));
   const reviews = inWip.filter((c) => c.type === 'review').length;
   return { slots: inWip.length, reviews, limit, reviewLimit, over: inWip.length > limit || reviews > reviewLimit };
 }
 
 // Can `card` be moved to column `to` by hand? Moves inside the WIP area are always fine.
-function canMove(board, key, to) {
-  if (!COLUMNS.includes(to)) return { ok: false, reason: `Cột không tồn tại: ${to}` };
+function canMove(board: Pick<Board, 'cards' | 'wip'>, key: string, to: string): { ok: boolean; reason?: string } {
+  if (!(COLUMNS as string[]).includes(to)) return { ok: false, reason: `Cột không tồn tại: ${to}` };
   const card = board.cards.find((c) => c.key === key);
   if (!card) return { ok: false, reason: `Không có thẻ ${key}` };
   if (!WIP_COLUMNS.has(to) || WIP_COLUMNS.has(card.column)) return { ok: true };
@@ -390,14 +524,14 @@ function canMove(board, key, to) {
 }
 
 // Priority inside "Chờ bạn": blocked/permission > approvals > the rest; then longest waiting.
-const APPROVALS = new Set(['P2', 'P3', 'P4', 'P7', 'P8', 'R1', 'R3']);
-function priority(card) {
+const APPROVALS = new Set<string>(['P2', 'P3', 'P4', 'P7', 'P8', 'R1', 'R3']);
+function priority(card: { blocked?: boolean | null; urgent?: boolean | null; step?: string | null }): number {
   if (card.blocked || card.urgent) return 0;
-  if (APPROVALS.has(card.step)) return 1;
+  if (APPROVALS.has(card.step ?? '')) return 1;
   return 2;
 }
 
-function sortCards(cards) {
+function sortCards(cards: Card[]): void {
   cards.sort((a, b) => {
     if (a.column === 'you' && b.column === 'you' && priority(a) !== priority(b)) return priority(a) - priority(b);
     if (a.since && b.since && a.since !== b.since) return a.since < b.since ? -1 : 1;
@@ -407,7 +541,7 @@ function sortCards(cards) {
 
 // Confluence page URLs in a Jira text (wiki string or ADF JSON), deduped, in order of appearance.
 // `\` is excluded so an escaped newline (`\n`) in the ADF JSON ends the URL.
-function confluenceUrls(description) {
+function confluenceUrls(description: unknown): string[] {
   if (!description) return [];
   const text = typeof description === 'string' ? description : JSON.stringify(description);
   const found = (text.match(/https?:\/\/[^\s/"'<>|\]\[()\\]+\/wiki\/[^\s"'<>|\]\[()\\]+/gi) || []).map((u) => u.replace(/[.,;:!?]+$/, ''));
@@ -415,7 +549,7 @@ function confluenceUrls(description) {
 }
 
 // Confluence page URLs in a Jira description -> [{label: 'BA' | 'BA n', href}].
-function baLinks(description) {
+function baLinks(description: unknown): DocLink[] {
   const urls = confluenceUrls(description);
   return urls.map((href, i) => ({ label: urls.length > 1 ? `BA ${i + 1}` : 'BA', href }));
 }
@@ -425,19 +559,19 @@ function baLinks(description) {
 // No such line, an unknown input, or no history -> null (never warn by guess).
 // The board rebuilds state on every event: only the first line is read, never a whole long doc.
 const BASED_ON_HEAD_BYTES = 4096;
-function firstLineOf(file) {
+function firstLineOf(file: string): string {
   const fd = fs.openSync(file, 'r');
   try {
     const buf = Buffer.alloc(BASED_ON_HEAD_BYTES);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    return buf.subarray(0, n).toString('utf8').split(/\r?\n/, 1)[0];
+    return buf.subarray(0, n).toString('utf8').split(/\r?\n/, 1)[0] ?? '';
   } finally {
     fs.closeSync(fd);
   }
 }
 
-function staleOf(dir, file) {
-  let line;
+function staleOf(dir: string, file: string | null | undefined): string | null {
+  let line: string;
   try {
     if (!file || file.includes('\0') || path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) return null;
     line = firstLineOf(path.join(dir, file));
@@ -446,18 +580,18 @@ function staleOf(dir, file) {
   }
   const m = /^<!--\s*based-on:\s*(.*?)\s*-->$/.exec(line);
   if (!m) return null;
-  const stale = [];
-  for (const part of m[1].split(',')) {
+  const stale: string[] = [];
+  for (const part of (m[1] ?? '').split(',')) {
     const at = part.lastIndexOf('@');
     if (at < 1) continue;
     const input = part.slice(0, at).trim();
     const sha = part.slice(at + 1).trim();
     if (!input || !sha) continue;
-    let head;
+    let head: string | null;
     try { head = headOf(dir, input); } catch { continue; }
     if (head && !head.startsWith(sha) && !stale.includes(input)) stale.push(input);
   }
   return stale.length ? `dựa trên ${stale.join(', ')} cũ` : null;
 }
 
-module.exports = { COLUMNS, WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, taskKeyFromBranch, baLinks, confluenceUrls, staleOf };
+export { WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, baLinks, confluenceUrls, staleOf };

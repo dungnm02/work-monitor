@@ -1,14 +1,15 @@
 // Agent Jira adapter: the company Jira is reachable only through a browser skill, so an agent writes the sprint file
 // (sprint.json) and this adapter reads it. Worklogs go to an outbox that the next sync run submits.
-'use strict';
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const { spawn } = require('child_process');
-const { harnessCommand } = require('./runner');
-const { HARNESSES } = require('./harnesses');
-const { childEnv } = require('./harnesses/shared');
-const { DATE_RE } = require('../server/src/board/time.ts');
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { harnessCommand } from '../../../lib/runner.js';
+import { HARNESSES } from '../../../lib/harnesses/index.js';
+import { childEnv } from '../../../lib/harnesses/shared.js';
+import type { RawIssue } from '../board/board.ts';
+import { DATE_RE } from '../board/time.ts';
+import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -16,19 +17,21 @@ const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
 // A field that is absent stays absent; a present field of the wrong type becomes null.
 const DATE_FIELDS = ['due', 'start'];
 const NUM_FIELDS = ['oe', 'remaining', 'logged', 'loggedTotal'];
-function normaliseIssues(list) {
+const isDate = (v: unknown): boolean => typeof v === 'string' && DATE_RE.test(v);
+const isNumber = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+export function normaliseIssues(list: unknown): RawIssue[] {
   if (!Array.isArray(list)) return [];
   return list
-    .filter((i) => i && typeof i === 'object' && !Array.isArray(i) && typeof i.key === 'string')
+    .filter((i): i is Record<string, unknown> => !!i && typeof i === 'object' && !Array.isArray(i) && typeof i.key === 'string')
     .map((i) => {
-      const o = { ...i };
-      for (const f of DATE_FIELDS) if (f in o && !(typeof o[f] === 'string' && DATE_RE.test(o[f]))) o[f] = null;
-      for (const f of NUM_FIELDS) if (f in o && !(typeof o[f] === 'number' && Number.isFinite(o[f]))) o[f] = null;
-      return o;
+      const o: Record<string, unknown> = { ...i };
+      for (const f of DATE_FIELDS) if (f in o && !isDate(o[f])) o[f] = null;
+      for (const f of NUM_FIELDS) if (f in o && !isNumber(o[f])) o[f] = null;
+      return o as unknown as RawIssue;
     });
 }
 
-const SPRINT_SHAPE = `{
+export const SPRINT_SHAPE = `{
   "sprint": { "name": "Sprint 12", "start": "2026-11-30T00:00:00Z", "end": "2026-12-11T23:59:59Z" },
   "issues": [
     { "key": "ABC-101", "summary": "title", "subtask": false, "statusCategory": "new | indeterminate | done",
@@ -41,7 +44,7 @@ statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = 
 
 // Atlassian MCP tools the mcp sync run may call headless. executeWrite is the generic write gateway (needed for
 // addOrEditJiraIssueWorklog); executeDestructive is deliberately left out.
-const MCP_TOOLS = [
+export const MCP_TOOLS = [
   'mcp__atlassian__getAccessibleAtlassianResources',
   'mcp__atlassian__discover',
   'mcp__atlassian__executeRead',
@@ -51,11 +54,25 @@ const MCP_TOOLS = [
   'mcp__atlassian__editJiraIssue',
 ];
 
+export interface McpConfig {
+  site: string;
+  boardId: string;
+  startField: string;
+}
+
+interface SyncPromptInput {
+  file: string;
+  outbox: string;
+  done: string;
+  skill?: string | null;
+  skillDir?: string | null;
+  mcp?: McpConfig | null;
+}
+
 // mcp: null = the company skill path (unchanged); { site, boardId, startField } = the Atlassian MCP path.
-function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }) {
-  const { site, boardId, startField } = mcp || {};
+export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }: SyncPromptInput): string {
   const reach = mcp
-    ? [`Reach Jira only through the Atlassian MCP tools (mcp__atlassian__*). Use "${site}" as cloudId in every call. Do not use a browser, curl or any other way to reach Jira.`]
+    ? [`Reach Jira only through the Atlassian MCP tools (mcp__atlassian__*). Use "${mcp.site}" as cloudId in every call. Do not use a browser, curl or any other way to reach Jira.`]
     : [
       `Use the company Jira skill${skill ? ` (named "${skill}")` : ''} — it reads Jira through a browser. Do not use any other way to reach Jira.`,
       ...(skillDir ? [`The skill's instructions are in ${path.join(skillDir, 'SKILL.md')}: read that file first and follow it; its scripts are in ${skillDir}.`] : []),
@@ -67,7 +84,7 @@ function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }) {
     ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", pick the first transition whose target status is in the Jira status category given by "to" ("indeterminate" = In Progress, "done" = Done), then call transitionJiraIssue with its transitionId. If there is no such transition, the result is ok:false with error "no transition to <to>".`
     : `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status in the Jira category given by "to": "indeterminate" = In Progress, "done" = Done. Use the company Jira skill to find the transition. If the skill cannot do it, the result is ok:false with error "skill cannot transition issue".`;
   const sprint = mcp
-    ? `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${boardId}, state: "active" } for the sprint name, start and end. Then call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${startField}; "url" is https://${site}/browse/<key>. If there is no active sprint, write {"sprint": null, "issues": []}. Overwrite ${file} with JSON in exactly this shape:`
+    ? `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. Then call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>. If there is no active sprint, write {"sprint": null, "issues": []}. Overwrite ${file} with JSON in exactly this shape:`
     : `Step 2 — sprint. Find the active sprint and every issue in it assigned to me (sub-tasks included). Overwrite ${file} with JSON in exactly this shape:`;
   return [
     'You are running headless: no human can answer questions during this run.',
@@ -82,38 +99,73 @@ function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp }) {
   ].join('\n');
 }
 
+// One line of the outbox (worklog or transition) and of the done file, as far as this adapter reads them.
+interface OutboxLine {
+  id?: string;
+  type?: string;
+  key?: string;
+  to?: string;
+}
+
 // Lines that do not parse (a half-written append) are skipped, not fatal.
-function readJsonLines(file) {
-  let text;
+function readJsonLines<T extends object>(file: string): T[] {
+  let text: string;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
-  const out = [];
+  const out: T[] = [];
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
-      const o = JSON.parse(line);
-      if (o && typeof o === 'object') out.push(o);
+      const o: unknown = JSON.parse(line);
+      if (o && typeof o === 'object') out.push(o as T);
     } catch { /* skip */ }
   }
   return out;
 }
 
-function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, platform, onDone = () => {}, mcp = null }) {
+// A harness command: what a harness adapter's command builder returns (runner.harnessCommand).
+interface SpawnSpec {
+  cmd: string;
+  args: string[];
+  env?: Record<string, string>;
+  verbatim?: boolean;
+}
+
+export interface AgentAdapter extends JiraAdapter {
+  pending(): number;
+  pendingTransitions(): Map<string | undefined, string | undefined>;
+  syncState(): { syncing: boolean; lastSync: string | null; syncError: string | null; pending: number };
+  sync(): boolean;
+}
+
+export interface AgentOptions {
+  file: string;
+  harness: string;
+  skill?: string | null;
+  skillDir?: string | null;
+  tools?: string[];
+  commandFor?: (harness: string, action: { sync: boolean; tools: string[]; dirs: string[] }, platform: NodeJS.Platform) => SpawnSpec;
+  platform?: NodeJS.Platform;
+  onDone?: () => void;
+  mcp?: McpConfig | null;
+}
+
+export function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, platform, onDone = () => {}, mcp = null }: AgentOptions): AgentAdapter {
   const dir = path.dirname(file);
   const outbox = path.join(dir, 'worklog-outbox.jsonl');
   const done = path.join(dir, 'worklog-done.jsonl');
   const logFile = path.join(dir, 'sync.log');
   let syncing = false;
-  let lastSync = null;
-  let syncError = null;
+  let lastSync: string | null = null;
+  let syncError: string | null = null;
 
-  const appendOutbox = (line) => {
+  const appendOutbox = (line: object) => {
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(outbox, JSON.stringify(line) + '\n');
   };
   // Worklogs and status changes alike: both wait in the outbox until a sync writes their done line.
-  const unfinished = () => {
-    const finished = new Set(readJsonLines(done).map((d) => d.id));
-    return readJsonLines(outbox).filter((o) => !finished.has(o.id));
+  const unfinished = (): OutboxLine[] => {
+    const finished = new Set(readJsonLines<OutboxLine>(done).map((d) => d.id));
+    return readJsonLines<OutboxLine>(outbox).filter((o) => !finished.has(o.id));
   };
   const pending = () => unfinished().length;
   // issue key -> `to` of its unfinished transition lines (the newest line wins). Used to skip a duplicate queue.
@@ -121,17 +173,17 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
 
   return {
     name: 'agent',
-    async getSprint() {
+    async getSprint(): Promise<SprintData> {
       if (!fs.existsSync(file)) throw new Error('Chưa đồng bộ — bấm "Tải lại sprint" để agent lấy sprint từ Jira');
-      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { sprint?: SprintData['sprint']; issues?: unknown } | null;
       if (!data || !Array.isArray(data.issues)) throw new Error('File sprint sai định dạng: ' + file);
       return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
     },
-    async logWork(key, { minutes, started, comment, remainingMinutes }) {
+    async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
       appendOutbox({ id: crypto.randomUUID(), key, minutes, started, comment: comment || '', remainingMinutes: remainingMinutes ?? null, at: new Date().toISOString() });
     },
     // Queued like a worklog; the next sync run applies it (buildSyncPrompt Step 1). Lines with "type" are not worklogs.
-    async transition(key, to) {
+    async transition(key: string, to: TransitionTarget) {
       appendOutbox({ id: crypto.randomUUID(), type: 'transition', key, to, at: new Date().toISOString() });
     },
     pending,
@@ -141,7 +193,7 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
     sync() {
       if (syncing) return false;
       fs.mkdirSync(dir, { recursive: true });
-      const cmd = (commandFor || harnessCommand)(harness, { sync: true, tools: mcp ? [...MCP_TOOLS, ...tools] : tools, dirs: skillDir && !mcp ? [skillDir] : [] }, platform || process.platform);
+      const cmd = (commandFor || harnessCommand)(harness, { sync: true, tools: mcp ? [...MCP_TOOLS, ...tools] : tools, dirs: skillDir && !mcp ? [skillDir] : [] }, platform || process.platform) as SpawnSpec;
       // A synchronous spawn throw (bad command) leaves nothing marked as running.
       const child = spawn(cmd.cmd, cmd.args, { cwd: dir, env: childEnv(cmd.env), windowsVerbatimArguments: !!cmd.verbatim, windowsHide: true });
       syncing = true;
@@ -151,8 +203,7 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
       let timedOut = false;
       let finished = false;
       // Harnesses that print JSON events keep the agent text in sync.log, like the runner's log.
-      const adapter = HARNESSES[harness];
-      const logLine = adapter && adapter.logLine;
+      const logLine = HARNESSES[harness]?.logLine;
       let lineBuf = '';
       const flushStdout = () => {
         if (logLine && lineBuf) {
@@ -162,7 +213,7 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
         lineBuf = '';
       };
       const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, SYNC_TIMEOUT_MS);
-      const finish = (code, error) => {
+      const finish = (code: number | null, error?: string) => {
         if (finished) return; // 'error' and 'close' can both fire
         finished = true;
         clearTimeout(timer);
@@ -177,12 +228,12 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
         log.end();
         onDone();
       };
-      child.stdout.on('data', (chunk) => {
+      child.stdout.on('data', (chunk: Buffer | string) => {
         if (finished) return;
         if (!logLine) return log.write(chunk);
         lineBuf += chunk;
         const lines = lineBuf.split('\n');
-        lineBuf = lines.pop();
+        lineBuf = lines.pop() ?? '';
         for (const line of lines) {
           const text = logLine(line);
           if (text != null && text !== '') log.write(text + '\n');
@@ -198,5 +249,3 @@ function agentAdapter({ file, harness, skill, skillDir, tools = [], commandFor, 
     },
   };
 }
-
-module.exports = { agentAdapter, SPRINT_SHAPE, buildSyncPrompt, normaliseIssues, MCP_TOOLS };

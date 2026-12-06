@@ -1,16 +1,17 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const path = require('path');
-const fs = require('fs');
-const os = require('os');
-const { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } = require('../lib/board');
-const { ensureRepo, commitAll } = require('../server/src/docs/doc-history.ts');
-const { suggestAction } = require('../lib/runner');
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } from '../src/board/board.ts';
+import { ensureRepo, commitAll } from '../src/docs/doc-history.ts';
+import { suggestAction } from '../../lib/runner.js';
+import type { Board, BoardEvent, Card, RawIssue, Sprint, StatusCategory } from '../src/board/board.ts';
 
-const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8'));
-const board = (events = [], issues = mock.issues) => buildBoard({ sprint: mock.sprint, issues, events });
-const col = (b, key) => b.cards.find((c) => c.key === key)?.column;
+const mock = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../mock/sprint.json', import.meta.url)), 'utf8')) as { sprint: Sprint; issues: RawIssue[] };
+const board = (events: BoardEvent[] = [], issues: RawIssue[] = mock.issues) => buildBoard({ sprint: mock.sprint, issues, events });
+const col = (b: Board, key: string) => b.cards.find((c) => c.key === key)!?.column;
 
 test('classify: only parent tasks and in-progress review sub-tasks become cards', () => {
   const byKey = Object.fromEntries(mock.issues.map((i) => [i.key, classify(i)]));
@@ -22,7 +23,7 @@ test('classify: only parent tasks and in-progress review sub-tasks become cards'
 });
 
 test('classify: parent review container vs review mid-title (WM-10)', () => {
-  const parent = (summary) => ({ key: 'X-1', summary, subtask: false, statusCategory: 'new' });
+  const parent = (summary: string): RawIssue => ({ key: 'X-1', summary, subtask: false, statusCategory: 'new' });
   assert.equal(classify(parent('Board: parent tasks whose title mentions "review" disappear')), 'task', 'AC-1');
   assert.equal(classify(parent('review ABC-090 upload avatar')), null, 'AC-2, case-insensitive');
   assert.equal(classify(parent('Review fix for login')), 'task', 'exclude still applies to parents');
@@ -63,31 +64,31 @@ test('permission notification is urgent; skill status sets step and blocked', ()
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-105', event: 'Stop', status: { status: 'waiting-others', next: 'Wait for PR review' } },
   ]);
   const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
-  assert.equal(c['ABC-101'].urgent, true);
-  assert.equal(c['ABC-102'].step, 'P7');
-  assert.equal(c['ABC-102'].mode, 'write');
-  assert.equal(c['ABC-103'].blocked, true);
-  assert.equal(c['ABC-105'].column, 'others');
+  assert.equal(c['ABC-101']!.urgent, true);
+  assert.equal(c['ABC-102']!.step, 'P7');
+  assert.equal(c['ABC-102']!.mode, 'write');
+  assert.equal(c['ABC-103']!.blocked, true);
+  assert.equal(c['ABC-105']!.column, 'others');
 });
 
 test('idle notification after Stop keeps the skill step; permission notification still wins', () => {
   const stop = { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', status: { status: 'needs-human', step: 'P10', next: 'Run checklist' } };
   const idle = { ts: '2026-11-29T10:01:00Z', task: 'ABC-101', event: 'Notification', message: 'Claude is waiting for your input' };
   const perm = { ts: '2026-11-29T10:02:00Z', task: 'ABC-101', event: 'Notification', message: 'Claude needs your permission to use Bash' };
-  let c = board([stop, idle]).cards.find((x) => x.key === 'ABC-101');
+  let c = board([stop, idle]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.step, 'P10');
-  c = board([stop, idle, perm]).cards.find((x) => x.key === 'ABC-101');
+  c = board([stop, idle, perm]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.urgent, true);
 });
 
 test('neutral events: prompt, waiting with permission, then stop read like the Claude names', () => {
   const prompt = { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'prompt' };
   const perm = { ts: '2026-11-29T10:01:00Z', task: 'ABC-101', event: 'waiting', message: 'needs', permission: true };
-  let c = board([prompt, perm]).cards.find((x) => x.key === 'ABC-101');
+  let c = board([prompt, perm]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.column, 'you');
   assert.equal(c.urgent, true);
   const stop = { ts: '2026-11-29T10:02:00Z', task: 'ABC-101', event: 'stop', status: { status: 'needs-human', step: 'P10', next: 'Run checklist' } };
-  c = board([prompt, perm, stop]).cards.find((x) => x.key === 'ABC-101');
+  c = board([prompt, perm, stop]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.column, 'you');
   assert.equal(c.step, 'P10');
   assert.equal(c.urgent, false);
@@ -95,7 +96,7 @@ test('neutral events: prompt, waiting with permission, then stop read like the C
 
 test('invalid step text from an agent is dropped', () => {
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', status: { status: 'needs-human', step: 'P7 / P8', next: 'Read plan' } }]);
-  const c = b.cards.find((x) => x.key === 'ABC-101');
+  const c = b.cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.step, null);
   assert.equal(c.reason, 'Read plan');
 });
@@ -105,7 +106,7 @@ test('stale status keeps the previous step but not its column', () => {
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },
     { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:00:00Z', status: { status: 'waiting-others', step: 'P10', next: 'Wait for QA', skill: 'test-assistant', mode: 'checklist' } },
   ]);
-  const c = b.cards.find((x) => x.key === 'ABC-101');
+  const c = b.cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.column, 'you');
   assert.equal(c.step, 'P10');
   assert.equal(c.reason, 'AI đã dừng · P10 · Wait for QA');
@@ -119,14 +120,14 @@ test('Stop without status keeps the previous step (AC-1/2/3); other tasks unaffe
     { ts: '2026-11-29T10:10:00Z', task: 'ABC-101', event: 'Stop' },
     { ts: '2026-11-29T10:10:00Z', task: 'ABC-102', event: 'Stop' },
   ];
-  let c = board(events).cards.find((x) => x.key === 'ABC-101');
+  let c = board(events).cards.find((x) => x.key === 'ABC-101')!;
   assert.deepEqual([c.column, c.step, c.skill, c.mode], ['you', 'P7', 'plan-writer', 'write']);
   assert.equal(c.reason, 'AI đã dừng · P7 · Review PLAN.md');
   assert.equal(suggestAction(c), 'review');
-  const other = board(events).cards.find((x) => x.key === 'ABC-102');
+  const other = board(events).cards.find((x) => x.key === 'ABC-102')!;
   assert.deepEqual([other.step, other.reason], [null, 'AI đã dừng']);
   const idle = { ts: '2026-11-29T10:11:00Z', task: 'ABC-101', event: 'Notification', message: 'Claude is waiting for your input' };
-  c = board([...events, idle]).cards.find((x) => x.key === 'ABC-101');
+  c = board([...events, idle]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.step, 'P7');
 });
 
@@ -136,25 +137,25 @@ test('findings from the status line reach the card and survive a Stop without st
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P8', skill: 'reviewer', mode: 'self', target: 'code', findings } },
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'Stop', status: { status: 'needs-human', step: 'P8', skill: 'code-implementer', mode: 'implement' } },
   ];
-  let c = board(events).cards.find((x) => x.key === 'ABC-101');
+  let c = board(events).cards.find((x) => x.key === 'ABC-101')!;
   assert.deepEqual(c.findings, findings);
   assert.equal(suggestAction(c), 'test-checklist');
-  assert.equal(board(events).cards.find((x) => x.key === 'ABC-102').findings, null);
+  assert.equal(board(events).cards.find((x) => x.key === 'ABC-102')!.findings, null);
   c = board([
     ...events,
     { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },
     { ts: '2026-11-29T10:10:00Z', task: 'ABC-101', event: 'Stop' },
-  ]).cards.find((x) => x.key === 'ABC-101');
+  ]).cards.find((x) => x.key === 'ABC-101')!;
   assert.deepEqual(c.findings, findings);
   assert.equal(suggestAction(c), 'test-checklist');
 });
 
 test('reviewer target from the status line reaches the card and survives a Stop without status', () => {
   const events = [{ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P7', skill: 'reviewer', mode: 'self', target: 'plan' } }];
-  assert.equal(board(events).cards.find((x) => x.key === 'ABC-101').target, 'plan');
-  assert.equal(board(events).cards.find((x) => x.key === 'ABC-102').target, null);
+  assert.equal(board(events).cards.find((x) => x.key === 'ABC-101')!.target, 'plan');
+  assert.equal(board(events).cards.find((x) => x.key === 'ABC-102')!.target, null);
   const afterBareStop = [...events, { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'UserPromptSubmit' }, { ts: '2026-11-29T10:10:00Z', task: 'ABC-101', event: 'Stop' }];
-  assert.equal(board(afterBareStop).cards.find((x) => x.key === 'ABC-101').target, 'plan');
+  assert.equal(board(afterBareStop).cards.find((x) => x.key === 'ABC-101')!.target, 'plan');
 });
 
 test('size from the status line reaches the card and survives a Stop without status (WM-17)', () => {
@@ -162,27 +163,27 @@ test('size from the status line reaches the card and survives a Stop without sta
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'S' } },
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-102', event: 'Stop', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode: 'analyze' } },
   ];
-  let c = board(events).cards.find((x) => x.key === 'ABC-101');
+  let c = board(events).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.size, 'S');
   assert.equal(suggestAction(c), 'plan');
-  const other = board(events).cards.find((x) => x.key === 'ABC-102');
+  const other = board(events).cards.find((x) => x.key === 'ABC-102')!;
   assert.equal(other.size, null);
   assert.equal(suggestAction(other), 'options');
   c = board([
     ...events,
     { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'UserPromptSubmit' },
     { ts: '2026-11-29T10:10:00Z', task: 'ABC-101', event: 'Stop' },
-  ]).cards.find((x) => x.key === 'ABC-101');
+  ]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.size, 'S');
   assert.equal(suggestAction(c), 'plan');
 });
 
 test('time fields: seconds → hours, dates passed through (WM-19)', () => {
-  const issues = [
+  const issues: RawIssue[] = [
     { key: 'X-1', summary: 'T', subtask: false, statusCategory: 'new', oe: 28800, remaining: 10800, logged: 0, loggedTotal: 7200, due: '2026-12-03', start: '2026-11-30' },
     { key: 'X-2', summary: 'U', subtask: false, statusCategory: 'new' },
   ];
-  const [a, b] = board([], issues).cards;
+  const [a, b] = board([], issues).cards as [Card, Card];
   assert.deepEqual([a.oe, a.remaining, a.logged, a.loggedTotal, a.due, a.start], [8, 3, 0, 2, '2026-12-03', '2026-11-30']);
   assert.deepEqual([b.oe, b.remaining, b.logged, b.loggedTotal, b.due, b.start, b.analyzerSize], [null, null, null, null, null, null, null]);
 });
@@ -194,39 +195,39 @@ test('a worklog event after a move leaves the column and since unchanged (WM-20)
 });
 
 test('analyzerSize: kept after later skills and stale status, diff-docs ignored (WM-19)', () => {
-  const analyzer = (task, size, mode = 'analyze') => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode, size } });
+  const analyzer = (task: string, size: string, mode = 'analyze'): BoardEvent => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode, size } });
   const designer = { ts: '2026-11-29T11:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T10:59:00Z', status: { status: 'needs-human', step: 'P3', skill: 'solution-designer', mode: 'options' } };
-  let c = board([analyzer('ABC-101', 'M'), designer]).cards.find((x) => x.key === 'ABC-101');
+  let c = board([analyzer('ABC-101', 'M'), designer]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.analyzerSize, 'M');
   assert.equal(c.size, null, 'card.size follows the newest status line');
 
-  c = board([analyzer('ABC-101', 'M'), analyzer('ABC-101', 'L', 'diff-docs')]).cards.find((x) => x.key === 'ABC-101');
+  c = board([analyzer('ABC-101', 'M'), analyzer('ABC-101', 'L', 'diff-docs')]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.analyzerSize, 'M', 'a diff-docs line does not set it');
 
   // The analyzer line is older than the current prompt: the status is ignored, the size is not.
   const prompt = { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'UserPromptSubmit' };
   const staleStop = { ...analyzer('ABC-102', 'S'), ts: '2026-11-29T10:10:00Z' };
-  c = board([prompt, staleStop]).cards.find((x) => x.key === 'ABC-102');
+  c = board([prompt, staleStop]).cards.find((x) => x.key === 'ABC-102')!;
   assert.equal(c.analyzerSize, 'S');
 });
 
 test('a days-off event (no task) changes nothing (WM-19)', () => {
-  assert.deepEqual(board([{ ts: '2026-11-29T10:00:00Z', source: 'board', event: 'days-off', week: '2026-11-30', days: ['2026-12-01'] }]), board());
+  assert.deepEqual(board([{ ts: '2026-11-29T10:00:00Z', source: 'board', event: 'days-off', week: '2026-11-30', days: ['2026-12-01'] } as unknown as BoardEvent]), board());
 });
 
 test('run-end without status keeps the previous step and its own reason / blocked (AC-4)', () => {
-  const stop = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P7', skill: 'plan-writer', mode: 'write' } });
-  const start = (task) => ({ ts: '2026-11-29T10:01:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });
+  const stop = (task: string): BoardEvent => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P7', skill: 'plan-writer', mode: 'write' } });
+  const start = (task: string): BoardEvent => ({ ts: '2026-11-29T10:01:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });
   const b = board([
     stop('ABC-101'), start('ABC-101'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'run-end', action: 'implement', exitCode: 0 },
     stop('ABC-103'), start('ABC-103'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-103', event: 'run-end', action: 'implement', exitCode: 1 },
   ]);
   const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
-  assert.equal(c['ABC-101'].step, 'P7');
-  assert.match(c['ABC-101'].reason, /không có status/);
-  assert.equal(c['ABC-101'].blocked, false);
-  assert.deepEqual([c['ABC-103'].step, c['ABC-103'].blocked], ['P7', true]);
-  assert.match(c['ABC-103'].reason, /exit 1/);
+  assert.equal(c['ABC-101']!.step, 'P7');
+  assert.match(c['ABC-101']!.reason!, /không có status/);
+  assert.equal(c['ABC-101']!.blocked, false);
+  assert.deepEqual([c['ABC-103']!.step, c['ABC-103']!.blocked], ['P7', true]);
+  assert.match(c['ABC-103']!.reason!, /exit 1/);
 });
 
 test('newer status wins; an older stale status never replaces it (AC-5); move keeps it', () => {
@@ -237,7 +238,7 @@ test('newer status wins; an older stale status never replaces it (AC-5); move ke
   // Chat in another checkout whose status.jsonl still ends with an older P2 line.
   const staleP2 = { ...bare, statusMtime: '2026-11-29T09:00:00Z', status: { status: 'needs-human', step: 'P2' } };
   const move = { ts: '2026-11-29T10:12:00Z', task: 'ABC-101', event: 'move', column: 'doing' };
-  const step = (events) => board(events).cards.find((x) => x.key === 'ABC-101').step;
+  const step = (events: BoardEvent[]) => board(events).cards.find((x) => x.key === 'ABC-101')!.step;
   assert.equal(step([p4, p7, prompt, bare]), 'P7');
   assert.equal(step([p7, prompt, staleP2]), 'P7');
   assert.equal(step([p7, prompt, move, bare]), 'P7');
@@ -247,7 +248,7 @@ test('newer status wins; an older stale status never replaces it (AC-5); move ke
 });
 
 test('runner events: start -> AI column, end -> status / error / canceled', () => {
-  const start = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'run-start', action: 'plan', harness: 'gemini' });
+  const start = (task: string): BoardEvent => ({ ts: '2026-11-29T10:00:00Z', task, event: 'run-start', action: 'plan', harness: 'gemini' });
   const b = board([
     start('ABC-101'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'run-end', exitCode: 0, statusMtime: '2026-11-29T10:04:00Z', status: { status: 'needs-human', step: 'P7' } },
     start('ABC-102'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-end', exitCode: 1 },
@@ -255,21 +256,21 @@ test('runner events: start -> AI column, end -> status / error / canceled', () =
     start('ABC-105'),
   ]);
   const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
-  assert.deepEqual([c['ABC-101'].column, c['ABC-101'].step], ['you', 'P7']);
-  assert.equal(c['ABC-102'].blocked, true);
-  assert.match(c['ABC-103'].reason, /huỷ/);
-  assert.deepEqual([c['ABC-105'].column, c['ABC-105'].reason], ['ai', '▶ plan · gemini']);
+  assert.deepEqual([c['ABC-101']!.column, c['ABC-101']!.step], ['you', 'P7']);
+  assert.equal(c['ABC-102']!.blocked, true);
+  assert.match(c['ABC-103']!.reason!, /huỷ/);
+  assert.deepEqual([c['ABC-105']!.column, c['ABC-105']!.reason], ['ai', '▶ plan · gemini']);
 });
 
 test('usage-limit run-end -> you, not blocked, reset text verbatim', () => {
-  const start = (task) => ({ ts: '2026-11-29T10:00:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });
+  const start = (task: string): BoardEvent => ({ ts: '2026-11-29T10:00:00Z', task, event: 'run-start', action: 'implement', harness: 'claude' });
   const b = board([
     start('ABC-101'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'run-end', exitCode: 1, limit: { resets: '2:30am (Asia/Ho_Chi_Minh)' } },
     start('ABC-102'), { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'run-end', exitCode: 1, limit: { resets: null } },
   ]);
   const c = Object.fromEntries(b.cards.map((x) => [x.key, x]));
-  assert.deepEqual([c['ABC-101'].column, c['ABC-101'].blocked, c['ABC-101'].reason], ['you', false, 'Hết quota harness — reset 2:30am (Asia/Ho_Chi_Minh)']);
-  assert.deepEqual([c['ABC-102'].blocked, c['ABC-102'].reason], [false, 'Hết quota harness — thử lại sau']);
+  assert.deepEqual([c['ABC-101']!.column, c['ABC-101']!.blocked, c['ABC-101']!.reason], ['you', false, 'Hết quota harness — reset 2:30am (Asia/Ho_Chi_Minh)']);
+  assert.deepEqual([c['ABC-102']!.blocked, c['ABC-102']!.reason], [false, 'Hết quota harness — thử lại sau']);
 });
 
 test('local events promote a Jira To Do task (Jira lags behind)', () => {
@@ -285,13 +286,13 @@ test('WIP: 3rd card is blocked, moves inside the WIP area are fine', () => {
 });
 
 test('WIP: at most one review even when a slot is free', () => {
-  const issues = mock.issues.map((i) => (i.key === 'ABC-101' ? { ...i, statusCategory: 'new' } : i));
-  const extraReview = { key: 'ABC-120', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'indeterminate' };
+  const issues = mock.issues.map((i) => (i.key === 'ABC-101' ? { ...i, statusCategory: 'new' as const } : i));
+  const extraReview: RawIssue = { key: 'ABC-120', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'indeterminate' };
   const b = board([{ ts: '2026-11-29T10:00:00Z', task: 'ABC-120', event: 'move', column: 'others' }], [...issues, extraReview]);
   assert.equal(b.wip.slots, 1);
   const r = canMove(b, 'ABC-120', 'doing');
   assert.equal(r.ok, false);
-  assert.match(r.reason, /review/i);
+  assert.match(r.reason!, /review/i);
   assert.equal(canMove(b, 'ABC-102', 'doing').ok, true);
 });
 
@@ -331,27 +332,27 @@ test('cards carry BA links and the repo dir of the latest event (root over cwd)'
     { ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'run-start', cwd: '/wt/ABC-101' },
     { ts: '2026-11-29T10:05:00Z', task: 'ABC-101', event: 'Stop', root: '/repo', cwd: '/repo/src' },
   ]);
-  const c = b.cards.find((x) => x.key === 'ABC-101');
+  const c = b.cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.cwd, '/repo');
   assert.deepEqual(c.docs.map((d) => d.label), ['BA 1', 'BA 2']);
-  assert.deepEqual(b.cards.find((x) => x.key === 'ABC-103').docs, []);
-  assert.equal(b.cards.find((x) => x.key === 'ABC-103').cwd, null);
+  assert.deepEqual(b.cards.find((x) => x.key === 'ABC-103')!.docs, []);
+  assert.equal(b.cards.find((x) => x.key === 'ABC-103')!.cwd, null);
 });
 
 test('card url: only http(s) from the issue; javascript: falls back to the jiraBase link or null', () => {
-  const issue = (url) => [{ key: 'ABC-7', summary: 'Task', subtask: false, statusCategory: 'new', url }];
+  const issue = (url: string): RawIssue[] => [{ key: 'ABC-7', summary: 'Task', subtask: false, statusCategory: 'new', url }];
   const withBase = buildBoard({ sprint: null, issues: issue('javascript:alert(1)'), events: [], jiraBase: 'https://jira.example/' });
-  assert.equal(withBase.cards[0].url, 'https://jira.example/browse/ABC-7');
+  assert.equal(withBase.cards[0]!.url, 'https://jira.example/browse/ABC-7');
   const noBase = buildBoard({ sprint: null, issues: issue('javascript:alert(1)'), events: [] });
-  assert.equal(noBase.cards[0].url, null);
+  assert.equal(noBase.cards[0]!.url, null);
   const good = buildBoard({ sprint: null, issues: issue('https://jira.example/browse/ABC-7'), events: [] });
-  assert.equal(good.cards[0].url, 'https://jira.example/browse/ABC-7');
+  assert.equal(good.cards[0]!.url, 'https://jira.example/browse/ABC-7');
 });
 
 // Sub-task phases: Analyze / Design / Implement / Self test attach to their Task card.
-const sub = (key, summary, statusCategory, parentKey, extra = {}) => ({ key, summary, subtask: true, statusCategory, parentKey, ...extra });
-const task = (key, statusCategory = 'indeterminate') => ({ key, summary: `Task ${key}`, subtask: false, statusCategory });
-const phaseIssues = [
+const sub = (key: string, summary: string, statusCategory: StatusCategory, parentKey: string, extra: Partial<RawIssue> = {}): RawIssue => ({ key, summary, subtask: true, statusCategory, parentKey, ...extra });
+const task = (key: string, statusCategory: StatusCategory = 'indeterminate'): RawIssue => ({ key, summary: `Task ${key}`, subtask: false, statusCategory });
+const phaseIssues: RawIssue[] = [
   task('P-1'),
   sub('P-2', 'Analyze login', 'done', 'P-1', { oe: 3600, remaining: 0, logged: 3600, url: 'https://jira.example/browse/P-2' }),
   sub('P-3', 'Design login', 'done', 'P-1'),
@@ -362,41 +363,41 @@ const phaseIssues = [
   sub('P-8', 'Review Implement — P-9 avatar', 'indeterminate', 'P-1'),
   sub('P-9', 'Orphan analyze', 'done', 'NOPE-1'),
 ];
-const phaseCard = (b, key = 'P-1') => b.cards.find((c) => c.key === key);
+const phaseCard = (b: Board, key = 'P-1') => b.cards.find((c) => c.key === key)!;
 
 test('phases: attached to the parent card in phase order, fix / review / unknown parent ignored', () => {
-  const b = buildBoard({ sprint: {}, issues: phaseIssues, events: [] });
+  const b = buildBoard({ sprint: {} as Sprint, issues: phaseIssues, events: [] });
   const card = phaseCard(b);
   assert.deepEqual(card.phases.map((p) => [p.id, p.key]), [['analyze', 'P-2'], ['design', 'P-3'], ['implement', 'P-4'], ['selftest', 'P-5']]);
-  const analyze = card.phases[0];
+  const analyze = card.phases[0]!;
   assert.equal(analyze.label, 'Analyze');
   assert.equal(analyze.title, 'Analyze login');
   assert.equal(analyze.statusCategory, 'done');
   assert.equal(analyze.url, 'https://jira.example/browse/P-2');
-  assert.equal(card.phases[2].oe, 2, 'oe in hours');
-  assert.equal(card.phases[2].remaining, 1);
-  assert.equal(card.phases[2].logged, 0.5);
+  assert.equal(card.phases[2]!.oe, 2, 'oe in hours');
+  assert.equal(card.phases[2]!.remaining, 1);
+  assert.equal(card.phases[2]!.logged, 0.5);
   assert.deepEqual(b.cards.map((c) => c.key), ['P-1', 'P-8'], 'phase sub-tasks never become cards (P-8 is the review)');
   assert.equal(b.cards.some((c) => c.key === 'P-6' || c.key === 'P-7' || c.key === 'P-9'), false);
 });
 
 test('phases: review sub-task still a review card and not a phase', () => {
-  const b = buildBoard({ sprint: {}, issues: phaseIssues, events: [] });
-  assert.equal(classify(phaseIssues[7]), 'review');
-  assert.equal(b.cards.find((c) => c.key === 'P-8').type, 'review');
+  const b = buildBoard({ sprint: {} as Sprint, issues: phaseIssues, events: [] });
+  assert.equal(classify(phaseIssues[7]!), 'review');
+  assert.equal(b.cards.find((c) => c.key === 'P-8')!.type, 'review');
   assert.equal(phaseCard(b).phases.some((p) => p.key === 'P-8'), false);
 });
 
 test('phases: two sub-tasks of the same phase are both kept, ordered by key', () => {
   const issues = [task('Q-1'), sub('Q-12', 'Design v2', 'new', 'Q-1'), sub('Q-3', 'Design v1', 'done', 'Q-1')];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [] }), 'Q-1');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: [] }), 'Q-1');
   assert.deepEqual(card.phases.map((p) => p.key), ['Q-3', 'Q-12']);
 });
 
 test('phases: phase from the step (STEP_PHASE) when that phase exists on the card', () => {
   assert.equal(STEP_PHASE.P7, 'implement');
   const ev = [{ task: 'P-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P9', next: 'Chạy thử' } }];
-  const card = phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: ev }));
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues: phaseIssues, events: ev }));
   assert.equal(card.step, 'P9');
   assert.equal(card.phase, 'implement', 'P9 = chạy với BE thật, việc của sub-task Implement');
   assert.equal(card.stepLabel, 'Chạy với BE thật');
@@ -405,16 +406,16 @@ test('phases: phase from the step (STEP_PHASE) when that phase exists on the car
 test('phases: step phase missing on the card falls back to the first In Progress phase', () => {
   const issues = [task('R-1'), sub('R-2', 'Analyze x', 'done', 'R-1'), sub('R-3', 'Implement x', 'indeterminate', 'R-1'), sub('R-4', 'Self test x', 'new', 'R-1')];
   const ev = [{ task: 'R-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P3' } }];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'R-1');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: ev }), 'R-1');
   assert.equal(card.phase, 'implement', 'P3 -> design is missing, so the in-progress phase');
 });
 
 test('phases: no in-progress phase and no step phase -> null; no sub-tasks -> empty list', () => {
   const issues = [task('S-1'), sub('S-2', 'Analyze y', 'done', 'S-1'), sub('S-3', 'Design y', 'new', 'S-1')];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [] }), 'S-1');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: [] }), 'S-1');
   assert.equal(card.phase, null);
   assert.equal(card.phaseHint, null);
-  const bare = phaseCard(buildBoard({ sprint: {}, issues: [task('S-9')], events: [] }), 'S-9');
+  const bare = phaseCard(buildBoard({ sprint: {} as Sprint, issues: [task('S-9')], events: [] }), 'S-9');
   assert.deepEqual(bare.phases, []);
   assert.equal(bare.phase, null);
   assert.equal(bare.stepLabel, null);
@@ -423,10 +424,10 @@ test('phases: no in-progress phase and no step phase -> null; no sub-tasks -> em
 test('stepLabel: known step gives its label, unknown or missing step gives null', () => {
   assert.equal(STEP_LABELS.P1, 'Nhận yêu cầu');
   assert.equal(STEP_LABELS.R5, 'Quyết định PR');
-  const ev = (step) => [{ task: 'P-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step } }];
-  assert.equal(phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: ev('P4') })).stepLabel, 'Duyệt design');
-  assert.equal(phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: ev('X6') })).stepLabel, null, 'X steps have no label');
-  assert.equal(phaseCard(buildBoard({ sprint: {}, issues: phaseIssues, events: [] })).stepLabel, null);
+  const ev = (step: string): BoardEvent[] => [{ task: 'P-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step } }];
+  assert.equal(phaseCard(buildBoard({ sprint: {} as Sprint, issues: phaseIssues, events: ev('P4') })).stepLabel, 'Duyệt design');
+  assert.equal(phaseCard(buildBoard({ sprint: {} as Sprint, issues: phaseIssues, events: ev('X6') })).stepLabel, null, 'X steps have no label');
+  assert.equal(phaseCard(buildBoard({ sprint: {} as Sprint, issues: phaseIssues, events: [] })).stepLabel, null);
 });
 
 test('ACTION_PHASE: lean action ids; review has no phase of its own', () => {
@@ -437,7 +438,7 @@ test('phaseHint: current phase not started on Jira', () => {
   // Implement is the step, Implement sub-task still To Do, Analyze and Design done.
   const issues = [task('H-1'), sub('H-2', 'Analyze z', 'done', 'H-1'), sub('H-3', 'Design z', 'done', 'H-1'), sub('H-4', 'Implement z', 'new', 'H-1')];
   const ev = [{ task: 'H-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P7' } }];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'H-1');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: ev }), 'H-1');
   assert.equal(card.phase, 'implement');
   assert.equal(card.phaseHint, 'Implement chưa In Progress trên Jira');
 });
@@ -445,13 +446,13 @@ test('phaseHint: current phase not started on Jira', () => {
 test('phaseHint: an earlier phase is not Done yet (first one reported)', () => {
   const issues = [task('H-5'), sub('H-6', 'Analyze z', 'indeterminate', 'H-5'), sub('H-7', 'Design z', 'indeterminate', 'H-5'), sub('H-8', 'Implement z', 'indeterminate', 'H-5')];
   const ev = [{ task: 'H-5', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P7' } }];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'H-5');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: ev }), 'H-5');
   assert.equal(card.phase, 'implement');
   assert.equal(card.phaseHint, 'Analyze chưa Done trên Jira');
 });
 
 test('phaseHint: none when the current phase is in progress and earlier ones are done', () => {
-  const b = buildBoard({ sprint: {}, issues: phaseIssues, events: [] });
+  const b = buildBoard({ sprint: {} as Sprint, issues: phaseIssues, events: [] });
   assert.equal(phaseCard(b).phase, 'implement');
   assert.equal(phaseCard(b).phaseHint, null);
 });
@@ -459,7 +460,7 @@ test('phaseHint: none when the current phase is in progress and earlier ones are
 test('phases: JIRA_PHASES-style override via classifyOpts.phases', () => {
   const opts = { reviewRegex: /review/i, parentReviewRegex: /^review/i, excludeRegex: /fix/i, phases: parsePhases('Dev=dev|coding;QA=qa|test') };
   const issues = [task('O-1'), sub('O-2', 'Coding part', 'done', 'O-1'), sub('O-3', 'QA pass', 'new', 'O-1'), sub('O-4', 'Analyze it', 'done', 'O-1')];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [], classifyOpts: opts }), 'O-1');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: [], classifyOpts: opts }), 'O-1');
   assert.deepEqual(card.phases.map((p) => [p.id, p.label, p.key]), [['dev', 'Dev', 'O-2'], ['qa', 'QA', 'O-3']]);
   assert.equal(card.phase, null, 'STEP_PHASE ids do not exist here, no step: no indeterminate phase');
 });
@@ -467,7 +468,7 @@ test('phases: JIRA_PHASES-style override via classifyOpts.phases', () => {
 test('parsePhases: labels to ids, regex flag, bad input throws', () => {
   const p = parsePhases('Self test=self[\\s-]?test|integrat;Analyze=analy[sz]');
   assert.deepEqual(p.map((x) => [x.id, x.label]), [['selftest', 'Self test'], ['analyze', 'Analyze']]);
-  assert.equal(p[0].re.test('SELF-TEST login'), true, 'case-insensitive');
+  assert.equal(p[0]!.re.test('SELF-TEST login'), true, 'case-insensitive');
   assert.throws(() => parsePhases('Bad=(unclosed'), /bad regex for Bad/);
   assert.throws(() => parsePhases('NoEquals'), /Label=regex/);
   assert.throws(() => parsePhases('   ;  '), /no phases/);
@@ -476,7 +477,7 @@ test('parsePhases: labels to ids, regex flag, bad input throws', () => {
 test('run-end timedOut: Chờ bạn, blocked, with the timeout reason (before the canceled branch)', () => {
   assert.deepEqual(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, timedOut: true, canceled: false }),
     { column: 'you', reason: 'Quá thời gian — đã dừng implement', blocked: true });
-  assert.equal(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, canceled: true }).reason, 'Đã huỷ implement');
+  assert.equal(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, canceled: true })!.reason, 'Đã huỷ implement');
 });
 
 test('stallInfo: a hook prompt older than stallMin -> minutes; fresh, runner run, other column, manual move, no time -> null', () => {
@@ -494,48 +495,48 @@ test('stallInfo: a hook prompt older than stallMin -> minutes; fresh, runner run
 test('proposals: earlier phase not Done -> done, current phase To Do -> indeterminate (in phase order)', () => {
   const issues = [task('Q-1'), sub('Q-2', 'Analyze x', 'done', 'Q-1'), sub('Q-3', 'Design x', 'indeterminate', 'Q-1'), sub('Q-4', 'Implement x', 'new', 'Q-1')];
   const ev = [{ task: 'Q-1', ts: '2026-11-30T10:00:00Z', event: 'stop', status: { status: 'needs-human', step: 'P8' } }];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: ev }), 'Q-1');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: ev }), 'Q-1');
   assert.equal(card.phase, 'implement');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'Q-4', label: 'Implement', to: 'indeterminate' },
   ], 'Design is not proposed Done while the design review is open (no designReady)');
 });
 
 test('proposals: an earlier phase still To Do is proposed Done too', () => {
   const issues = [task('Q-1'), sub('Q-2', 'Analyze x', 'new', 'Q-1'), sub('Q-3', 'Implement x', 'indeterminate', 'Q-1')];
-  const card = phaseCard(buildBoard({ sprint: {}, issues, events: [] }), 'Q-1');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: [] }), 'Q-1');
   assert.equal(card.phase, 'implement');
-  assert.deepEqual(card.proposals, [{ issue: 'Q-2', label: 'Analyze', to: 'done' }]);
+  assert.deepEqual(card.proposals!, [{ issue: 'Q-2', label: 'Analyze', to: 'done' }]);
 });
 
 test('proposals: none when the phases are consistent, none without a phase', () => {
   const consistent = [task('Q-1'), sub('Q-2', 'Analyze x', 'done', 'Q-1'), sub('Q-3', 'Design x', 'done', 'Q-1'), sub('Q-4', 'Implement x', 'indeterminate', 'Q-1'), sub('Q-5', 'Self test x', 'new', 'Q-1')];
-  assert.deepEqual(phaseCard(buildBoard({ sprint: {}, issues: consistent, events: [] }), 'Q-1').proposals, []);
+  assert.deepEqual(phaseCard(buildBoard({ sprint: {} as Sprint, issues: consistent, events: [] }), 'Q-1').proposals!, []);
   const noPhase = [task('Q-9'), sub('Q-10', 'Analyze x', 'new', 'Q-9'), sub('Q-11', 'Implement x', 'new', 'Q-9')];
-  const card = phaseCard(buildBoard({ sprint: {}, issues: noPhase, events: [] }), 'Q-9');
+  const card = phaseCard(buildBoard({ sprint: {} as Sprint, issues: noPhase, events: [] }), 'Q-9');
   assert.equal(card.phase, null);
-  assert.deepEqual(card.proposals, []);
-  assert.deepEqual(phaseCard(buildBoard({ sprint: {}, issues: [task('Q-8')], events: [] }), 'Q-8').proposals, []);
+  assert.deepEqual(card.proposals!, []);
+  assert.deepEqual(phaseCard(buildBoard({ sprint: {} as Sprint, issues: [task('Q-8')], events: [] }), 'Q-8').proposals!, []);
 });
 
 // Implement flow (docs/superpowers/specs/2026-12-01-implement-flow-transitions-design.md): the started action sets the phase,
 // the parent task takes part, and Design -> Done waits for the design review (designReady).
-const ev = (task, ts, event, extra = {}) => ({ task, ts, event, ...extra });
-const stopAt = (task, ts, step) => ev(task, ts, 'stop', { status: { status: 'needs-human', step } });
-const flowIssues = (analyze, design, implement, selftest, parent = 'indeterminate') => [
+const ev = (task: string, ts: string, event: string, extra: Partial<BoardEvent> = {}): BoardEvent => ({ task, ts, event, ...extra });
+const stopAt = (task: string, ts: string, step: string) => ev(task, ts, 'stop', { status: { status: 'needs-human', step } });
+const flowIssues = (analyze: StatusCategory, design: StatusCategory, implement: StatusCategory, selftest: StatusCategory, parent: StatusCategory = 'indeterminate'): RawIssue[] => [
   task('F-1', parent),
   sub('F-2', 'Analyze f', analyze, 'F-1'),
   sub('F-3', 'Design f', design, 'F-1'),
   sub('F-4', 'Implement f', implement, 'F-1'),
   sub('F-5', 'Self test f', selftest, 'F-1'),
 ];
-const flowCard = (events, issues, key = 'F-1') => phaseCard(buildBoard({ sprint: {}, issues, events }), key);
+const flowCard = (events: BoardEvent[], issues: RawIssue[], key = 'F-1') => phaseCard(buildBoard({ sprint: {} as Sprint, issues, events }), key);
 
 test('flow: run-start analyze with analyze new and parent new -> analyze in progress and parent In Progress', () => {
   const issues = [task('F-1', 'new'), sub('F-2', 'Analyze f', 'new', 'F-1'), sub('F-3', 'Design f', 'new', 'F-1')];
   const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'analyze' })], issues);
   assert.equal(card.phase, 'analyze');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'F-2', label: 'Analyze', to: 'indeterminate' },
     { issue: 'F-1', label: 'Task (cha)', to: 'indeterminate' },
   ]);
@@ -545,7 +546,7 @@ test('flow: a stale P2 status does not beat a newer run-start options (phase des
   const events = [stopAt('F-1', '2026-11-30T10:00:00Z', 'P2'), ev('F-1', '2026-11-30T11:00:00Z', 'run-start', { action: 'options' })];
   const card = flowCard(events, flowIssues('done', 'new', 'new', 'new'));
   assert.equal(card.phase, 'design');
-  assert.deepEqual(card.proposals, [{ issue: 'F-3', label: 'Design', to: 'indeterminate' }], 'Analyze is already Done here, so only Design moves');
+  assert.deepEqual(card.proposals!, [{ issue: 'F-3', label: 'Design', to: 'indeterminate' }], 'Analyze is already Done here, so only Design moves');
 });
 
 test('flow: run-end without status keeps the old step, but its stepAt is older than the run-start -> action wins', () => {
@@ -569,7 +570,7 @@ test('flow: plan while Design is In Progress accepts the design: Design -> Done,
   const events = [ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'plan' })];
   const card = flowCard(events, flowIssues('done', 'indeterminate', 'new', 'new'));
   assert.equal(card.phase, 'implement');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'F-3', label: 'Design', to: 'done' },
     { issue: 'F-4', label: 'Implement', to: 'indeterminate' },
   ]);
@@ -579,7 +580,7 @@ test('flow: plan (ranPlan) makes Design -> Done proposable', () => {
   const events = [ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'plan' })];
   const card = flowCard(events, flowIssues('done', 'indeterminate', 'new', 'new'));
   assert.equal(card.phase, 'implement');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'F-3', label: 'Design', to: 'done' },
     { issue: 'F-4', label: 'Implement', to: 'indeterminate' },
   ]);
@@ -588,14 +589,14 @@ test('flow: plan (ranPlan) makes Design -> Done proposable', () => {
 test('flow: step P7 (after the design review) makes Design -> Done proposable', () => {
   const card = flowCard([stopAt('F-1', '2026-11-30T10:00:00Z', 'P7')], flowIssues('done', 'indeterminate', 'indeterminate', 'new'));
   assert.equal(card.phase, 'implement');
-  assert.deepEqual(card.proposals, [{ issue: 'F-3', label: 'Design', to: 'done' }]);
+  assert.deepEqual(card.proposals!, [{ issue: 'F-3', label: 'Design', to: 'done' }]);
 });
 
 test('flow: run-start test-checklist -> Implement Done, Self test In Progress', () => {
   const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'test-checklist' })],
     flowIssues('done', 'done', 'indeterminate', 'new'));
   assert.equal(card.phase, 'selftest');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'F-4', label: 'Implement', to: 'done' },
     { issue: 'F-5', label: 'Self test', to: 'indeterminate' },
   ]);
@@ -605,7 +606,7 @@ test('flow: moved to the done column -> every open phase and the parent -> done'
   const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'move', { column: 'done' })],
     flowIssues('done', 'indeterminate', 'new', 'indeterminate'));
   assert.equal(card.column, 'done');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'F-3', label: 'Design', to: 'done' },
     { issue: 'F-4', label: 'Implement', to: 'done' },
     { issue: 'F-5', label: 'Self test', to: 'done' },
@@ -615,16 +616,16 @@ test('flow: moved to the done column -> every open phase and the parent -> done'
 
 test('flow: a parent already In Progress gets no parent item; a fully Done card proposes nothing', () => {
   const card = flowCard([ev('F-1', '2026-11-30T10:00:00Z', 'run-start', { action: 'plan' })], flowIssues('done', 'done', 'new', 'new'));
-  assert.equal(card.proposals.some((p) => p.label === 'Task (cha)'), false);
+  assert.equal(card.proposals!.some((p) => p.label === 'Task (cha)'), false);
   const finished = [task('G-1', 'done'), sub('G-2', 'Analyze g', 'done', 'G-1'), sub('G-3', 'Implement g', 'done', 'G-1')];
-  assert.deepEqual(buildBoard({ sprint: {}, issues: finished, events: [] }).cards.find((c) => c.key === 'G-1').proposals, []);
+  assert.deepEqual(buildBoard({ sprint: {} as Sprint, issues: finished, events: [] }).cards.find((c) => c.key === 'G-1')!.proposals!, []);
 });
 
 test('flow: a review card proposes its own Task Review parent (not a Task (cha)) when moved to done', () => {
-  const issues = [{ key: 'R-1', summary: 'Review ABC-090 avatar', subtask: false, statusCategory: 'indeterminate' }, sub('R-8', 'Review Implement — R-1 x', 'indeterminate', 'R-1')];
-  const card = buildBoard({ sprint: {}, issues, events: [ev('R-8', '2026-11-30T10:00:00Z', 'move', { column: 'done' })] }).cards.find((c) => c.key === 'R-8');
+  const issues: RawIssue[] = [{ key: 'R-1', summary: 'Review ABC-090 avatar', subtask: false, statusCategory: 'indeterminate' }, sub('R-8', 'Review Implement — R-1 x', 'indeterminate', 'R-1')];
+  const card = buildBoard({ sprint: {} as Sprint, issues, events: [ev('R-8', '2026-11-30T10:00:00Z', 'move', { column: 'done' })] }).cards.find((c) => c.key === 'R-8')!;
   assert.equal(card.type, 'review');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'R-8', label: 'Review Implement — R-1 x', to: 'done' },
     { issue: 'R-1', label: 'Task Review (cha)', to: 'done' },
   ]);
@@ -632,18 +633,18 @@ test('flow: a review card proposes its own Task Review parent (not a Task (cha))
 
 // Review flow (docs/superpowers/plans/2026-12-02-review-flow.md): review sub-tasks are cards from To Do on,
 // with their own proposals; the Task Review parent is a container that only takes part in the status changes.
-const reviewParent = (statusCategory = 'new') => ({ key: 'RV-1', summary: 'Review ABC-090 avatar', subtask: false, statusCategory });
-const reviewSub = (key, summary, statusCategory, parentKey = 'RV-1') => sub(key, summary, statusCategory, parentKey);
-const reviewCard = (issues, events, key) => buildBoard({ sprint: {}, issues, events }).cards.find((c) => c.key === key);
+const reviewParent = (statusCategory: StatusCategory = 'new'): RawIssue => ({ key: 'RV-1', summary: 'Review ABC-090 avatar', subtask: false, statusCategory });
+const reviewSub = (key: string, summary: string, statusCategory: StatusCategory, parentKey = 'RV-1'): RawIssue => sub(key, summary, statusCategory, parentKey);
+const reviewCard = (issues: RawIssue[], events: BoardEvent[], key: string) => buildBoard({ sprint: {} as Sprint, issues, events }).cards.find((c) => c.key === key)!;
 
 test('review: a To Do review sub-task is a card in the todo column, with reviewKind and parentKey; WIP does not count it', () => {
   const issues = [reviewParent(), reviewSub('RV-2', 'Review Design — ABC-095', 'new'), reviewSub('RV-3', 'Review Implement — ABC-090', 'new'), task('RV-9')];
-  const b = buildBoard({ sprint: {}, issues, events: [] });
-  const design = b.cards.find((c) => c.key === 'RV-2');
+  const b = buildBoard({ sprint: {} as Sprint, issues, events: [] });
+  const design = b.cards.find((c) => c.key === 'RV-2')!;
   assert.deepEqual([design.type, design.column, design.reviewKind, design.parentKey], ['review', 'todo', 'design', 'RV-1']);
-  assert.equal(b.cards.find((c) => c.key === 'RV-3').reviewKind, 'code', 'no "design" in the summary -> code');
-  assert.equal(b.cards.find((c) => c.key === 'RV-9').reviewKind, null, 'task cards have no review kind');
-  assert.equal(b.cards.find((c) => c.key === 'RV-9').parentKey, null);
+  assert.equal(b.cards.find((c) => c.key === 'RV-3')!.reviewKind, 'code', 'no "design" in the summary -> code');
+  assert.equal(b.cards.find((c) => c.key === 'RV-9')!.reviewKind, null, 'task cards have no review kind');
+  assert.equal(b.cards.find((c) => c.key === 'RV-9')!.parentKey, null);
   assert.equal(b.cards.some((c) => c.key === 'RV-1'), false, 'Task Review parent is a container');
   assert.equal(b.wip.reviews, 0, 'To Do reviews do not take a WIP slot');
 });
@@ -651,7 +652,7 @@ test('review: a To Do review sub-task is a card in the todo column, with reviewK
 test('review: moved out of To Do -> sub-task and Task Review parent In Progress', () => {
   const issues = [reviewParent(), reviewSub('RV-2', 'Review Design — ABC-095', 'new')];
   const card = reviewCard(issues, [ev('RV-2', '2026-12-02T10:00:00Z', 'move', { column: 'ai' })], 'RV-2');
-  assert.deepEqual(card.proposals, [
+  assert.deepEqual(card.proposals!, [
     { issue: 'RV-2', label: 'Review Design — ABC-095', to: 'indeterminate' },
     { issue: 'RV-1', label: 'Task Review (cha)', to: 'indeterminate' },
   ]);
@@ -660,21 +661,21 @@ test('review: moved out of To Do -> sub-task and Task Review parent In Progress'
 test('review: parent already In Progress -> only the sub-task moves', () => {
   const issues = [reviewParent('indeterminate'), reviewSub('RV-2', 'Review Design — ABC-095', 'new')];
   const card = reviewCard(issues, [ev('RV-2', '2026-12-02T10:00:00Z', 'move', { column: 'ai' })], 'RV-2');
-  assert.deepEqual(card.proposals, [{ issue: 'RV-2', label: 'Review Design — ABC-095', to: 'indeterminate' }]);
+  assert.deepEqual(card.proposals!, [{ issue: 'RV-2', label: 'Review Design — ABC-095', to: 'indeterminate' }]);
 });
 
 test('review: To Do column proposes nothing', () => {
   const issues = [reviewParent(), reviewSub('RV-2', 'Review Design — ABC-095', 'new')];
-  assert.deepEqual(reviewCard(issues, [], 'RV-2').proposals, []);
+  assert.deepEqual(reviewCard(issues, [], 'RV-2').proposals!, []);
 });
 
 test('review: done column -> sub-task Done; parent Done only when every other review sub-task is Done', () => {
   const open = [reviewParent('indeterminate'), reviewSub('RV-2', 'Review Design — ABC-095', 'indeterminate'), reviewSub('RV-3', 'Review Implement — ABC-090', 'new')];
   const done = [ev('RV-2', '2026-12-02T10:00:00Z', 'move', { column: 'done' })];
-  assert.deepEqual(reviewCard(open, done, 'RV-2').proposals, [{ issue: 'RV-2', label: 'Review Design — ABC-095', to: 'done' }],
+  assert.deepEqual(reviewCard(open, done, 'RV-2').proposals!, [{ issue: 'RV-2', label: 'Review Design — ABC-095', to: 'done' }],
     'RV-3 still open: the parent stays');
-  const siblingDone = open.map((i) => (i.key === 'RV-3' ? { ...i, statusCategory: 'done' } : i));
-  assert.deepEqual(reviewCard(siblingDone, done, 'RV-2').proposals, [
+  const siblingDone = open.map((i) => (i.key === 'RV-3' ? { ...i, statusCategory: 'done' as const } : i));
+  assert.deepEqual(reviewCard(siblingDone, done, 'RV-2').proposals!, [
     { issue: 'RV-2', label: 'Review Design — ABC-095', to: 'done' },
     { issue: 'RV-1', label: 'Task Review (cha)', to: 'done' },
   ]);
@@ -682,10 +683,10 @@ test('review: done column -> sub-task Done; parent Done only when every other re
 
 test('review: done column with the sub-task and parent already Done -> nothing; parent missing -> no parent item', () => {
   const finished = [reviewParent('done'), reviewSub('RV-2', 'Review Design — ABC-095', 'done')];
-  assert.deepEqual(reviewCard(finished, [], 'RV-2').proposals, []);
+  assert.deepEqual(reviewCard(finished, [], 'RV-2').proposals!, []);
   const orphan = [reviewSub('RV-4', 'Review Design — ABC-096', 'indeterminate', 'NOPE-1')];
   const done = [ev('RV-4', '2026-12-02T10:00:00Z', 'move', { column: 'done' })];
-  assert.deepEqual(reviewCard(orphan, done, 'RV-4').proposals, [{ issue: 'RV-4', label: 'Review Design — ABC-096', to: 'done' }]);
+  assert.deepEqual(reviewCard(orphan, done, 'RV-4').proposals!, [{ issue: 'RV-4', label: 'Review Design — ABC-096', to: 'done' }]);
 });
 
 test('confluenceUrls: Confluence URLs from a wiki string or ADF, deduped', () => {

@@ -1,20 +1,76 @@
 // Task context cache: the Jira description, comments and linked Confluence pages of a task, stored as markdown.
 // Storage: <root>/<KEY>/{jira.md, <slug>.md..., index.json}. Design: docs/superpowers/specs/2026-12-01-task-context-cache-design.md
-'use strict';
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // Same shape as KEY_RE in runner.js; repeated here because runner.js will require this module (a cycle would hide the export).
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const MAX_PAGE_CHARS = 500000;
 const MAX_PAGES = 30;
 
-function contextRoot(env = process.env) {
+export interface ContextComment {
+  author?: string;
+  created?: string;
+  body?: string;
+}
+
+export interface ContextPage {
+  title?: string | null;
+  url?: string | null;
+  content?: string | null;
+  error?: string | null;
+}
+
+export interface ContextSubtask {
+  key: string;
+  label: string;
+  description?: string | null;
+  comments?: ContextComment[];
+  error?: string | null;
+}
+
+// What an adapter's getContext returns (and what the board stores per task).
+export interface ContextData {
+  description?: string | null;
+  comments?: ContextComment[];
+  pages?: ContextPage[];
+  subtasks?: ContextSubtask[];
+}
+
+export interface GatheredContext {
+  description?: string | null;
+  comments: ContextComment[];
+  pages: ContextPage[];
+  subtasks: ContextSubtask[];
+}
+
+export interface ContextFile {
+  file: string;
+  title: string | null;
+  url: string | null;
+  error: string | null;
+  text: string;
+}
+
+export interface ContextIndex {
+  fetchedAt: string;
+  files: { file: string; title: string | null; url: string | null; error: string | null }[];
+}
+
+export type ContextStatus = 'none' | 'fetching' | 'ok' | 'error';
+
+export interface ContextQueue {
+  enqueue(key: string, opts?: { force?: boolean }): boolean;
+  status(key: string): { status: ContextStatus; error?: string };
+  idle(): Promise<void>;
+}
+
+export function contextRoot(env: NodeJS.ProcessEnv = process.env): string {
   return env.WORK_MONITOR_CONTEXT_DIR || path.join(os.homedir(), '.work-monitor', 'context');
 }
 
-function slugify(title) {
+export function slugify(title: string | null | undefined): string {
   const s = String(title || '')
     .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[Đđ]/g, 'd')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
@@ -23,10 +79,10 @@ function slugify(title) {
 }
 
 // A page's name: its title, else its url (a page with no string title must still have a label).
-const pageLabel = (p) => (typeof p.title === 'string' && p.title.trim() ? p.title : (p.url || 'Trang'));
+const pageLabel = (p: ContextPage): string => (typeof p.title === 'string' && p.title.trim() ? p.title : (p.url || 'Trang'));
 
 // The page text for one page: heading, source line, then the content (cut at MAX_PAGE_CHARS) or the error.
-function pageText(page) {
+function pageText(page: ContextPage): string {
   const body = page.content == null
     ? `Không đọc được: ${page.error || '(không rõ lý do)'}`
     : page.content.length > MAX_PAGE_CHARS
@@ -36,21 +92,21 @@ function pageText(page) {
 }
 
 // Comments oldest first, each under a heading of the given level ('###' for the task, '####' inside a sub-task).
-function commentList(comments, level) {
+function commentList(comments: ContextComment[], level: string): string {
   if (!comments.length) return '(không có comment)';
-  const sorted = [...comments].sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0));
+  const sorted = [...comments].sort((a, b) => (Date.parse(a.created ?? '') || 0) - (Date.parse(b.created ?? '') || 0));
   return sorted.map((c) => `${level} ${c.author || '(ẩn danh)'} · ${c.created || ''}\n\n${c.body || ''}`).join('\n\n');
 }
 
 // One phase sub-task: its description and comments, or the error that stopped its fetch.
-function subtaskSection(s) {
+function subtaskSection(s: ContextSubtask): string {
   const head = `## Sub-task ${s.label} · ${s.key}`;
   if (s.error) return `${head}\n\nKhông lấy được: ${s.error}`;
   return `${head}\n\n### Description\n\n${s.description || '(không có mô tả)'}\n\n### Comments\n\n${commentList(s.comments || [], '####')}`;
 }
 
 // Data from an adapter's getContext -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
-function renderContext({ key, description, comments = [], pages = [], subtasks = [] }) {
+export function renderContext({ key, description, comments = [], pages = [], subtasks = [] }: ContextData & { key: string }): ContextFile[] {
   const kept = pages.slice(0, MAX_PAGES);
   const jiraSections = [
     `# ${key} — Jira`,
@@ -61,7 +117,7 @@ function renderContext({ key, description, comments = [], pages = [], subtasks =
   if (pages.length > MAX_PAGES) {
     jiraSections.push(`## Ghi chú\n\n- Task có ${pages.length} trang Confluence, chỉ lưu ${MAX_PAGES} trang đầu. Bỏ ${pages.length - MAX_PAGES} trang.`);
   }
-  const files = [{ file: 'jira.md', title: 'Jira', url: null, error: null, text: `${jiraSections.join('\n\n')}\n` }];
+  const files: ContextFile[] = [{ file: 'jira.md', title: 'Jira', url: null, error: null, text: `${jiraSections.join('\n\n')}\n` }];
   const used = new Set(['jira']);
   for (const p of kept) {
     const base = slugify(pageLabel(p));
@@ -74,10 +130,10 @@ function renderContext({ key, description, comments = [], pages = [], subtasks =
 }
 
 // Writes <root>/<KEY> through a temp folder and a swap: a failed write never leaves a half-written folder behind.
-function writeContext(root, key, data, now = new Date()) {
+export function writeContext(root: string, key: string, data: ContextData, now: Date = new Date()): ContextIndex {
   if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
   const files = renderContext({ ...data, key });
-  const index = {
+  const index: ContextIndex = {
     fetchedAt: now.toISOString(),
     files: files.map(({ file, title, url, error }) => ({ file, title, url, error })),
   };
@@ -107,10 +163,10 @@ function writeContext(root, key, data, now = new Date()) {
 }
 
 // index.json of a task, or null (missing folder, bad JSON, bad key).
-function readIndex(root, key) {
+export function readIndex(root: string, key: string): ContextIndex | null {
   if (!KEY_RE.test(key || '')) return null;
   try {
-    const index = JSON.parse(fs.readFileSync(path.join(root, key, 'index.json'), 'utf8'));
+    const index = JSON.parse(fs.readFileSync(path.join(root, key, 'index.json'), 'utf8')) as ContextIndex | null;
     return index && Array.isArray(index.files) ? index : null;
   } catch {
     return null;
@@ -118,18 +174,18 @@ function readIndex(root, key) {
 }
 
 // Doc entries for the card: the file names are served under context/ by /api/doc.
-function contextDocs(index) {
+export function contextDocs(index: ContextIndex | null): { label: string | null; file: string; href: string | null; source: 'context'; error?: string }[] {
   return ((index && index.files) || []).map((f) => ({
     label: f.title,
     file: `context/${f.file}`,
     href: f.url || null,
     source: 'context',
-    ...(f.error && { error: f.error }),
+    ...(f.error ? { error: f.error } : {}),
   }));
 }
 
 // Only a file listed in the task's own index.json is read, so a request cannot reach other files.
-function readContextFile(root, key, file) {
+export function readContextFile(root: string, key: string, file: string): Buffer | null {
   const index = readIndex(root, key);
   if (!index || file !== path.basename(file) || !index.files.some((f) => f.file === file)) return null;
   try {
@@ -142,19 +198,23 @@ function readContextFile(root, key, file) {
 // Everything the cache holds for a task: its own getContext, then each sub-task (serial, in the given order).
 // The parent failing rejects the whole fetch; a sub-task failing is recorded on its entry and the rest is kept.
 // Pages: parent first, then each sub-task, deduped by url (first wins); a page without url is always kept.
-async function gatherContext(getContext, key, subtasks = []) {
+export async function gatherContext(
+  getContext: (key: string) => Promise<ContextData>,
+  key: string,
+  subtasks: { key: string; label: string }[] = [],
+): Promise<GatheredContext> {
   const parent = await getContext(key);
-  const subs = [];
+  const subs: (ContextSubtask & { pages: ContextPage[] })[] = [];
   for (const s of subtasks) {
     try {
       const r = await getContext(s.key);
       subs.push({ key: s.key, label: s.label, description: r.description || '', comments: r.comments || [], error: null, pages: r.pages || [] });
     } catch (e) {
-      subs.push({ key: s.key, label: s.label, description: null, comments: [], error: e.message || String(e), pages: [] });
+      subs.push({ key: s.key, label: s.label, description: null, comments: [], error: (e as Error).message || String(e), pages: [] });
     }
   }
-  const seen = new Set();
-  const pages = [];
+  const seen = new Set<string>();
+  const pages: ContextPage[] = [];
   for (const p of [...(parent.pages || []), ...subs.flatMap((s) => s.pages)]) {
     if (p.url) {
       if (seen.has(p.url)) continue;
@@ -171,30 +231,36 @@ async function gatherContext(getContext, key, subtasks = []) {
 }
 
 // Serial background fetch: one key at a time, never two copies of one key, failed keys wait for force.
-function createContextQueue({ getContext, root, onChange, log = console.error }) {
-  const state = new Map(); // key -> { status, error? } after a run; 'fetching' while queued or running
-  const waiting = new Set(); // keys queued or running
-  const queue = [];
+export function createContextQueue({ getContext, root, onChange, log = console.error }: {
+  getContext: (key: string) => Promise<ContextData>;
+  root: string;
+  onChange: () => void;
+  log?: (line: string) => void;
+}): ContextQueue {
+  const state = new Map<string, { status: ContextStatus; error?: string }>(); // key -> status after a run; 'fetching' while queued or running
+  const waiting = new Set<string>(); // keys queued or running
+  const queue: string[] = [];
   let running = false;
-  let idleWaiters = [];
+  let idleWaiters: (() => void)[] = [];
   const changed = () => {
-    try { onChange(); } catch (e) { log(`[task-context] onChange: ${e.message}`); }
+    try { onChange(); } catch (e) { log(`[task-context] onChange: ${(e as Error).message}`); }
   };
-  async function runOne(key) {
+  async function runOne(key: string): Promise<void> {
     try {
       writeContext(root, key, await getContext(key));
       state.set(key, { status: 'ok' });
     } catch (e) {
-      state.set(key, { status: 'error', error: e.message });
-      log(`[task-context] ${key}: ${e.message}`);
+      const message = (e as Error).message;
+      state.set(key, { status: 'error', error: message });
+      log(`[task-context] ${key}: ${message}`);
     } finally {
       waiting.delete(key);
       changed();
     }
   }
-  async function drain() {
+  async function drain(): Promise<void> {
     running = true;
-    while (queue.length) await runOne(queue.shift());
+    while (queue.length) await runOne(queue.shift() as string);
     running = false;
     const waiters = idleWaiters;
     idleWaiters = [];
@@ -208,7 +274,7 @@ function createContextQueue({ getContext, root, onChange, log = console.error })
       state.set(key, { status: 'fetching' });
       queue.push(key);
       changed();
-      if (!running) drain();
+      if (!running) void drain();
       return true;
     },
     status(key) {
@@ -220,5 +286,3 @@ function createContextQueue({ getContext, root, onChange, log = console.error })
     },
   };
 }
-
-module.exports = { contextRoot, slugify, renderContext, writeContext, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext };

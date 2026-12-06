@@ -166,10 +166,10 @@ monitor/
   server.js            web server + SSE + API (/api/state, /api/stream, /api/move, /api/days-off, /api/refresh)
   web/app/             giao diện mới (React + Vite), build vào web/dist
   legacy/index.html    giao diện cũ (1 file), chạy ở /legacy đến khi bỏ
-  lib/board.js         logic thuần: cột, WIP, ưu tiên — có test
+  server/src/board/board.ts  logic thuần: cột, WIP, ưu tiên — có test
   lib/time.js          logic thuần: ngày làm việc, badge thời gian, capacity tuần — có test
   lib/events.js        đọc / ghi events.jsonl
-  lib/jira.js          adapter mock + Jira Cloud REST
+  server/src/jira/     adapter: mock, Jira Cloud REST, script, agent
   hooks/harness-hook.js hook chung cho claude / codex / gemini
   hooks/claude-hook.js  giữ cho máy cài hook Claude trước đây (gọi harness-hook.js claude)
   lib/runner.js        chạy agent headless trong worktree của task

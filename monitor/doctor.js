@@ -26,6 +26,8 @@ const { spawnSync } = require('child_process');
 /** @type {Record<Check['level'], string>} */
 const ICON = { ok: '✅', warn: '⚠️', fail: '❌' };
 const JIRA_TIMEOUT_MS = 15000;
+// Checks that load TypeScript modules need the type-stripping flag, which npm run doctor sets.
+const NEEDS_TS_RUN = 'chạy qua npm run doctor';
 const { HARNESSES, harnessNames, getHarness } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
 const { webBuildStatus, webBuildInputs } = require('./lib/web-build');
@@ -40,7 +42,7 @@ function defaultDeps() {
       const r = spawnSync(cmd, { shell: true, encoding: 'utf8', timeout: 15000, windowsHide: true });
       return { ok: r.status === 0, out: `${r.stdout || ''}${r.stderr || ''}` };
     },
-    adapterFromEnv: require('./lib/jira').adapterFromEnv,
+    adapterFromEnv: (env) => require('./server/src/jira/index.ts').adapterFromEnv(env),
     homedir: os.homedir(),
     readDecls: (env) => readDeclarations(declPath(env)),
     webBuild: () => webBuildStatus(webBuildInputs(), fs),
@@ -92,6 +94,7 @@ function webBuildCheck(deps) {
  * @returns {Promise<Check>}
  */
 async function jiraCheck(env, deps) {
+  if (!process.features.typescript) return { name: 'Jira', level: 'warn', detail: NEEDS_TS_RUN, fix: '' };
   const name = env.JIRA_ADAPTER || 'mock';
   /** @type {JiraAdapterLike} */
   let adapter;
@@ -148,6 +151,7 @@ function runnerChecks(env, deps) {
   if (!env.RUNNER_REPO) {
     return [{ name: 'Runner', level: 'warn', detail: 'tắt (không có RUNNER_REPO)', fix: 'Đặt RUNNER_REPO trong monitor/.env nếu muốn chạy agent từ board' }];
   }
+  if (!process.features.typescript) return [{ name: 'Runner', level: 'warn', detail: NEEDS_TS_RUN, fix: '' }];
   const cfg = /** @type {RunnerConfig} */ (require('./lib/runner').runnerConfigFromEnv(env));
   /** @type {Check[]} */
   const checks = [];

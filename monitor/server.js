@@ -5,15 +5,15 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { buildBoard, canMove, parsePhases, stallInfo, WIP_COLUMNS, staleOf } = require('./lib/board');
+const { buildBoard, canMove, parsePhases, stallInfo, WIP_COLUMNS, staleOf } = require('./server/src/board/board.ts');
 const { eventsPath, appendEvent, readEvents } = require('./lib/events');
 const docHistory = require('./server/src/docs/doc-history.ts');
-const { adapterFromEnv } = require('./lib/jira');
+const { adapterFromEnv } = require('./server/src/jira/index.ts');
 const { listAgents, saveAgent } = require('./server/src/agents/agents.ts');
 const { parseSkill, applyEdits } = require('./server/src/agents/skill-form.ts');
 const { DATE_RE, localDate, weekOf, daysOffFor, validDaysOff, timeBadge, capacity, calibration, estimateReport, logDates, draftHours, dayDrafts, jiraStarted, stepEnded, shouldPrompt } = require('./server/src/board/time.ts');
 const { mdToHtml } = require('./server/src/board/markdown.ts');
-const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext } = require('./lib/task-context');
+const { contextRoot, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext } = require('./server/src/context/task-context.ts');
 const { ACTIONS, KEY_RE, suggestAction, reviewTarget, createRunner, runnerConfigFromEnv } = require('./lib/runner');
 const { implementKey, branchCandidates } = require('./server/src/agents/pr-branch.ts');
 const { harnessNames, HARNESSES } = require('./lib/harnesses');
@@ -39,7 +39,7 @@ const CLASSIFY = {
 };
 const adapter = adapterFromEnv(process.env, { onDone: () => pollJira() });
 const POLL_MS = Number(process.env.JIRA_POLL_SECONDS || (adapter.name === 'mock' || adapter.name === 'agent' ? 10 : 300)) * 1000;
-// Task context cache (lib/task-context.js): only when the adapter has getContext. Fetches run in the background, one at a time.
+// Task context cache (server/src/context/task-context.ts): only when the adapter has getContext. Fetches run in the background, one at a time.
 const CONTEXT_ROOT = contextRoot(process.env);
 // A task card also caches its phase sub-tasks (the board's phases); review cards and everything else cache their own key only.
 function phaseSubtasksOf(key) {

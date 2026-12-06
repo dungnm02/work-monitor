@@ -1,16 +1,15 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { scriptAdapter } = require('../lib/jira-script');
-const { adapterFromEnv } = require('../lib/jira');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { scriptAdapter } from '../src/jira/script.ts';
+import { adapterFromEnv } from '../src/jira/index.ts';
 
 // Fixture: writes a Node script to a temp dir and returns a shell command that runs it.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jira-script-test-'));
 let seq = 0;
-function script(body) {
+function script(body: string) {
   const file = path.join(dir, `fixture-${seq++}.js`);
   fs.writeFileSync(file, body);
   return `node "${file}"`;
@@ -25,15 +24,15 @@ function recorder() {
 test('getSprint: parses stdout and normalises issues', async () => {
   const cmd = script(`process.stdout.write(JSON.stringify({ sprint: { name: 'S1', start: null, end: null }, issues: [{ key: 'A-1', oe: 'x' }, { summary: 'no key' }] }));`);
   const r = await scriptAdapter({ sprint: cmd }).getSprint();
-  assert.equal(r.sprint.name, 'S1');
+  assert.equal(r.sprint!.name, 'S1');
   assert.equal(r.issues.length, 1);
-  assert.equal(r.issues[0].oe, null);
+  assert.equal(r.issues[0]!.oe, null);
 });
 
 test('getSprint: sends {} on stdin', async () => {
   const cmd = script(`let s = ''; process.stdin.on('data', (d) => (s += d)); process.stdin.on('end', () => process.stdout.write(JSON.stringify({ sprint: { name: s }, issues: [] })));`);
   const r = await scriptAdapter({ sprint: cmd }).getSprint();
-  assert.equal(r.sprint.name, '{}');
+  assert.equal(r.sprint!.name, '{}');
 });
 
 test('getSprint: null sprint returns empty result', async () => {
@@ -49,8 +48,8 @@ test('getSprint: bad stdout is a format error', async () => {
 test('getSprint: large output (200 KB) does not hang', async () => {
   const cmd = script(`const big = 'x'.repeat(200 * 1024); process.stderr.write(big + '\\n'); process.stdout.write(JSON.stringify({ sprint: null, issues: [{ key: 'A-1', description: big }] }));`);
   const r = await scriptAdapter({ sprint: cmd }).getSprint();
-  assert.equal(r.issues[0].key, 'A-1');
-  assert.equal(r.issues[0].description.length, 200 * 1024);
+  assert.equal(r.issues[0]!.key, 'A-1');
+  assert.equal((r.issues[0]!.description as string).length, 200 * 1024);
 });
 
 test('logWork: stdin shape with defaults applied', async () => {
@@ -67,17 +66,17 @@ test('transition: stdin shape', async () => {
 
 test('non-zero exit: last non-empty stderr line is the error', async () => {
   const cmd = script(`process.stderr.write('debug\\nKhông có transition\\n\\n'); process.exit(3);`);
-  await assert.rejects(scriptAdapter({ transition: cmd }).transition('A-1', 'done'), (e) => e.message === 'Không có transition');
+  await assert.rejects(scriptAdapter({ transition: cmd }).transition('A-1', 'done'), (e: Error) => e.message === 'Không có transition');
 });
 
 test('non-zero exit with empty stderr: generic message with exit code', async () => {
   const cmd = script(`process.exit(4);`);
-  await assert.rejects(scriptAdapter({ worklog: cmd }).logWork('A-1', { minutes: 1, started: 's' }), (e) => e.message === 'Script lỗi (exit 4)');
+  await assert.rejects(scriptAdapter({ worklog: cmd }).logWork('A-1', { minutes: 1, started: 's' }), (e: Error) => e.message === 'Script lỗi (exit 4)');
 });
 
 test('stderr line is truncated to 300 chars', async () => {
   const cmd = script(`process.stderr.write('e'.repeat(500) + '\\n'); process.exit(1);`);
-  await assert.rejects(scriptAdapter({ sprint: cmd }).getSprint(), (e) => e.message.length === 300);
+  await assert.rejects(scriptAdapter({ sprint: cmd }).getSprint(), (e: Error) => e.message.length === 300);
 });
 
 test('command not found is a failure, not success', async () => {
@@ -90,7 +89,7 @@ test('script that exits without reading stdin resolves (no EPIPE crash)', async 
 
 test('timeout: kills the script and reports the limit', async () => {
   const cmd = script(`setTimeout(() => {}, 10000);`);
-  await assert.rejects(scriptAdapter({ sprint: cmd, timeoutMs: 300 }).getSprint(), (e) => e.message === 'Script quá 0.3 giây, đã dừng');
+  await assert.rejects(scriptAdapter({ sprint: cmd, timeoutMs: 300 }).getSprint(), (e: Error) => e.message === 'Script quá 0.3 giây, đã dừng');
 });
 
 test('missing command: adapter builds, each call names its own variable', async () => {
@@ -118,22 +117,22 @@ test('getContext: sends {key} on stdin and returns description, comments and pag
   const seen = path.join(dir, `ctx-stdin-${seq++}.json`);
   const cmd = script(`require('fs').writeFileSync(${JSON.stringify(seen)}, require('fs').readFileSync(0, 'utf8'));
     process.stdout.write(JSON.stringify({ key: 'A-1', description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }], pages: [{ title: 'P', url: 'u', content: 'c' }] }));`);
-  const r = await scriptAdapter({ context: cmd }).getContext('A-1');
+  const r = await scriptAdapter({ context: cmd }).getContext!('A-1');
   assert.deepEqual(JSON.parse(fs.readFileSync(seen, 'utf8')), { key: 'A-1' });
   assert.deepEqual(r, { description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }], pages: [{ title: 'P', url: 'u', content: 'c' }] });
 });
 
 test('getContext: null description and a failed page are accepted', async () => {
   const cmd = script(`process.stdout.write(JSON.stringify({ description: null, comments: [], pages: [{ title: 'Khoá', url: 'u', content: null, error: 'Không có quyền đọc' }] }));`);
-  const r = await scriptAdapter({ context: cmd }).getContext('A-1');
+  const r = await scriptAdapter({ context: cmd }).getContext!('A-1');
   assert.equal(r.description, null);
-  assert.equal(r.pages[0].error, 'Không có quyền đọc');
+  assert.equal(r.pages[0]!.error, 'Không có quyền đọc');
 });
 
 test('getContext: bad stdout or a missing pages array is a format error', async () => {
-  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('hello');`) }).getContext('A-1'), /Script context trả về sai định dạng/);
-  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":"d","comments":[]}');`) }).getContext('A-1'), /Script context trả về sai định dạng/);
-  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":5,"comments":[],"pages":[]}');`) }).getContext('A-1'), /Script context trả về sai định dạng/);
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('hello');`) }).getContext!('A-1'), /Script context trả về sai định dạng/);
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":"d","comments":[]}');`) }).getContext!('A-1'), /Script context trả về sai định dạng/);
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":5,"comments":[],"pages":[]}');`) }).getContext!('A-1'), /Script context trả về sai định dạng/);
 });
 
 test('getContext: without JIRA_SCRIPT_CONTEXT the adapter has no getContext', () => {
