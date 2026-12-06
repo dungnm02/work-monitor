@@ -342,7 +342,9 @@ export function capacity(
   const hours = round1((5 - daysOff.length) * HOURS_PER_DAY);
   const committed = round1(sum(cards, 'oe'));
   // "Đã log tuần này": my Jira worklogs of the week, plus the board's queued ones Jira does not have yet.
-  const weekDates = new Set(weekDays(week));
+  // The worklogs' week (Monday on or before today, weekend included), not the planning week: on a weekend `week` is next week.
+  const logMonday = mondayOnOrBefore(today);
+  const weekDates = new Set([0, 1, 2, 3, 4, 5, 6].map((i) => addDays(logMonday, i)));
   const jira = cards.flatMap(cardWorklogs);
   let minutes = 0;
   for (const w of jira) {

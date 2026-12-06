@@ -16,6 +16,9 @@ const env = { ...process.env };
 for (const key of ['WORK_MONITOR_WEB_DIST', 'JIRA_MOCK_FILE', 'JIRA_MOCK_FAILURES_FILE', 'JIRA_BASE_URL', 'JIRA_PHASES', 'JIRA_POLL_SECONDS', 'RUNNER_REVIEW_HARNESS', 'RUNNER_SKILLS_DIR', 'RUNNER_LOCAL_FILES', 'RUNNER_EXTRA_TOOLS', 'EDITOR_KIND', 'EDITOR_COMMAND', 'EDITOR_TERMINAL', 'WIP_LIMIT', 'WIP_REVIEW_LIMIT', 'WATCH_STALL_MIN', 'JIRA_ADAPTER', 'JIRA_SYNC_HARNESS', 'JIRA_SYNC_SKILL', 'JIRA_SYNC_SKILL_DIR', 'JIRA_SYNC_TOOLS', 'JIRA_MCP_SERVER', 'RUNNER_EDITOR', 'JIRA_SPRINT_FILE']) delete env[key];
 Object.assign(env, {
   TRACKER: 'mock',
+  // Written by seed.ts: mock/sprint.json plus the time / review demo cases, and one failed Jira write.
+  JIRA_MOCK_FILE: path.join(TMP, 'sprint.json'),
+  JIRA_MOCK_FAILURES_FILE: path.join(TMP, 'failures.json'),
   WORK_MONITOR_PORT: '4318',
   WORK_MONITOR_EVENTS: path.join(TMP, 'events.jsonl'),
   WORK_MONITOR_CONTEXT_DIR: path.join(TMP, 'context'),

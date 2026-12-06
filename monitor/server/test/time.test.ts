@@ -128,6 +128,18 @@ test('capacity: OE and remaining totals; Done counts in committed only; logged =
   assert.deepEqual(c, { week: MON, daysOff: [], hours: 28, committed: 12, logged: 0, remaining: 6, left: 28, warnings: [] });
 });
 
+test('capacity: on a Sunday "đã log tuần này" is the week just ending, weekend included', () => {
+  // 2026-12-06 is a Sunday: the planning week is the next one, the worklogs' week started on 2026-11-30.
+  const card = { column: 'doing', phases: [{ id: 'implement', oe: 4, myWorklogs: [
+    { started: '2026-11-30T09:00:00', minutes: 60 },
+    { started: '2026-12-05T10:00:00', minutes: 30 },
+    { started: '2026-11-29T10:00:00', minutes: 600 },
+  ] }] };
+  const c = capacity([card], { today: '2026-12-06' });
+  assert.equal(c.week, '2026-12-07');
+  assert.equal(c.logged, 1.5, 'Mon + Sat of the ending week; the Sunday before it is out');
+});
+
 test('capacity: both warnings, days off, today mid-week', () => {
   const c = capacity([{ column: 'doing', oe: 30, remaining: 20 }], { today: '2026-12-02', daysOff: ['2026-12-04'] });
   assert.equal(c.hours, 22.4);

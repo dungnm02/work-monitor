@@ -497,11 +497,60 @@ taskCommit('run 6 · design · done');
 
 // ABC-101: the analyzer/reviewer finished, so the card sits in "Chờ bạn" with docs. ABC-111: parked in
 // "Chờ người khác" so the seed has one free WIP slot: a run on ABC-102 can start right away.
-const ts = new Date().toISOString();
+const now = new Date();
+const ts = now.toISOString();
+
+// Time-tracking demo (docs/superpowers/plans/2026-12-06-jira-safety-and-time.md), relative to now so it works any day.
+// shortcut: run before 05:00 and the morning events fall on yesterday; fine for a demo.
+const pad = (n: number): string => String(n).padStart(2, '0');
+const minutesAgo = (m: number): Date => new Date(now.getTime() - m * 60e3);
+// Jira worklog `started`: local time with a ±hhmm offset.
+function jiraTime(d: Date): string {
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00.000${sign}${pad(Math.floor(Math.abs(off) / 60))}${pad(Math.abs(off) % 60)}`;
+}
+const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+const ymd = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+// Activity the hooks would have written: ABC-101 for 3 h (5 h → 2 h ago), then ABC-102 and ABC-105 interleaved every
+// 10 min for 50 min (J5: each minute counts for one task only). `prompt` is what a harness hook sends.
+const activity: { task: string; at: Date }[] = [];
+for (let m = 300; m >= 120; m -= 10) activity.push({ task: 'ABC-101', at: minutesAgo(m) });
+for (let m = 110, i = 0; m >= 60; m -= 10, i++) activity.push({ task: i % 2 ? 'ABC-105' : 'ABC-102', at: minutesAgo(m) });
 const events = [
+  ...activity.map(({ task, at }) => ({ source: 'claude', event: 'prompt', task, ts: at.toISOString(), cwd: REPO })),
+  // The interleaved cards go back to "Cần làm", so the demo still has a free WIP slot.
+  { source: 'board', event: 'move', task: 'ABC-102', column: 'todo', ts: minutesAgo(55).toISOString(), cwd: REPO },
+  { source: 'board', event: 'move', task: 'ABC-105', column: 'todo', ts: minutesAgo(55).toISOString(), cwd: REPO },
   { source: 'runner', event: 'run-end', task: 'ABC-101', ts, cwd: REPO, status: { status: 'done', step: 'P10', next: 'Self test SSO login' } },
   { source: 'board', event: 'move', task: 'ABC-111', column: 'others', ts, cwd: REPO },
 ];
+
+// The demo's own sprint: mock/sprint.json (the e2e fixture, untouched) plus the time and review cases.
+const mock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'mock', 'sprint.json'), 'utf8')) as { sprint: Record<string, unknown>; issues: Record<string, unknown>[] };
+mock.sprint = { ...mock.sprint, start: `${ymd(monday)}T00:00:00Z`, end: `${ymd(new Date(monday.getTime() + 11 * 864e5))}T23:59:59Z` };
+for (const it of mock.issues) {
+  // J4: 2 h logged by hand in Jira today on the Implement sub-task; the board's draft for ABC-101 drops by 2 h.
+  if (it.key === 'ABC-109') it.myWorklogs = [{ started: jiraTime(minutesAgo(280)), minutes: 120, comment: 'Log tay trên Jira' }];
+}
+const desc = (what: string, why: string, extra = ''): string => `*What needs to be done:* ${what}\n*Why it must be done:* ${why}${extra}`;
+mock.issues.push(
+  // J6: the parent has no OE of its own; its hours come from the sub-tasks, so no "thiếu OE" on the parent.
+  { key: 'ABC-120', summary: 'Trang hồ sơ người dùng', subtask: false, statusCategory: 'indeterminate', due: ymd(new Date(monday.getTime() + 4 * 864e5)) },
+  { key: 'ABC-121', summary: 'Analyze user profile', subtask: true, statusCategory: 'done', parentKey: 'ABC-120', oe: 3600, remaining: 0, logged: 3600,
+    description: desc('Trang hồ sơ: ảnh, tên, số điện thoại.', 'Người dùng tự sửa thông tin.', '\n*Analyze:* Form 3 trường, lưu qua API profile.\n*Related documents:*\n- BA: N/A\n- UI: N/A') },
+  { key: 'ABC-122', summary: 'Design user profile', subtask: true, statusCategory: 'indeterminate', parentKey: 'ABC-120', oe: 10800, remaining: 5400, logged: 5400,
+    myWorklogs: [{ started: jiraTime(minutesAgo(100)), minutes: 90, comment: 'Vẽ màn hồ sơ' }],
+    description: '*Related documents:*\n- Design: https://example.atlassian.net/wiki/spaces/ABC/pages/122/Profile-design' },
+  // "Preview" in a title is not a review card (\breview\b).
+  { key: 'ABC-123', summary: 'Preview ảnh trước khi upload', subtask: false, statusCategory: 'new', oe: 7200, remaining: 7200, logged: 0 },
+);
+write(path.join(ROOT, 'sprint.json'), JSON.stringify(mock, null, 2));
+// J1: one worklog the Jira sync could not write: a banner with Thử lại / Bỏ qua and a danger flag on ABC-102.
+write(path.join(ROOT, 'failures.json'), JSON.stringify([
+  { id: 'demo-fail-1', key: 'ABC-116', type: 'worklog', minutes: 45, error: 'Jira 502 Bad Gateway', at: minutesAgo(30).toISOString() },
+], null, 2));
 fs.writeFileSync(path.join(ROOT, 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
 
 console.log(`Demo data ready: ${ROOT}`);

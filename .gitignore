@@ -26,3 +26,4 @@ monitor/e2e/.tmp/
 
 # Log of the live board when started detached
 monitor/board.log
+monitor/demo/demo.log
