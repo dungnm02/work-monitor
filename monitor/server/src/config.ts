@@ -24,6 +24,12 @@ export type JiraConfig =
   | { kind: 'rest'; base?: string; email?: string; token?: string; boardId?: string; startField?: string }
   | { kind: 'mock'; file?: string };
 
+// The documentation source to build: DOCS picks the kind; Confluence falls back to the Jira site by default.
+export type DocsConfig =
+  | { kind: 'confluence-rest'; base?: string; email?: string; token?: string }
+  | { kind: 'script'; page?: string; timeoutMs: number }
+  | { kind: 'none' };
+
 export interface Config {
   port: number;
   eventsPath: string;
@@ -32,6 +38,7 @@ export interface Config {
   classify: ClassifyOpts;
   jiraBaseUrl: string | undefined;
   jira: JiraConfig;
+  docs: DocsConfig;
   jiraPollMs: number;
   contextRoot: string;
   webDist: string;
@@ -100,6 +107,26 @@ export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraCon
   return { kind: 'mock', file: env.JIRA_MOCK_FILE || undefined };
 }
 
+// Every cross-group default for DOCS/CONFLUENCE_* is written here only (docs/11 section 5).
+export function docsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): DocsConfig {
+  const kind = env.DOCS || (env.JIRA_ADAPTER === 'rest' ? 'confluence-rest' : env.DOCS_SCRIPT_PAGE ? 'script' : 'none');
+  switch (kind) {
+    case 'confluence-rest':
+      return {
+        kind,
+        base: env.CONFLUENCE_BASE_URL || env.JIRA_BASE_URL,
+        email: env.CONFLUENCE_EMAIL || env.JIRA_EMAIL,
+        token: env.CONFLUENCE_TOKEN || env.JIRA_TOKEN,
+      };
+    case 'script':
+      return { kind, page: env.DOCS_SCRIPT_PAGE, timeoutMs: scriptTimeoutMs(env.JIRA_SCRIPT_TIMEOUT_SECONDS) };
+    case 'none':
+      return { kind };
+    default:
+      throw new Error(`DOCS không hợp lệ: ${kind} (confluence-rest | script | none)`);
+  }
+}
+
 export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RunnerConfig | null {
   if (!env.RUNNER_REPO) return null;
   const repo = path.resolve(env.RUNNER_REPO);
@@ -149,6 +176,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     jiraBaseUrl: env.JIRA_BASE_URL,
     jira,
+    docs: docsConfigFromEnv(env),
     jiraPollMs: Number(env.JIRA_POLL_SECONDS || (jira.kind === 'mock' || jira.kind === 'agent' ? 10 : 300)) * 1000,
     contextRoot: contextRoot(env),
     webDist: path.resolve(webOverride || path.join(MONITOR_DIR, 'web', 'dist')),

@@ -178,55 +178,71 @@ test('queue: onChange runs when a key is queued and when it finishes', async () 
   assert.equal(changes, 2);
 });
 
+const docsOf = (over: { canRead?: (url: string) => boolean; getPage?: (url: string) => Promise<{ title: string | null; markdown: string }> } = {}) => ({
+  kind: 'none' as const,
+  canRead: () => false,
+  getPage: async () => ({ title: null, markdown: '' }),
+  ...over,
+});
+
 test('gatherContext: parent first, then sub-tasks in the given order; only the listed keys are fetched', async () => {
   const calls: string[] = [];
-  const getContext = async (key: string) => { calls.push(key); return { description: `d ${key}`, comments: [], pages: [] }; };
-  const got = await gatherContext(getContext, 'ABC-101', [{ key: 'ABC-108', label: 'Design' }, { key: 'ABC-109', label: 'Implement' }]);
+  const tracker = { getIssueContext: async (key: string) => { calls.push(key); return { description: `d ${key}`, comments: [] }; } };
+  const got = await gatherContext({ tracker, docs: docsOf() }, 'ABC-101', [{ key: 'ABC-108', label: 'Design' }, { key: 'ABC-109', label: 'Implement' }]);
   assert.deepEqual(calls, ['ABC-101', 'ABC-108', 'ABC-109']);
   assert.deepEqual(got.subtasks.map((s) => [s.key, s.label, s.description, s.error]), [['ABC-108', 'Design', 'd ABC-108', null], ['ABC-109', 'Implement', 'd ABC-109', null]]);
 });
 
 test('gatherContext: no sub-tasks means only the parent is fetched, with an empty subtasks list', async () => {
   const calls: string[] = [];
-  const got = await gatherContext(async (key: string) => { calls.push(key); return { description: 'x', comments: [], pages: [] }; }, 'ABC-101', []);
+  const tracker = { getIssueContext: async (key: string) => { calls.push(key); return { description: 'x', comments: [] }; } };
+  const got = await gatherContext({ tracker, docs: docsOf() }, 'ABC-101', []);
   assert.deepEqual(calls, ['ABC-101']);
   assert.deepEqual(got, { description: 'x', comments: [], pages: [], subtasks: [] });
 });
 
-test('gatherContext: pages are merged parent first and deduped by url; a page without url is always kept', async () => {
-  const getContext = async (key: string) => ({
-    description: '',
-    comments: [],
-    pages: key === 'ABC-101'
-      ? [{ title: 'Spec', url: 'https://x/1', content: 'a' }]
-      : [
-        { title: 'Spec trùng', url: 'https://x/1', content: 'b' },
-        { title: 'Ghi chú', url: 'https://x/2', content: 'c' },
-        { title: 'Không url', url: null, content: 'd' },
-        { title: 'Không url', url: null, content: 'e' },
-      ],
+test('gatherContext: links from parent and sub-tasks are fetched once, deduped, filtered by canRead, and an error becomes a page', async () => {
+  const fetched: string[] = [];
+  const tracker = {
+    getIssueContext: async (key: string) => key === 'ABC-101'
+      ? { description: 'Spec https://x/1 và https://skip/1.', comments: [{ body: 'xem https://x/1' }] }
+      : { description: 'https://x/2', comments: [{ body: 'again https://x/1' }] },
+  };
+  const docs = docsOf({
+    canRead: (url) => url.startsWith('https://x/'),
+    getPage: async (url) => {
+      fetched.push(url);
+      if (url === 'https://x/2') throw new Error('Không có quyền đọc');
+      return { title: 'Spec', markdown: 'a' };
+    },
   });
-  const got = await gatherContext(getContext, 'ABC-101', [{ key: 'ABC-109', label: 'Implement' }]);
-  assert.deepEqual(got.pages.map((p) => p.title), ['Spec', 'Ghi chú', 'Không url', 'Không url']);
-  assert.equal(got.pages[0]!.content, 'a');
+  const got = await gatherContext({ tracker, docs }, 'ABC-101', [{ key: 'ABC-109', label: 'Implement' }]);
+  assert.deepEqual(fetched, ['https://x/1', 'https://x/2']);
+  assert.deepEqual(got.pages, [
+    { title: 'Spec', url: 'https://x/1', content: 'a' },
+    { title: 'https://x/2', url: 'https://x/2', content: null, error: 'Không có quyền đọc' },
+  ]);
 });
 
 test('gatherContext: a failing sub-task is recorded and the other sub-tasks and pages are kept', async () => {
-  const getContext = async (key: string) => {
-    if (key === 'ABC-108') throw new Error('Hết hạn token');
-    return { description: `d ${key}`, comments: [{ author: 'A', created: '2026-11-30T09:00:00+07:00', body: 'c' }], pages: [{ title: key, url: `https://x/${key}`, content: 'p' }] };
+  const tracker = {
+    getIssueContext: async (key: string) => {
+      if (key === 'ABC-108') throw new Error('Hết hạn token');
+      return { description: `d ${key} https://x/${key}`, comments: [{ author: 'A', created: '2026-11-30T09:00:00+07:00', body: 'c' }] };
+    },
   };
-  const got = await gatherContext(getContext, 'ABC-101', [{ key: 'ABC-108', label: 'Design' }, { key: 'ABC-109', label: 'Implement' }]);
+  const docs = docsOf({ canRead: () => true, getPage: async (url) => ({ title: url, markdown: 'p' }) });
+  const got = await gatherContext({ tracker, docs }, 'ABC-101', [{ key: 'ABC-108', label: 'Design' }, { key: 'ABC-109', label: 'Implement' }]);
   assert.deepEqual(got.subtasks[0]!, { key: 'ABC-108', label: 'Design', description: null, comments: [], error: 'Hết hạn token' });
   assert.equal(got.subtasks[1]!.error, null);
-  assert.equal(got.subtasks[1]!.description, 'd ABC-109');
-  assert.deepEqual(got.pages.map((p) => p.title), ['ABC-101', 'ABC-109']);
+  assert.equal(got.subtasks[1]!.description, 'd ABC-109 https://x/ABC-109');
+  assert.deepEqual(got.pages.map((p) => p.title), ['https://x/ABC-101', 'https://x/ABC-109']);
 });
 
 test('gatherContext: a failing parent rejects and no sub-task is fetched', async () => {
   const calls: string[] = [];
-  const getContext = async (key: string) => { calls.push(key); throw new Error('Script lỗi'); };
-  await assert.rejects(gatherContext(getContext, 'ABC-101', [{ key: 'ABC-109', label: 'Implement' }]), /Script lỗi/);
+  const tracker = { getIssueContext: async (key: string) => { calls.push(key); throw new Error('Script lỗi'); } };
+  await assert.rejects(gatherContext({ tracker, docs: docsOf() }, 'ABC-101', [{ key: 'ABC-109', label: 'Implement' }]), /Script lỗi/);
   assert.deepEqual(calls, ['ABC-101']);
 });
 

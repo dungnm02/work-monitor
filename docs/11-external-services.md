@@ -101,7 +101,7 @@ interface IssueTracker {
   getSprint(): Promise<{ sprint: Sprint | null; issues: RawIssue[] }>;
   logWork(key: string, w: WorklogInput): Promise<void>;
   transition(key: string, to: 'indeterminate' | 'done'): Promise<void>;
-  getIssueContext?(key: string): Promise<{ description: string | null; comments: Comment[]; links: string[] }>;
+  getIssueContext?(key: string): Promise<{ description: string | null; comments: Comment[] }>;
   sync?(): SyncHandle;               // chỉ khi capabilities.sync
   // Agent truy cập tracker bằng cách nào: runner dùng để viết prompt và xin quyền. Xem 4.3.
   agentAccess(): AgentTrackerAccess;
@@ -113,7 +113,7 @@ type AgentTrackerAccess =
   | { via: 'none' };                                          // agent không đọc được tracker
 ```
 
-- `getIssueContext` chỉ trả **phần Jira**: description, comment, và **danh sách link** tìm thấy. Trang Confluence do `DocSource` lấy. Hiện nay `rest.getContext` làm cả hai việc.
+- `getIssueContext` chỉ trả **phần Jira**: description và comment. Lõi tự tìm mọi link http(s) trong đó; trang Confluence do `DocSource` lấy.
 - `RawIssue` giữ nguyên hình dạng như hiện tại.
 
 ### 4.2 `DocSource` (Confluence)
@@ -127,11 +127,11 @@ interface DocSource {
 ```
 
 - **Ghép ngữ cảnh** thuộc lõi (`context/`):
-  1. `tracker.getIssueContext(key)` lấy description, comment và danh sách link.
-  2. Với mỗi link mà `docs.canRead(url)`, gọi `docs.getPage(url)`.
+  1. `tracker.getIssueContext(key)` lấy description và comment.
+  2. Lõi tìm mọi link http(s) trong đó; với mỗi link mà `docs.canRead(url)`, gọi `docs.getPage(url)`.
   3. Lưu kết quả như hiện nay.
 - `confluence-rest` có **cấu hình riêng** (`CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_TOKEN`). Mặc định lấy theo `JIRA_*`, nhưng việc lấy mặc định này **chỉ nằm ở `config.ts`**. Adapter không đọc `JIRA_*`.
-- `script`: lệnh `DOCS_SCRIPT_PAGE`, stdin `{ url }`, stdout `{ title, markdown }`. Viết thêm vào [08](08-jira-scripts.md). `JIRA_SCRIPT_CONTEXT` được giữ cho máy cũ: khi có nó, `jira-script` trả cả trang trong một lần gọi, như hiện tại.
+- `script`: lệnh `DOCS_SCRIPT_PAGE`, stdin `{ url }`, stdout `{ title, markdown }`. Viết thêm vào [08](08-jira-scripts.md). `JIRA_SCRIPT_CONTEXT` chỉ trả phần issue; script còn trả `pages` thì `jira-script` báo lỗi và chỉ sang `DOCS_SCRIPT_PAGE`.
 
 ### 4.3 `AgentCli` (agent CLI)
 
@@ -257,7 +257,7 @@ Mỗi dịch vụ một nhóm biến riêng. Mọi giá trị mặc định lấ
 | Nhóm | Biến | Mặc định chéo |
 |---|---|---|
 | Tracker | `TRACKER`, `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_TOKEN`, `JIRA_BOARD_ID`, `JIRA_SCRIPT_*`, `TRACKER_AGENT_HARNESS`, `TRACKER_AGENT_SKILL[_DIR]`, `TRACKER_AGENT_TOOLS` | `TRACKER` ← `JIRA_ADAPTER` cũ (`mcp` → `agent` + `mcp:atlassian`) |
-| Docs | `DOCS`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_TOKEN`, `DOCS_SCRIPT_PAGE` | `DOCS` ← `confluence-rest` khi `TRACKER=rest`, ngược lại `none`; `CONFLUENCE_*` ← `JIRA_*` |
+| Docs | `DOCS`, `CONFLUENCE_BASE_URL`, `CONFLUENCE_EMAIL`, `CONFLUENCE_TOKEN`, `DOCS_SCRIPT_PAGE` | `DOCS` ← `confluence-rest` khi `TRACKER=rest`; `script` khi có `DOCS_SCRIPT_PAGE`; ngược lại `none`; `CONFLUENCE_*` ← `JIRA_*` |
 | Agent | `RUNNER_HARNESS`, `RUNNER_REVIEW_HARNESS`, `agents.json`, `harnesses.json` | không có |
 | Code host | `CODE_HOST` | `none` |
 | Editor | `EDITOR_KIND`, `EDITOR_COMMAND`, `EDITOR_TERMINAL` | `RUNNER_EDITOR` cũ → `command` |
@@ -274,7 +274,8 @@ sequenceDiagram
   participant T as IssueTracker
   participant D as DocSource
   C->>T: getIssueContext(KEY)
-  T-->>C: description, comments, links
+  T-->>C: description, comments
+  C->>C: tìm link http(s), lọc theo D.canRead
   loop mỗi link mà D.canRead
     C->>D: getPage(url)
     D-->>C: title, markdown | ServiceError
@@ -316,7 +317,7 @@ Viết test này trước tiên (giai đoạn S0). Nó sẽ fail với code hi�
 |---|---|---|
 | S0 | `ports/*.ts`, `ServiceError`, `services/process.ts`, test kiến trúc (đánh dấu skip cho các vi phạm còn lại) | Test chạy, liệt kê vi phạm |
 | S1 | **Agent access** (sửa lỗi agent tự gọi MCP ở công ty): `agentAccess()` trên mọi tracker, `grants` thay `allow.docs`, `MCP_TOOLS` chuyển vào adapter claude, prompt và skill viết trung tính | Với `TRACKER=agent` / `script` không có context, prompt không còn nhắc MCP và claude không được cấp `mcp__atlassian__*` |
-| S2 | `DocSource` tách khỏi `jira-rest`; context ghép ở lõi | Test context giữ nguyên kết quả cho `rest` và `mock` |
+| S2 | `DocSource` tách khỏi `jira-rest`; context ghép ở lõi | Test context cho `rest` và `mock`; trang do `DocSource` trả |
 | S3 | `jira-agent` nhận `AgentCli` qua tham số; bỏ import `runner/`; thêm `TRACKER_AGENT_HARNESS` | Test kiến trúc hết vi phạm của `jira/` |
 | S4 | `Vcs` gom mọi lệnh git | Không còn `execFile('git'` ngoài `services/vcs/` |
 | S5 | `Editor` (`vscode`, `nvim`, `command`) | Test dựng lệnh cho cả 3 kiểu, trên win32 và linux |
@@ -331,4 +332,4 @@ Mỗi bước là một commit, chạy `npm test` sau mỗi bước. S1 sửa đ
 - **Đổi tên biến cấu hình** làm hỏng `profiles/*.env` và `.env` của máy công ty nếu bỏ biến cũ quá sớm. Giữ biến cũ và cho doctor cảnh báo, ít nhất cho tới lần setup lại máy công ty.
 - **Tên MCP server do người dùng đặt** (`atlassian` là giả định). Đưa vào `TRACKER_AGENT_TOOLS=mcp:<tên>` thay vì viết cứng.
 - **Câu hỏi:** thẻ review lấy từ PR GitHub (`reviewRequested`) có nên làm ngay sau S6 không? Thiết kế này mới chỉ chuẩn bị contract.
-- **Câu hỏi:** `JIRA_SCRIPT_CONTEXT` cũ (một lệnh trả cả trang Confluence) giữ vĩnh viễn, hay bỏ khi đã có `DOCS_SCRIPT_PAGE`?
+- **Đã quyết ở S2:** `JIRA_SCRIPT_CONTEXT` chỉ trả phần issue; trang Confluence do `DOCS_SCRIPT_PAGE` lấy. Không giữ đường cũ trả cả trang.

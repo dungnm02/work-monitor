@@ -24,7 +24,6 @@ type Rule =
 
 // Violations as of S0. S1 fixes mcp-syntax; S2 confluence-api; S3 harness-import; S4 git-exec; S5 nvim.
 const KNOWN: { file: string; rule: Rule }[] = [
-  { file: 'jira/rest.ts', rule: 'confluence-api' },
   { file: 'jira/rest.ts', rule: 'jira-rest-api' },
   { file: 'agents/pr-branch.ts', rule: 'git-exec' },
   { file: 'docs/doc-history.ts', rule: 'git-exec' },
@@ -41,7 +40,8 @@ const KNOWN: { file: string; rule: Rule }[] = [
 // Service strings a port may name as a type (kind: 'gh' | 'nvim'): only the adapter may use them as commands.
 const STRING_RULES: { rule: Rule; re: RegExp; adapterDir: string }[] = [
   { rule: 'mcp-syntax', re: /mcp__/, adapterDir: 'server/src/services/agent-cli/' },
-  { rule: 'jira-rest-api', re: /\/rest\/api/, adapterDir: 'server/src/services/issue-tracker/' },
+  // Not the Confluence path /wiki/rest/api: a Jira call starts /rest/api/<n> directly after a non-word char.
+  { rule: 'jira-rest-api', re: /(?:^|[^\w])\/rest\/api\//, adapterDir: 'server/src/services/issue-tracker/' },
   { rule: 'confluence-api', re: /\/wiki\/rest/, adapterDir: 'server/src/services/doc-source/' },
   { rule: 'gh-command', re: /(['"])gh\1/, adapterDir: 'server/src/services/code-host/' },
   { rule: 'nvim', re: /nvim/, adapterDir: 'server/src/services/editor/' },
@@ -111,7 +111,8 @@ function violations(files: SourceFile[]): { file: string; rule: Rule }[] {
           ));
         if (!allowed) flag('adapter-import', file.srcRel);
       }
-      if (target?.startsWith('server/src/services/') && !file.monitorRel.startsWith('server/src/services/')) {
+      // services/index.ts is the composition root; the core may import it, nothing else under services/.
+      if (target?.startsWith('server/src/services/') && target !== 'server/src/services/index.ts' && !file.monitorRel.startsWith('server/src/services/')) {
         flag('core-imports-adapter', file.srcRel);
       }
       if (target?.startsWith('lib/harnesses/') && !file.monitorRel.startsWith('server/src/services/agent-cli/')) {

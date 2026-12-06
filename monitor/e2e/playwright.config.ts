@@ -26,6 +26,8 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       JIRA_ADAPTER: 'mock',
+      DOCS: 'script',
+      DOCS_SCRIPT_PAGE: `"${process.execPath}" "${path.join(__dirname, '.tmp', 'docs-page.js')}"`,
       WORK_MONITOR_PORT: String(PORT),
       WORK_MONITOR_EVENTS: path.join(__dirname, '.tmp', 'events.jsonl'),
       // Task context cache: never ~/.work-monitor/context from a test run.

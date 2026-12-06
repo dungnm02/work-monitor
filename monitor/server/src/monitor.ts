@@ -7,7 +7,8 @@ import { buildBoard, stallInfo, type BoardEvent, type Card } from './board/board
 import { calibration, capacity, daysOffFor, localDate, timeBadge, weekOf } from './board/time.ts';
 import type { Config } from './config.ts';
 import { agentDocs } from './docs/agent-docs.ts';
-import { adapterFromConfig, type JiraAdapter, type SprintData } from './jira/index.ts';
+import type { JiraAdapter, SprintData } from './jira/index.ts';
+import type { DocSource } from './ports/doc-source.ts';
 import { listAgents } from './agents/agents.ts';
 import { ACTIONS, suggestAction } from './runner/actions.ts';
 import { createRunner } from './runner/index.ts';
@@ -16,8 +17,9 @@ import { contextDocs, createContextQueue, gatherContext, readIndex, type Context
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
 
-export function createMonitor(config: Config) {
-  const adapter: JiraAdapter = adapterFromConfig(config.jira, { onDone: () => pollJira() });
+export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource }) {
+  const adapter = services.tracker;
+  const docs = services.docs;
   let jira: SprintData = { sprint: null, issues: [] };
   let jiraErrorMessage: string | null = null;
   let lastJson = '';
@@ -27,11 +29,16 @@ export function createMonitor(config: Config) {
   const runnerConfig = config.runner;
   const runner = runnerConfig && createRunner({ config: runnerConfig, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
 
-  // Task context cache (task-context.ts): only when the adapter has getContext. Fetches run in the background, one at a time.
+  // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
+  // The core joins the Jira part with the pages of every link the DocSource can read.
   // A task card also caches its phase sub-tasks (the board's phases); review cards and everything else cache their own key only.
-  const getContext = adapter.getContext?.bind(adapter);
-  const contextQueue: ContextQueue | null = getContext
-    ? createContextQueue({ getContext: (key) => gatherContext(getContext, key, phaseSubtasksOf(key)), root: config.contextRoot, onChange: () => broadcast() })
+  const getIssueContext = adapter.getIssueContext?.bind(adapter);
+  const contextQueue: ContextQueue | null = getIssueContext
+    ? createContextQueue({
+      getContext: (key) => gatherContext({ tracker: { getIssueContext }, docs }, key, phaseSubtasksOf(key)),
+      root: config.contextRoot,
+      onChange: () => broadcast(),
+    })
     : null;
 
   function phaseSubtasksOf(key: string) {

@@ -23,7 +23,7 @@ function killTree(child: ChildProcess): void {
 // only a spawn failure rejects. Settles once: spawn 'error', 'close' and the timeout can race each other.
 export function runProcess(
   spec: SpawnSpec,
-  opts: { cwd?: string; input?: string; timeoutMs: number; env?: NodeJS.ProcessEnv },
+  opts: { cwd?: string; input?: string; timeoutMs: number; env?: NodeJS.ProcessEnv; shell?: boolean },
 ): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     const env = opts.env ?? (spec.env ? { ...process.env, ...spec.env } : process.env);
@@ -31,6 +31,7 @@ export function runProcess(
       cwd: opts.cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      shell: !!opts.shell,
       detached: process.platform !== 'win32',
       windowsVerbatimArguments: !!spec.verbatim,
       windowsHide: true,

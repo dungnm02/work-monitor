@@ -17,6 +17,23 @@ const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=Experimenta
 // Task context cache: every spawned server writes here, never to ~/.work-monitor.
 const CONTEXT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
 
+// DOCS_SCRIPT_PAGE fixture for the context tests: page 101 has the marker and a mermaid block, 102 cannot be read.
+function docsScript(dir: string): Record<string, string> {
+  const file = path.join(dir, 'docs-page.js');
+  fs.writeFileSync(file, [
+    "let s = '';",
+    "process.stdin.on('data', (d) => (s += d));",
+    "process.stdin.on('end', () => {",
+    "  const { url } = JSON.parse(s);",
+    "  if (url.includes('/pages/102/')) { process.stderr.write('Không có quyền đọc\\n'); process.exit(1); }",
+    "  const ok = url.includes('/pages/101/');",
+    "  const markdown = ok ? 'CONTEXT_PAGE_MARKER\\n\\n```mermaid\\nflowchart TD\\n  A-->B\\n```' : '';",
+    "  process.stdout.write(JSON.stringify({ title: ok ? 'Đặc tả luồng đăng nhập' : url, markdown }));",
+    "});",
+  ].join('\n'));
+  return { DOCS: 'script', DOCS_SCRIPT_PAGE: `"${process.execPath}" "${file}"` };
+}
+
 // A board reply read as JSON (a JSON boundary): the assertions check its fields, so the test does not type each one.
 async function jsonOf(res: Response): Promise<any> {
   return res.json();
@@ -54,7 +71,7 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
   const port = await freePort();
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '', ...docsScript(tmp) };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -70,7 +87,14 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
     assert.fail(`${key}: context not cached`);
   };
   const card = await cached('ABC-101');
-  assert.deepEqual(card.docs.map((d: any) => d.label), ['Jira', 'Đặc tả luồng đăng nhập', 'Trang bị khoá', 'Ghi chú thiết kế sub-task', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
+  assert.deepEqual(card.docs.map((d: any) => d.label), [
+    'Jira',
+    'Đặc tả luồng đăng nhập',
+    'https://example.atlassian.net/wiki/spaces/ABC/pages/102/Locked',
+    'analysis.md',
+    'PLAN.md',
+    'zz-notes.md',
+  ]);
   assert.deepEqual((await cached('ABC-102')).docs.map((d: any) => d.label), ['Jira'], 'empty cached context: no BA link, no agent docs (no event cwd)');
 
   const doc = async (key: string, file: string) => {
@@ -894,7 +918,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
 
 test('task context: cached docs on the card, /api/doc reads only listed files, refresh needs the token and a known key', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
-  const { base, post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const { base, post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context'), ...docsScript(tmp) });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
   while (Date.now() < deadline && !(c.docs || []).some((d: any) => d.file === 'context/jira.md')) {
@@ -924,25 +948,25 @@ test('task context: cached docs on the card, /api/doc reads only listed files, r
   assert.equal(body.ok, true);
 });
 
-test('task context: a task\'s phase sub-tasks are cached in the same jira.md, and their pages join the card docs', async (t) => {
+test('task context: a task\'s phase sub-tasks are cached in the same jira.md, and linked pages join the card docs', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
-  const { base, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const { base, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context'), ...docsScript(tmp) });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
   while (Date.now() < deadline && !(c.docs || []).some((d: any) => d.file === 'context/jira.md')) {
     await new Promise((r) => setTimeout(r, 50));
     c = await card('ABC-101');
   }
-  assert.ok(c.docs.some((d: any) => d.label === 'Ghi chú thiết kế sub-task' && d.file.startsWith('context/')), 'sub-task page listed');
+  assert.ok(c.docs.some((d: any) => d.label === 'Đặc tả luồng đăng nhập' && d.file.startsWith('context/')), 'linked page listed');
   const res = await fetch(`${base}/api/doc?key=ABC-101&file=${encodeURIComponent('context/jira.md')}`);
   const text = await res.text();
   assert.equal(res.status, 200);
   assert.match(text, /## Sub-task Implement · ABC-109/);
   assert.match(text, /SUBTASK_CONTEXT_MARKER/);
-  assert.equal(c.docs.some((d: any) => d.label === 'Đặc tả luồng đăng nhập (bản sao)'), false, 'a page with a url already listed is not stored twice');
+  assert.equal(c.docs.filter((d: any) => d.label === 'Đặc tả luồng đăng nhập').length, 1, 'one page per URL');
 });
 
-test('task context: an adapter without getContext says so and refuses a refresh', async (t) => {
+test('task context: a tracker without getIssueContext says so and refuses a refresh', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
   const sprint = path.join(tmp, 'sprint.js');
   fs.writeFileSync(sprint, `process.stdout.write(JSON.stringify({ sprint: null, issues: [] }));`);

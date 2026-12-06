@@ -113,32 +113,37 @@ test('timeout: the script started by the shell is killed too (no late Jira write
   assert.equal(fs.existsSync(marker), false);
 });
 
-test('getContext: sends {key} on stdin and returns description, comments and pages', async () => {
+test('getIssueContext: sends {key} on stdin and returns description and comments (no pages)', async () => {
   const seen = path.join(dir, `ctx-stdin-${seq++}.json`);
   const cmd = script(`require('fs').writeFileSync(${JSON.stringify(seen)}, require('fs').readFileSync(0, 'utf8'));
-    process.stdout.write(JSON.stringify({ key: 'A-1', description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }], pages: [{ title: 'P', url: 'u', content: 'c' }] }));`);
-  const r = await scriptAdapter({ context: cmd }).getContext!('A-1');
+    process.stdout.write(JSON.stringify({ key: 'A-1', description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }] }));`);
+  const r = await scriptAdapter({ context: cmd }).getIssueContext!('A-1');
   assert.deepEqual(JSON.parse(fs.readFileSync(seen, 'utf8')), { key: 'A-1' });
-  assert.deepEqual(r, { description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }], pages: [{ title: 'P', url: 'u', content: 'c' }] });
+  assert.deepEqual(r, { description: 'd', comments: [{ author: 'Ann', created: 'x', body: 'b' }] });
 });
 
-test('getContext: null description and a failed page are accepted', async () => {
-  const cmd = script(`process.stdout.write(JSON.stringify({ description: null, comments: [], pages: [{ title: 'Khoá', url: 'u', content: null, error: 'Không có quyền đọc' }] }));`);
-  const r = await scriptAdapter({ context: cmd }).getContext!('A-1');
+test('getIssueContext: a null description is accepted', async () => {
+  const cmd = script(`process.stdout.write(JSON.stringify({ description: null, comments: [] }));`);
+  const r = await scriptAdapter({ context: cmd }).getIssueContext!('A-1');
   assert.equal(r.description, null);
-  assert.equal(r.pages[0]!.error, 'Không có quyền đọc');
+  assert.deepEqual(r.comments, []);
 });
 
-test('getContext: bad stdout or a missing pages array is a format error', async () => {
-  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('hello');`) }).getContext!('A-1'), /Script context trả về sai định dạng/);
-  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":"d","comments":[]}');`) }).getContext!('A-1'), /Script context trả về sai định dạng/);
-  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":5,"comments":[],"pages":[]}');`) }).getContext!('A-1'), /Script context trả về sai định dạng/);
+test('getIssueContext: bad stdout or a missing comments array is a format error', async () => {
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('hello');`) }).getIssueContext!('A-1'), /Script context trả về sai định dạng/);
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":"d"}');`) }).getIssueContext!('A-1'), /Script context trả về sai định dạng/);
+  await assert.rejects(scriptAdapter({ context: script(`process.stdout.write('{"description":5,"comments":[]}');`) }).getIssueContext!('A-1'), /Script context trả về sai định dạng/);
 });
 
-test('getContext: without JIRA_SCRIPT_CONTEXT the adapter has no getContext', () => {
-  assert.equal(scriptAdapter({ sprint: 'x' }).getContext, undefined);
-  assert.equal(adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).getContext, undefined);
-  assert.equal(typeof adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_CONTEXT: 'x' }).getContext, 'function');
+test('getIssueContext: an old script that still returns pages names DOCS_SCRIPT_PAGE', async () => {
+  const cmd = script(`process.stdout.write('{"description":"d","comments":[],"pages":[]}');`);
+  await assert.rejects(scriptAdapter({ context: cmd }).getIssueContext!('A-1'), /Script context: "pages" đã chuyển sang DOCS_SCRIPT_PAGE \(docs\/08 mục 4\)/);
+});
+
+test('getIssueContext: without JIRA_SCRIPT_CONTEXT the adapter has no getIssueContext', () => {
+  assert.equal(scriptAdapter({ sprint: 'x' }).getIssueContext, undefined);
+  assert.equal(adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: 'x' }).getIssueContext, undefined);
+  assert.equal(typeof adapterFromEnv({ JIRA_ADAPTER: 'script', JIRA_SCRIPT_CONTEXT: 'x' }).getIssueContext, 'function');
 });
 
 test('agentAccess: context-files only when the script adapter can fetch context', () => {

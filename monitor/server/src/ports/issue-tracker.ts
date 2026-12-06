@@ -21,6 +21,12 @@ export interface SyncHandle {
   started: boolean;
 }
 
+// The tracker part of a task's context. Links and Confluence pages are found by the core (context/).
+export interface IssueContext {
+  description: string | null;
+  comments: ContextComment[];
+}
+
 export interface IssueTracker {
   readonly kind: 'rest' | 'script' | 'agent' | 'mock';
   readonly capabilities: {
@@ -31,8 +37,7 @@ export interface IssueTracker {
   getSprint(): Promise<{ sprint: Sprint | null; issues: RawIssue[] }>;
   logWork(key: string, w: WorklogInput): Promise<void>;
   transition(key: string, to: 'indeterminate' | 'done'): Promise<void>;
-  // Only the tracker part: description, comments and the links found. Confluence pages belong to DocSource.
-  getIssueContext?(key: string): Promise<{ description: string | null; comments: ContextComment[]; links: string[] }>;
+  getIssueContext?(key: string): Promise<IssueContext>;
   sync?(): SyncHandle; // only when capabilities.sync
   agentAccess(): AgentTrackerAccess;
 }

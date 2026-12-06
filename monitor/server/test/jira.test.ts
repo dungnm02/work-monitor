@@ -193,64 +193,27 @@ test('mock transition: the new statusCategory shows on the next getSprint (in me
   assert.equal((await mockAdapter().getSprint()).issues.find((i) => i.key === 'ABC-109')!.statusCategory, 'indeterminate', 'a new adapter starts from the file');
 });
 
-test('mock getContext: ABC-101 has a description link, 2 comments and 2 pages (one with an error)', async () => {
-  const ctx = await mockAdapter().getContext!('ABC-101');
+test('mock getIssueContext: ABC-101 has a description link and 2 comments (the Jira part only)', async () => {
+  const ctx = await mockAdapter().getIssueContext!('ABC-101');
   assert.match(ctx.description!, /https:\/\/example\.atlassian\.net\/wiki\/spaces\/ABC\/pages\/101/);
   assert.equal(ctx.comments.length, 2);
-  assert.equal(ctx.pages.length, 2);
-  const ok = ctx.pages.find((p) => p.title === 'Đặc tả luồng đăng nhập')!;
-  assert.match(ok.content!, /CONTEXT_PAGE_MARKER/);
-  assert.match(ok.content!, /```mermaid/);
-  const locked = ctx.pages.find((p) => p.title === 'Trang bị khoá')!;
-  assert.deepEqual({ content: locked.content, error: locked.error }, { content: null, error: 'Không có quyền đọc' });
-  assert.deepEqual(await mockAdapter().getContext!('ABC-999'), { description: '', comments: [], pages: [] });
+  assert.equal('pages' in ctx, false);
+  assert.deepEqual(await mockAdapter().getIssueContext!('ABC-999'), { description: '', comments: [] });
 });
 
-test('rest getContext: wiki description and comment give one page from the Confluence REST API', async () => {
+test('rest getIssueContext: description and comments only; the adapter never fetches Confluence', async () => {
   const page = 'https://acme.atlassian.net/wiki/spaces/A/pages/123/Title';
   const calls = stubFetch([
     [/\/rest\/api\/2\/issue\/ABC-1\?fields=description,comment/, () => ({
       fields: { description: `BA: ${page}`, comment: { comments: [{ author: { displayName: 'Ann' }, created: '2026-11-30T09:00:00+07:00', body: `see ${page}` }] } },
     })],
-    [/\/wiki\/rest\/api\/content\/123\?expand=body\.storage/, () => ({ title: 'Đặc tả', body: { storage: { value: '<p>a&amp;b</p><p>c</p>' } } })],
   ]);
-  const ctx = await restAdapter(cfg).getContext!('ABC-1');
+  const ctx = await restAdapter(cfg).getIssueContext!('ABC-1');
   assert.equal(ctx.description, `BA: ${page}`);
   assert.deepEqual(ctx.comments, [{ author: 'Ann', created: '2026-11-30T09:00:00+07:00', body: `see ${page}` }]);
-  assert.deepEqual(ctx.pages, [{ title: 'Đặc tả', url: page, content: 'a&b\nc' }]);
-  assert.equal(calls[0]!.url, 'https://acme.atlassian.net/rest/api/2/issue/ABC-1?fields=description,comment');
-  assert.equal(calls[1]!.url, 'https://acme.atlassian.net/wiki/rest/api/content/123?expand=body.storage');
-  assert.equal(calls[1]!.opts.headers.Authorization!, 'Basic ' + Buffer.from('me@acme.com:t0k').toString('base64'));
-});
-
-test('rest getContext: a URL without a page id, or a failed page call, is kept with its error', async () => {
-  const space = 'https://acme.atlassian.net/wiki/spaces/A/overview';
-  const gone = 'https://acme.atlassian.net/wiki/spaces/A/pages/999/Gone';
-  stubFetch([
-    [/\/rest\/api\/2\/issue\/ABC-1\?/, () => ({ fields: { description: `${space} ${gone}`, comment: { comments: [] } } })],
-  ]);
-  const ctx = await restAdapter(cfg).getContext!('ABC-1');
-  assert.equal(ctx.pages.length, 2);
-  assert.equal(ctx.pages[0]!.url, space);
-  assert.equal(ctx.pages[0]!.content, null);
-  assert.ok(ctx.pages[0]!.error);
-  assert.equal(ctx.pages[1]!.content, null);
-  assert.match(ctx.pages[1]!.error!, /Confluence 404/);
-});
-
-test('rest getContext: a /wiki/ link on another host is never fetched, so the Jira auth never leaves the site', async () => {
-  const own = 'https://acme.atlassian.net/wiki/spaces/A/pages/123/Title';
-  const evil = 'https://evil.example/wiki/spaces/X/pages/1';
-  const calls = stubFetch([
-    [/\/rest\/api\/2\/issue\/ABC-1\?/, () => ({ fields: { description: `${own} ${evil}`, comment: { comments: [] } } })],
-    [/\/wiki\/rest\/api\/content\/123/, () => ({ title: 'Own', body: { storage: { value: '<p>ok</p>' } } })],
-  ]);
-  const ctx = await restAdapter(cfg).getContext!('ABC-1');
-  assert.equal(calls.some((c) => c.url.startsWith('https://evil.example/')), false, 'no fetch to the foreign host');
-  assert.equal(calls.some((c) => c.url.includes('evil.example') && c.opts && c.opts.headers && c.opts.headers.Authorization), false);
-  const foreign = ctx.pages.find((p) => p.url === evil);
-  assert.deepEqual(foreign, { title: evil, url: evil, content: null, error: 'Trang ngoài site Jira — không đọc' });
-  assert.equal(ctx.pages.find((p) => p.url === own)!.content, 'ok');
+  assert.equal('pages' in ctx, false);
+  assert.deepEqual(calls.map((c) => c.url), ['https://acme.atlassian.net/rest/api/2/issue/ABC-1?fields=description,comment']);
+  assert.equal(calls[0]!.opts.headers.Authorization!, 'Basic ' + Buffer.from('me@acme.com:t0k').toString('base64'));
 });
 
 test('adapterFromEnv JIRA_ADAPTER=mcp builds the agent adapter (name stays agent) and needs the board id', () => {

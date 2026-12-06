@@ -1,8 +1,7 @@
 // Jira adapters: one interface, four implementations (rest, mock, script, agent), picked by JIRA_ADAPTER.
 // getSprint -> { sprint, issues: [raw issue] }; the raw issue shape is RawIssue in board/board.ts.
 import type { RawIssue, Sprint } from '../board/board.ts';
-import type { ContextComment, ContextPage } from '../context/task-context.ts';
-import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
+import type { AgentTrackerAccess, IssueContext } from '../ports/issue-tracker.ts';
 import { jiraConfigFromEnv, type JiraConfig } from '../config.ts';
 import { agentAdapter } from './agent.ts';
 import { mockAdapter } from './mock.ts';
@@ -19,13 +18,6 @@ export interface SprintData {
   issues: RawIssue[];
 }
 
-// What getContext returns: the description, comments and pages of the task (never partial).
-export interface AdapterContext {
-  description: string | null;
-  comments: ContextComment[];
-  pages: ContextPage[];
-}
-
 export interface WorklogInput {
   minutes: number;
   started?: string;
@@ -33,13 +25,13 @@ export interface WorklogInput {
   remainingMinutes?: number | null;
 }
 
-// What the board needs from any Jira source. getContext is optional: only some adapters can fetch it.
+// What the board needs from any Jira source. getIssueContext is optional: only some adapters can fetch it.
 export interface JiraAdapter {
   name: string;
   getSprint(): Promise<SprintData>;
   logWork(key: string, worklog: WorklogInput): Promise<void>;
   transition(key: string, to: TransitionTarget): Promise<void>;
-  getContext?(key: string): Promise<AdapterContext>;
+  getIssueContext?(key: string): Promise<IssueContext>;
   // Agent adapter only: the board's sync button, its state, and the transitions waiting in the outbox.
   sync?(): boolean;
   syncState?(): { syncing: boolean; lastSync: string | null; syncError: string | null; pending: number };

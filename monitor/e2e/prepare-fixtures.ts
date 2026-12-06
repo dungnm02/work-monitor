@@ -62,3 +62,16 @@ const bin = path.join(dir, 'fakebin');
 fs.mkdirSync(bin, { recursive: true });
 fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "fake claude: run accepted"\nexit 0\n', { mode: 0o755 });
 fs.writeFileSync(path.join(bin, 'claude.cmd'), '@echo fake claude: run accepted\r\n@exit /b 0\r\n');
+
+// .tmp/docs-page.js: the DOCS_SCRIPT_PAGE fixture. Mock Jira links pages 101 and 102; 102 cannot be read.
+fs.writeFileSync(path.join(dir, 'docs-page.js'), [
+  "let s = '';",
+  "process.stdin.on('data', (d) => (s += d));",
+  "process.stdin.on('end', () => {",
+  "  const { url } = JSON.parse(s);",
+  "  if (url.includes('/pages/102/')) { process.stderr.write('Không có quyền đọc\\n'); process.exit(1); }",
+  "  const ok = url.includes('/pages/101/');",
+  "  const markdown = ok ? '## Đặc tả luồng đăng nhập\\n\\nCONTEXT_PAGE_MARKER\\n\\n```mermaid\\nflowchart TD\\n  A --> B\\n```' : '';",
+  "  process.stdout.write(JSON.stringify({ title: ok ? 'Đặc tả luồng đăng nhập' : url, markdown }));",
+  "});",
+].join('\n'));
