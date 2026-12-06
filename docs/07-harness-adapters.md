@@ -109,7 +109,7 @@ Tương thích ngược: board vẫn đọc các dòng cũ mang tên Claude (`Us
 5. Chạy thật một hành động từ board (ví dụ `analyze`), xem log của lượt chạy. Cờ nào chưa chạy thật → ghi **chưa kiểm chứng** trong code và trong bảng mục 6.
 6. (Tuỳ chọn) Hook: nếu harness có hook dạng lệnh nhận stdin JSON, chỉ cần thêm trường `hook` vào adapter (mục 4), rồi `node monitor/install-hooks.js <tên>`. Harness chỉ có plugin (như OpenCode) thì viết plugin gọi `recordHookEvent`.
 
-Không cần sửa `runner.js`, `agents.js`, `doctor.js`, `server.js` hay `legacy/index.html`. ⚙ Agents và doctor tự nhận harness mới.
+Không cần sửa `runner/`, `agents.js`, `doctor.js`, `server.js` hay `legacy/index.html`. ⚙ Agents và doctor tự nhận harness mới.
 
 ## 6. Trạng thái các harness
 

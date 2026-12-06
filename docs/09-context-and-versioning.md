@@ -6,7 +6,7 @@ Tài liệu này mô tả cách giảm lượng context mỗi agent phải đọ
 
 | # | Hiện trạng | Hậu quả |
 |---|---|---|
-| H1 | `buildPrompt` (`monitor/lib/runner.js`) dán **nguyên SKILL.md** vào prompt. Resume phiên gửi lại SKILL.md lần nữa | Mỗi lần chạy lại, hội thoại phình thêm một SKILL.md |
+| H1 | `buildPrompt` (`monitor/server/src/runner/prompt.ts`) dán **nguyên SKILL.md** vào prompt. Resume phiên gửi lại SKILL.md lần nữa | Mỗi lần chạy lại, hội thoại phình thêm một SKILL.md |
 | H2 | Cả thư mục context (Jira + tối đa 30 trang Confluence, mỗi trang tới 500k ký tự) được copy vào worktree, prompt chỉ nói "đọc chúng" | Agent cẩn thận sẽ đọc hết, không có bản đồ để chọn |
 | H3 | Mọi bước (design, plan, implement, review) đều có thể quay lại đọc nguồn gốc | `analysis.md` / `design.md` đã tóm tắt nhưng không được dùng làm đầu vào chính |
 | H4 | File trong `.agent-work/<KEY>/` bị ghi đè mỗi lần chạy lại, không có lịch sử | Không biết bản nào được review; vòng fix sau phải review lại toàn bộ; `requirement-analyzer` mode so sánh cần "bản cũ" nhưng không ai giữ |

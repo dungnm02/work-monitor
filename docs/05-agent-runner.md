@@ -75,7 +75,7 @@ Lưu theo máy ở `~/.work-monitor/agents.json` (`RUNNER_AGENTS_FILE`), nên nh
 | Tên / thứ tự mục | 🔒 | Tên mode gắn với nút trên board |
 | `## Report status (Work Monitor)` | 🔒 cả mục | Board đọc `status.jsonl` theo mục này |
 
-Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối code, khối ``` chưa đóng, file đã đổi từ lúc mở form (409 — chữ đang gõ vẫn giữ). Ghi thẳng vào file trong repo (giữ CRLF), lần chạy sau dùng bản mới; xem / hoàn tác bằng git. Form **không** kiểm tra tên file output trong nội dung (đổi `PLAN.md` thì board không thấy file). Thêm agent / mode mới vẫn làm bằng code (`ACTIONS` trong `monitor/lib/runner.js`).
+Bị từ chối: thêm / xoá / đổi mục, dòng `#` / `##` ngoài khối code, khối ``` chưa đóng, file đã đổi từ lúc mở form (409 — chữ đang gõ vẫn giữ). Ghi thẳng vào file trong repo (giữ CRLF), lần chạy sau dùng bản mới; xem / hoàn tác bằng git. Form **không** kiểm tra tên file output trong nội dung (đổi `PLAN.md` thì board không thấy file). Thêm agent / mode mới vẫn làm bằng code (`ACTIONS` trong `monitor/server/src/runner/actions.ts`).
 
 ## 2c. Context gọn và lịch sử tài liệu
 

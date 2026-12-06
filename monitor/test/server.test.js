@@ -522,7 +522,7 @@ test('transition: proposals on the card, POST /api/transition validation, mock a
 });
 
 test('review cards: only the review action, PR branch checks, transition on the review and its parent', async (t) => {
-  const { ACTIONS } = require('../lib/runner');
+  const { ACTIONS } = require('../server/src/runner/index.ts');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');
   fs.mkdirSync(repo);

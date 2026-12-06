@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf } from '../src/board/board.ts';
 import { ensureRepo, commitAll } from '../src/docs/doc-history.ts';
-import { suggestAction } from '../../lib/runner.js';
+import { suggestAction } from '../src/runner/index.ts';
 import type { Board, BoardEvent, Card, RawIssue, Sprint, StatusCategory } from '../src/board/board.ts';
 
 const mock = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../mock/sprint.json', import.meta.url)), 'utf8')) as { sprint: Sprint; issues: RawIssue[] };

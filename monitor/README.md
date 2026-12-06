@@ -172,7 +172,7 @@ monitor/
   server/src/jira/     adapter: mock, Jira Cloud REST, script, agent
   hooks/harness-hook.js hook chung cho claude / codex / gemini
   hooks/claude-hook.js  giữ cho máy cài hook Claude trước đây (gọi harness-hook.js claude)
-  lib/runner.js        chạy agent headless trong worktree của task
+  server/src/runner/   chạy agent headless trong worktree của task (index.ts; actions, prompt, worktree, history…)
   lib/harness-decl.js khai báo quyền của harness không giới hạn được (docs/07 mục 6)
   lib/harnesses/       adapter từng harness (claude, gemini, codex, opencode) — docs/07
   lib/hook-event.js    sự kiện hook trung tính (prompt / waiting / stop) → events.jsonl

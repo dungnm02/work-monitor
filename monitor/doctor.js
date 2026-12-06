@@ -152,7 +152,7 @@ function runnerChecks(env, deps) {
     return [{ name: 'Runner', level: 'warn', detail: 'tắt (không có RUNNER_REPO)', fix: 'Đặt RUNNER_REPO trong monitor/.env nếu muốn chạy agent từ board' }];
   }
   if (!process.features.typescript) return [{ name: 'Runner', level: 'warn', detail: NEEDS_TS_RUN, fix: '' }];
-  const cfg = /** @type {RunnerConfig} */ (require('./lib/runner').runnerConfigFromEnv(env));
+  const cfg = /** @type {RunnerConfig} */ (require('./server/src/runner/index.ts').runnerConfigFromEnv(env));
   /** @type {Check[]} */
   const checks = [];
   if (!deps.exists(cfg.repo)) {

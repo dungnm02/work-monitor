@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { HARNESSES, harnessNames, getHarness, QUERY } = require('../lib/harnesses');
-const { harnessCommand } = require('../lib/runner');
+const { harnessCommand } = require('../server/src/runner/index.ts');
 const { childEnv } = require('../lib/harnesses/shared');
 
 const noRun = { query: QUERY, model: null, session: null, allow: {}, tools: [] };

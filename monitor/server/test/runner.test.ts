@@ -1,19 +1,28 @@
-'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync } = require('child_process');
-const { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } = require('../lib/runner');
-const { HARNESSES, QUERY } = require('../lib/harnesses');
-const { writeContext } = require('../server/src/context/task-context.ts');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
+import type { CommandFor, RunnerConfig } from '../src/runner/index.ts';
+import type { Action } from '../src/runner/actions.ts';
+import type { Session } from '../src/runner/sessions.ts';
+import { HARNESSES, QUERY } from '../../lib/harnesses/index.js';
+import { writeContext } from '../src/context/task-context.ts';
+import { ensureRepo, commitAll } from '../src/docs/doc-history.ts';
 
-const SKILLS = path.join(__dirname, '..', '..', '.agents', 'skills');
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SKILLS = path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills');
+const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function tempRepo() {
+type ActionId = 'analyze' | 'options' | 'design' | 'plan' | 'implement' | 'test-checklist' | 'review';
+// Every id the tests name exists in ACTIONS; the Record part only adds the undefined a plain lookup gives.
+const ACTIONS = RUNNER_ACTIONS as Record<string, Action> & Record<ActionId, Action>;
+// Runner events are JSON records (run-start, run-end, ...); the tests read their fields directly.
+type RunEvent = Record<string, any>;
+
+function tempRepo(): { root: string; repo: string } {
   // realpath: Windows os.tmpdir() may be an 8.3 short path (MANH~1.DUN); git reports the long one.
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-')));
   const repo = path.join(root, 'fe-app');
@@ -41,13 +50,19 @@ const fs=require('fs');let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
 });`;
 const fakeCommand = () => ({ cmd: process.execPath, args: ['-e', FAKE] });
 
-function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {} } = {}) {
+interface SetupOptions {
+  harness?: string;
+  commandFor?: CommandFor;
+  config?: Partial<RunnerConfig>;
+}
+
+function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {} }: SetupOptions = {}) {
   const { root, repo } = tempRepo();
-  const events = [];
-  let resolveEnd;
-  const ended = new Promise((r) => { resolveEnd = r; });
+  const events: RunEvent[] = [];
+  let resolveEnd: (ev: RunEvent) => void = () => {};
+  const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net', ...extra },
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net', ...extra } as RunnerConfig,
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor,
   });
@@ -68,8 +83,8 @@ process.stdin.on('end', () => {
   console.log('ok ' + mode);
 });`;
 function sessionSetup(behavior = 'ok', harness = 'claude') {
-  const calls = [];
-  const commandFor = (h, action, platform, s) => {
+  const calls: (Session | null)[] = [];
+  const commandFor: CommandFor = (h, action, platform, s) => {
     calls.push(s);
     return { cmd: process.execPath, args: ['-e', SESS_FAKE, behavior, s ? (s.resume ? 'resume' : 'new') : 'none', s ? s.id : '-'] };
   };
@@ -79,14 +94,14 @@ function sessionSetup(behavior = 'ok', harness = 'claude') {
   const work = path.join(ctx.repo, '.agent-work', 'ABC-301');
   const file = path.join(work, 'sessions.json');
   const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
-  const write = (obj) => { fs.mkdirSync(work, { recursive: true }); fs.writeFileSync(file, typeof obj === 'string' ? obj : JSON.stringify(obj)); };
-  const run = async (action, session, target) => {
+  const write = (obj: unknown) => { fs.mkdirSync(work, { recursive: true }); fs.writeFileSync(file, typeof obj === 'string' ? obj : JSON.stringify(obj)); };
+  const run = async (action: string, session?: string, target?: string) => {
     const n = ctx.events.filter((e) => e.event === 'run-end').length;
     const info = await ctx.runner.start({ key: 'ABC-301', title: 'x', action, session, target });
     while (ctx.events.filter((e) => e.event === 'run-end').length === n) await new Promise((r) => setTimeout(r, 30));
     let log = '';
     for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await new Promise((r) => setTimeout(r, 20)); } // log stream flushes after run-end
-    return { info, end: ctx.events.filter((e) => e.event === 'run-end').at(-1), log };
+    return { info, end: ctx.events.filter((e) => e.event === 'run-end').at(-1)!, log };
   };
   return { ...ctx, calls, file, read, write, run };
 }
@@ -100,7 +115,7 @@ test('slugify strips Vietnamese diacritics', () => {
 
 test('suggested action: lean rules per step, writer skill and reviewer target', () => {
   const clean = { blocker: 0, major: 0, minor: 0, nit: 0 };
-  const rows = [
+  const rows: [object, string][] = [
     [{ column: 'todo' }, 'analyze'],
     [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze' }, 'options'],
     [{ step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size: 'S' }, 'plan'],
@@ -128,7 +143,7 @@ test('suggested action: lean rules per step, writer skill and reviewer target', 
   for (const [card, want] of rows) {
     const got = suggestAction({ column: 'you', ...card });
     assert.equal(got, want, JSON.stringify(card));
-    assert.ok(ACTIONS[got], `${got} is a whitelisted action`);
+    assert.ok(got && ACTIONS[got], `${got} is a whitelisted action`);
   }
   for (const card of [{ step: 'P8', skill: 'reviewer', findings: clean }, { step: 'P8', skill: 'reviewer', target: 'weird', findings: clean }, { step: 'P1' }, { column: 'doing', step: null }]) {
     assert.equal(suggestAction({ column: 'you', ...card }), null, JSON.stringify(card));
@@ -152,7 +167,7 @@ test('inputs: the hand-off chain of docs/09 §2.3, review per target', () => {
 });
 
 test('reviewTarget: the reviewer target, else the writer skill, else the phase', () => {
-  const rows = [
+  const rows: [object, string][] = [
     [{ skill: 'reviewer', target: 'plan' }, 'plan'],
     [{ skill: 'reviewer', target: 'weird', phase: 'design' }, 'design'],
     [{ skill: 'solution-designer', mode: 'write' }, 'design'],
@@ -184,7 +199,7 @@ test('review: the input names its target; diff.patch is written for code only', 
 });
 
 test('suggested action: a review card offers review, except the reviewer verdict at R1 and R3', () => {
-  const rows = [
+  const rows: [object, string | null][] = [
     [{ type: 'review', column: 'todo', reviewKind: 'design' }, 'review'],
     [{ type: 'review', column: 'doing', reviewKind: 'code', skill: 'code-implementer', step: 'P8' }, 'review'],
     [{ type: 'review', column: 'doing', reviewKind: 'code', skill: 'reviewer', step: 'R2' }, 'review'],
@@ -195,7 +210,7 @@ test('suggested action: a review card offers review, except the reviewer verdict
 });
 
 // A bare origin with one PR branch; the main repo is back on main afterwards, the branch is not checked out there.
-function withPrBranch(repo, root, branch) {
+function withPrBranch(repo: string, root: string, branch: string): void {
   const origin = path.join(root, 'origin.git');
   execFileSync('git', ['init', '-q', '--bare', origin]);
   git(repo, 'remote', 'add', 'origin', origin);
@@ -250,7 +265,7 @@ test('peer code review: a branch that is not on origin fails with a readable rea
 });
 
 // Values of a variadic flag: everything after it up to the next --flag.
-const flagValues = (args, name) => {
+const flagValues = (args: string[], name: string): string[] => {
   const i = args.indexOf(name);
   if (i < 0) return [];
   const rest = args.slice(i + 1);
@@ -272,12 +287,12 @@ test('harness commands: constants only, gemini quoted for cmd.exe on Windows', (
   const extra = harnessCommand('claude', { ...ACTIONS.analyze, extraTools: ['WebFetch'], dirs: ['/skills/x'] }, 'linux').args;
   assert.ok(flagValues(extra, '--allowedTools').includes('WebFetch'), 'RUNNER_EXTRA_TOOLS');
   assert.deepEqual(flagValues(extra, '--add-dir'), ['/skills/x']);
-  const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k].docs);
+  const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k]?.docs);
   assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'plan', 'review'],'design / plan agents read Jira comments too (WM-23)');
   assert.ok(!harnessCommand('claude', ACTIONS.implement, 'linux').args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
   const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
   assert.equal(g.verbatim, true);
-  assert.equal(g.env.GEMINI_CLI_TRUST_WORKSPACE, 'true');
+  assert.equal(g.env?.GEMINI_CLI_TRUST_WORKSPACE, 'true');
   assert.equal(g.args[3], '"gemini --approval-mode auto_edit -p "Follow the instructions given on stdin exactly.""');
   assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, 'linux').args, ['--approval-mode', 'auto_edit', '-p', 'Follow the instructions given on stdin exactly.']);
   assert.throws(() => harnessCommand('cursor', ACTIONS.analyze), /không hỗ trợ/);
@@ -295,11 +310,11 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
   const agentsFile = path.join(dir, 'agents.json');
   fs.writeFileSync(agentsFile, JSON.stringify({ 'code-implementer': { enabled: false }, 'requirement-analyzer': { harness: 'gemini', model: 'sonnet' } }));
   const { root, repo } = tempRepo();
-  const seen = [];
-  let resolveEnd;
-  const ended = new Promise((r) => { resolveEnd = r; });
+  const seen: { h: string; model: unknown }[] = [];
+  let resolveEnd: (ev: RunEvent) => void = () => {};
+  const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: null, agentsFile },
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: null, agentsFile } as RunnerConfig,
     appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
   });
@@ -311,7 +326,7 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
 });
 
 test('prompt carries the Jira site + issue URL only for doc-reading actions with a valid base', () => {
-  const p = (action, jiraBase) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', jiraBase });
+  const p = (action: Action, jiraBase: string | null) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', jiraBase });
   const analyze = p(ACTIONS.analyze, 'https://site.atlassian.net/');
   assert.match(analyze, /^Jira site \(use as cloudId\): site\.atlassian\.net$/m);
   assert.match(analyze, /^Jira issue: https:\/\/site\.atlassian\.net\/browse\/ABC-1$/m);
@@ -352,7 +367,7 @@ test('prompt: a resume for an adapter without sessionNotFound keeps the task key
 
 test('prompt: primary inputs, fallback and the based-on line copied from Current versions', () => {
   const versions = ['analysis.md@aaaaaaa', 'design.md@bbbbbbb'];
-  const p = (action, extra = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, ...extra });
+  const p = (action: Action, extra: { versions?: string[] } = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, ...extra });
   const plan = p(ACTIONS.plan, { versions });
   assert.match(plan, /^Primary inputs: design\.md, analysis\.md \(in \.agent-work\/ABC-1\/\)\.$/m);
   assert.match(plan, /^Fallback: context\/; open it only when a primary input is missing or does not answer something\.$/m);
@@ -389,10 +404,10 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   assert.match(prompt, /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./, 'skill is referenced, not inlined');
   assert.doesNotMatch(prompt, /name: requirement-analyzer/, 'SKILL.md content is not inlined');
   assert.deepEqual(events.map((e) => e.event), ['run-start', 'run-end']);
-  assert.equal(events[0].harness, 'gemini');
+  assert.equal(events[0]?.harness, 'gemini');
   assert.equal(end.exitCode, 0);
   assert.equal(end.status.step, 'P5');
-  assert.match(runner.logTail('ABC-101'), /fake agent done/);
+  assert.match(runner.logTail('ABC-101') ?? '', /fake agent done/);
   assert.equal(runner.isRunning('ABC-101'), false);
 });
 
@@ -400,7 +415,7 @@ test('history: manual edits and numbered run commits with action, target and sta
   const { repo, runner, events } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-130-x');
   const work = path.join(repo, '.agent-work', 'ABC-130');
-  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const waitEnds = async (n: number) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
   const subjects = () => git(work, 'log', '--format=%s').split('\n');
   await runner.start({ key: 'ABC-130', title: 'x', action: 'analyze' });
   await waitEnds(1);
@@ -415,19 +430,19 @@ test('review prompt: primary inputs per target, fallback only where the table ha
   const { repo, runner, events } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-131-x');
   const work = path.join(repo, '.agent-work', 'ABC-131');
-  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
-  const prompts = [];
+  const waitEnds = async (n: number) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const prompts: string[] = [];
   for (const [i, target] of ['design', 'plan', 'code'].entries()) {
     await runner.start({ key: 'ABC-131', title: 'x', action: 'review', target });
     await waitEnds(i + 1);
     prompts.push(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'));
   }
-  assert.match(prompts[0], /^Primary inputs: design\.md, analysis\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
-  assert.match(prompts[0], /^Fallback: context\/ \(only to check the original AC\);/m);
-  assert.match(prompts[1], /^Primary inputs: PLAN\.md, design\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
-  assert.match(prompts[1], /^No fallback: the primary inputs are enough\.$/m);
-  assert.match(prompts[2], /^Primary inputs: diff\.patch, PLAN\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
-  assert.match(prompts[2], /^No fallback: the primary inputs are enough\.$/m);
+  assert.match(prompts[0] ?? '', /^Primary inputs: design\.md, analysis\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
+  assert.match(prompts[0] ?? '', /^Fallback: context\/ \(only to check the original AC\);/m);
+  assert.match(prompts[1] ?? '', /^Primary inputs: PLAN\.md, design\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
+  assert.match(prompts[1] ?? '', /^No fallback: the primary inputs are enough\.$/m);
+  assert.match(prompts[2] ?? '', /^Primary inputs: diff\.patch, PLAN\.md \(in \.agent-work\/ABC-131\/\)\.$/m);
+  assert.match(prompts[2] ?? '', /^No fallback: the primary inputs are enough\.$/m);
 });
 
 // Review fake: writes argv[1] (a review file) with argv[2] as its text, and saves the prompt it got.
@@ -451,7 +466,7 @@ test('re-review: the previous review commit yields changes/<doc>.diff and a re-r
   const work = path.join(repo, '.agent-work', 'ABC-132');
   fs.mkdirSync(work, { recursive: true });
   fs.writeFileSync(path.join(work, 'design.md'), 'design v1\n');
-  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const waitEnds = async (n: number) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
 
   await runner.start({ key: 'ABC-132', title: 'x', action: 'review', target: 'design' });
   await waitEnds(1);
@@ -475,7 +490,7 @@ test('re-review: a later re-review with no input change leaves no stale changes/
   const work = path.join(repo, '.agent-work', 'ABC-135');
   fs.mkdirSync(work, { recursive: true });
   fs.writeFileSync(path.join(work, 'design.md'), 'design v1\n');
-  const review = async (count) => {
+  const review = async (count: number) => {
     await runner.start({ key: 'ABC-135', title: 'x', action: 'review', target: 'design' });
     while (events.filter((e) => e.event === 'run-end').length < count) await sleep(20);
   };
@@ -495,7 +510,7 @@ test('re-review of code: diff.patch is not diffed; the prompt says to re-read th
   const work = path.join(repo, '.agent-work', 'ABC-137');
   fs.mkdirSync(work, { recursive: true });
   fs.writeFileSync(path.join(work, 'PLAN.md'), 'plan v1\n');
-  const review = async (count) => {
+  const review = async (count: number) => {
     await runner.start({ key: 'ABC-137', title: 'x', action: 'review', target: 'code' });
     while (events.filter((e) => e.event === 'run-end').length < count) await sleep(20);
   };
@@ -520,13 +535,13 @@ let d = '';
 process.stdin.on('data', (c) => d += c).on('end', () => {
   fs.writeFileSync(path.join('.agent-work', 'ABC-136', 'prompt-' + mode + '.txt'), d);
 });`;
-  const commandFor = (h, action, platform, s) => ({ cmd: process.execPath, args: ['-e', RESUME_FAKE, s && s.resume ? 'resume' : 'fresh'] });
+  const commandFor: CommandFor = (h, action, platform, s) => ({ cmd: process.execPath, args: ['-e', RESUME_FAKE, s && s.resume ? 'resume' : 'fresh'] });
   const { repo, runner, events } = setup({ harness: 'claude', commandFor });
   git(repo, 'switch', '-q', '-c', 'feature/ABC-136-x');
   const work = path.join(repo, '.agent-work', 'ABC-136');
   fs.mkdirSync(work, { recursive: true });
   fs.writeFileSync(path.join(work, 'analysis.md'), 'analysis v1\n');
-  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const waitEnds = async (n: number) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
 
   await runner.start({ key: 'ABC-136', title: 'x', action: 'design' });
   await waitEnds(1);
@@ -551,7 +566,6 @@ test('history: a first run on a new task dir logs no history warning', async () 
 });
 
 test('stale re-run: changes/<input>.diff when the doc was based on an older input', async () => {
-  const { ensureRepo, commitAll } = require('../server/src/docs/doc-history.ts');
   const { repo, runner, events } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-133-x');
   const work = path.join(repo, '.agent-work', 'ABC-133');
@@ -576,7 +590,6 @@ test('stale re-run: changes/<input>.diff when the doc was based on an older inpu
 });
 
 test('history: a git failure is logged in the run log, never fails the run', async () => {
-  const { ensureRepo } = require('../server/src/docs/doc-history.ts');
   const { repo, runner, events } = setup();
   git(repo, 'switch', '-q', '-c', 'feature/ABC-134-x');
   const work = path.join(repo, '.agent-work', 'ABC-134');
@@ -588,7 +601,7 @@ test('history: a git failure is logged in the run log, never fails the run', asy
   let log = '';
   for (let i = 0; i < 50 && !/# history:/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await sleep(20); }
   assert.match(log, /# history: /);
-  assert.equal(events.find((e) => e.event === 'run-end').exitCode, 0);
+  assert.equal(events.find((e) => e.event === 'run-end')?.exitCode, 0);
 });
 
 test('run-end carries promptChars and usage; usage is omitted when the harness returns none', async () => {
@@ -651,14 +664,14 @@ test('log fallback: newest *.log on disk after a restart, read only, no traversa
 test('second run reuses the worktree; review of code writes diff.patch and uses the review harness', async () => {
   const { events, runner, root } = setup();
   await runner.start({ key: 'ABC-102', title: 'Filter', action: 'analyze' });
-  await new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
+  await new Promise<void>((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
   const dir = path.join(root, 'wt', 'ABC-102');
   fs.writeFileSync(path.join(dir, 'app.js'), 'console.log(2)\n');
   const info = await runner.start({ key: 'ABC-102', title: 'Filter', action: 'review', target: 'code' });
   assert.equal(info.dir, dir);
   assert.equal(info.harness, 'claude');
   assert.match(fs.readFileSync(path.join(dir, '.agent-work', 'ABC-102', 'diff.patch'), 'utf8'), /console\.log\(2\)/);
-  await new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
+  await new Promise<void>((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-102')) { clearInterval(t); r(); } }, 50); });
   assert.equal(events.filter((e) => e.event === 'run-end').length, 2);
 });
 
@@ -672,7 +685,7 @@ test('review diff.patch is against the merge-base: a commit added to base later 
   fs.writeFileSync(path.join(repo, 'base-only.js'), 'export {}\n');
   git(repo, 'add', 'base-only.js');
   git(repo, 'commit', '-q', '-m', 'base moves on');
-  const next = new Promise((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-105')) { clearInterval(t); r(); } }, 50); });
+  const next = new Promise<void>((r) => { const t = setInterval(() => { if (!runner.isRunning('ABC-105')) { clearInterval(t); r(); } }, 50); });
   await runner.start({ key: 'ABC-105', title: 'Base', action: 'review', target: 'code' });
   await next;
   const patch = fs.readFileSync(path.join(dir, '.agent-work', 'ABC-105', 'diff.patch'), 'utf8');
@@ -746,19 +759,18 @@ test('agent that exits on a usage limit -> run-end carries the reset text', asyn
 });
 
 test('config: Claude Code by default, review reuses the main harness unless set', () => {
-  const { runnerConfigFromEnv } = require('../lib/runner');
   assert.equal(runnerConfigFromEnv({}), null, 'runner off without RUNNER_REPO');
-  const home = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' });
+  const home = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' })!;
   assert.deepEqual([home.harness, home.reviewHarness], ['claude', 'claude']);
   assert.deepEqual(home.extraTools, []);
-  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x', RUNNER_EXTRA_TOOLS: ' Bash(npm test *) ,WebFetch,' }).extraTools, ['Bash(npm test *)', 'WebFetch']);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x', RUNNER_EXTRA_TOOLS: ' Bash(npm test *) ,WebFetch,' })!.extraTools, ['Bash(npm test *)', 'WebFetch']);
   assert.equal(home.opencodeAuto, false, 'RUNNER_OPENCODE_AUTO is off unless set to 1');
-  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x', RUNNER_OPENCODE_AUTO: '1' }).opencodeAuto, true);
-  const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' });
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x', RUNNER_OPENCODE_AUTO: '1' })!.opencodeAuto, true);
+  const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' })!;
   assert.deepEqual([work.harness, work.reviewHarness], ['gemini', 'gemini']);
-  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' }).reviewHarness, 'claude');
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' })!.reviewHarness, 'claude');
   assert.equal(home.jiraBase, null);
-  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', JIRA_BASE_URL: 'https://x.atlassian.net' }).jiraBase, 'https://x.atlassian.net');
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', JIRA_BASE_URL: 'https://x.atlassian.net' })!.jiraBase, 'https://x.atlassian.net');
 });
 
 test('claude session flags go before the variadic flags; gemini ignores the session', () => {
@@ -767,32 +779,32 @@ test('claude session flags go before the variadic flags; gemini ignores the sess
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
   assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
   assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args.slice(0, 6), base);
-  for (const p of ['win32', 'linux']) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
+  for (const p of ['win32', 'linux'] as const) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
 });
 
 test('session: new on first run, resumed on re-run (same id), "new" forces a fresh one', async () => {
   const s = sessionSetup();
   const r1 = await s.run('analyze');
-  assert.equal(s.calls[0].resume, false);
-  assert.match(s.calls[0].id, UUID_RE);
-  assert.equal(s.read().analyze.id, s.calls[0].id);
+  assert.equal(s.calls[0]?.resume, false);
+  assert.match(s.calls[0]?.id ?? '', UUID_RE);
+  assert.equal(s.read().analyze.id, s.calls[0]?.id);
   assert.equal(s.read().analyze.harness, 'claude');
-  assert.deepEqual(r1.info.session, { id: s.calls[0].id, resumed: false });
-  assert.match(r1.log, new RegExp(`# session: ${s.calls[0].id} \\(new\\)`));
+  assert.deepEqual(r1.info.session, { id: s.calls[0]?.id, resumed: false });
+  assert.match(r1.log, new RegExp(`# session: ${s.calls[0]?.id} \\(new\\)`));
   const at1 = s.read().analyze.at;
 
   await new Promise((r) => setTimeout(r, 5));
   const r2 = await s.run('analyze', 'continue');
-  assert.deepEqual(s.calls[1], { id: s.calls[0].id, resume: true });
-  assert.equal(s.read().analyze.id, s.calls[0].id, 'resume keeps the id');
+  assert.deepEqual(s.calls[1], { id: s.calls[0]?.id, resume: true });
+  assert.equal(s.read().analyze.id, s.calls[0]?.id, 'resume keeps the id');
   assert.notEqual(s.read().analyze.at, at1, 'resume refreshes at');
   assert.match(r2.log, /\(resumed\)/);
   assert.match(r2.log, /ok resume/);
 
   await s.run('analyze', 'new');
-  assert.equal(s.calls[2].resume, false);
-  assert.notEqual(s.calls[2].id, s.calls[0].id);
-  assert.equal(s.read().analyze.id, s.calls[2].id);
+  assert.equal(s.calls[2]?.resume, false);
+  assert.notEqual(s.calls[2]?.id, s.calls[0]?.id);
+  assert.equal(s.read().analyze.id, s.calls[2]?.id);
   assert.equal(fs.existsSync(s.file + '.tmp'), false, 'tmp file renamed away');
 });
 
@@ -805,8 +817,8 @@ let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
 });`;
 
 test('prompt: a fresh run references SKILL.md; a resumed run sends only the note; promptChars is the length actually sent', async () => {
-  const calls = [];
-  const commandFor = (h, action, platform, s) => {
+  const calls: (Session | null)[] = [];
+  const commandFor: CommandFor = (h, action, platform, s) => {
     calls.push(s);
     return { cmd: process.execPath, args: ['-e', PROMPT_FAKE, s && s.resume ? 'resume' : 'fresh', 'ABC-305'] };
   };
@@ -815,26 +827,26 @@ test('prompt: a fresh run references SKILL.md; a resumed run sends only the note
   const work = path.join(repo, '.agent-work', 'ABC-305');
   fs.mkdirSync(work, { recursive: true });
   fs.writeFileSync(path.join(work, 'sessions.json'), JSON.stringify({ analyze: { harness: 'claude', id: ID } }));
-  const read = (mode) => fs.readFileSync(path.join(work, `prompt-${mode}.txt`), 'utf8');
+  const read = (mode: string) => fs.readFileSync(path.join(work, `prompt-${mode}.txt`), 'utf8');
   const ends = () => events.filter((e) => e.event === 'run-end').length;
   const lastEnd = () => events.filter((e) => e.event === 'run-end').at(-1);
-  const run = async (session) => {
+  const run = async (session?: string) => {
     const n = ends();
     await runner.start({ key: 'ABC-305', title: 'x', action: 'analyze', note: 'Chỉ sửa UI', session });
     while (ends() === n) await new Promise((r) => setTimeout(r, 20));
   };
   await run();
-  assert.equal(calls[0].resume, true);
+  assert.equal(calls[0]?.resume, true);
   assert.equal(read('resume'), 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.\nNote from the human:\nChỉ sửa UI');
-  assert.equal(lastEnd().promptChars, read('resume').length, 'the resumed prompt length, not the fresh one');
+  assert.equal(lastEnd()?.promptChars, read('resume').length, 'the resumed prompt length, not the fresh one');
   await run('new');
-  assert.equal(calls[1].resume, false);
+  assert.equal(calls[1]?.resume, false);
   assert.match(read('fresh'), /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./);
-  assert.equal(lastEnd().promptChars, read('fresh').length);
+  assert.equal(lastEnd()?.promptChars, read('fresh').length);
 });
 
 test('opencode resume: the prompt keeps the task key and skill pointer, never the skill text', async () => {
-  const commandFor = (h, action, platform, s) => ({ cmd: process.execPath, args: ['-e', PROMPT_FAKE, s && s.resume ? 'resume' : 'fresh', 'ABC-306'] });
+  const commandFor: CommandFor = (h, action, platform, s) => ({ cmd: process.execPath, args: ['-e', PROMPT_FAKE, s && s.resume ? 'resume' : 'fresh', 'ABC-306'] });
   const { repo, runner, events } = setup({ harness: 'opencode', commandFor });
   git(repo, 'switch', '-q', '-c', 'feature/ABC-306-x');
   const work = path.join(repo, '.agent-work', 'ABC-306');
@@ -846,7 +858,7 @@ test('opencode resume: the prompt keeps the task key and skill pointer, never th
   assert.match(prompt, /^Task key: ABC-306$/m);
   assert.ok(prompt.includes(`Follow the skill instructions in ${path.join(SKILLS, 'requirement-analyzer', 'SKILL.md')}. Read it first.`));
   assert.doesNotMatch(prompt, /name: requirement-analyzer/, 'no skill text on resume');
-  assert.equal(events.find((e) => e.event === 'run-end').promptChars, prompt.length);
+  assert.equal(events.find((e) => e.event === 'run-end')?.promptChars, prompt.length);
 });
 
 test('session: corrupt file, bad id or another harness entry -> new session', async () => {
@@ -855,9 +867,9 @@ test('session: corrupt file, bad id or another harness entry -> new session', as
     s.write(content);
     await s.run('analyze');
     const last = s.calls.at(-1);
-    assert.equal(last.resume, false, JSON.stringify(content));
-    assert.notEqual(last.id, ID);
-    assert.equal(s.read().analyze.id, last.id);
+    assert.equal(last?.resume, false, JSON.stringify(content));
+    assert.notEqual(last?.id, ID);
+    assert.equal(s.read().analyze.id, last?.id);
   }
 });
 
@@ -886,11 +898,11 @@ test('session: resume "not found" re-spawns once with a new session, one run-sta
   const r = await s.run('analyze');
   assert.equal(s.calls.length, 2);
   assert.deepEqual(s.calls[0], { id: ID, resume: true });
-  assert.equal(s.calls[1].resume, false);
-  assert.equal(s.read().analyze.id, s.calls[1].id);
+  assert.equal(s.calls[1]?.resume, false);
+  assert.equal(s.read().analyze.id, s.calls[1]?.id);
   assert.equal(r.end.exitCode, 0);
   assert.deepEqual(s.events.map((e) => e.event), ['run-start', 'run-end']);
-  assert.match(r.log, new RegExp(`\\[runner\\] resume failed: session ${ID} not found → new session ${s.calls[1].id}`));
+  assert.match(r.log, new RegExp(`\\[runner\\] resume failed: session ${ID} not found → new session ${s.calls[1]?.id}`));
   assert.match(r.log, /ok new/);
 });
 
@@ -925,8 +937,8 @@ test('opencode: --auto, --agent and -s flags; session id parsed from the JSON ev
   assert.deepEqual(harnessCommand('opencode', { ...ACTIONS.analyze, agent: 'build' }, 'linux').args, [...base, '--agent', 'build', QUERY]);
   assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: true }).args, [...base, '-s', SES_ID, QUERY]);
   assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: false }).args, [...base, QUERY], 'a new harness session gets no -s');
-  assert.equal(HARNESSES.opencode.sessionId('{"type":"step_start","sessionID":"ses_abc123def"}'), 'ses_abc123def');
-  assert.equal(HARNESSES.opencode.sessionId('TypeError: boom'), null);
+  assert.equal(HARNESSES.opencode?.sessionId?.('{"type":"step_start","sessionID":"ses_abc123def"}'), 'ses_abc123def');
+  assert.equal(HARNESSES.opencode?.sessionId?.('TypeError: boom'), null);
 });
 
 const OC_FAKE = `
@@ -940,14 +952,14 @@ process.stdin.on('end', () => {
 });`;
 
 test('opencode: session id read from the JSON stream after the run, saved, resumed next time; log keeps the text', async () => {
-  const calls = [];
-  const commandFor = (h, action, platform, s) => {
+  const calls: (Session | null)[] = [];
+  const commandFor: CommandFor = (h, action, platform, s) => {
     calls.push(s);
     return { cmd: process.execPath, args: ['-e', OC_FAKE, s && s.resume ? 'resume' : 'new'] };
   };
   const { runner, events } = setup({ harness: 'opencode', commandFor });
-  const waitEnds = async (n) => { while (events.filter((e) => e.event === 'run-end').length < n) await new Promise((r) => setTimeout(r, 20)); };
-  const logOf = async (info) => {
+  const waitEnds = async (n: number) => { while (events.filter((e) => e.event === 'run-end').length < n) await new Promise((r) => setTimeout(r, 20)); };
+  const logOf = async (info: { log: string }) => {
     let log = '';
     for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); await new Promise((r) => setTimeout(r, 20)); }
     return log;
@@ -990,7 +1002,7 @@ test('launch guard: a sync throw from spawn (first run) or commandFor (fallback)
 
   // commandFor: throws on the fallback call, inside the 'close' handler — must not crash the process.
   const b = setup({ harness: 'claude', commandFor: (h, action, platform, sess) => {
-    if (!sess.resume) throw new Error('boom on fallback');
+    if (!sess?.resume) throw new Error('boom on fallback');
     return { cmd: process.execPath, args: ['-e', SESS_FAKE, 'notfound', 'resume', sess.id] };
   } });
   git(b.repo, 'switch', '-q', '-c', 'feature/ABC-301-x');
@@ -1066,7 +1078,7 @@ test('ensureWorktree: a sibling task branch (feature/ABC-12-other) is not reused
   git(repo, 'branch', 'feature/ABC-12-other', 'main');
   const r = ensureWorktree({ repo, base: 'main', root: path.join(root, 'wt'), key: 'ABC-1', title: 'Login' });
   assert.notEqual(r.branch, 'feature/ABC-12-other');
-  assert.match(r.branch, /^feature\/ABC-1(-|$)/);
+  assert.match(r.branch ?? '', /^feature\/ABC-1(-|$)/);
   assert.equal(git(r.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), r.branch);
   assert.equal(git(repo, 'branch', '--list', 'feature/ABC-12-other', '--format=%(refname:short)'), 'feature/ABC-12-other');
 });
@@ -1104,7 +1116,7 @@ test('copyLocalFiles: a tracked file is never overwritten', () => {
   fs.writeFileSync(path.join(repo, 'app.js'), 'changed in main\n');
   const warn = copyLocalFiles(repo, dir, ['app.js']);
   assert.equal(warn.length, 1);
-  assert.match(warn[0], /tracked/);
+  assert.match(warn[0] ?? '', /tracked/);
   assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), checkedOut);
 });
 
@@ -1119,7 +1131,7 @@ test('copyLocalFiles: unsafe paths are refused, missing files reported, nothing 
   assert.equal(fs.existsSync(path.join(root, 'wt', 'x')), false);
   assert.equal(fs.existsSync(path.join(dir, 'config')), false);
   const missing = copyLocalFiles(repo, dir, ['nope.md']);
-  assert.match(missing[0], /not found/);
+  assert.match(missing[0] ?? '', /not found/);
   assert.equal(fs.existsSync(path.join(dir, 'nope.md')), false);
 });
 
@@ -1130,8 +1142,8 @@ test('copyLocalFiles: no-op when the task runs in the main repo', () => {
 });
 
 test('config: RUNNER_LOCAL_FILES is split on any whitespace', () => {
-  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' }).localFiles, []);
-  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_LOCAL_FILES: ' AGENTS.md  .gemini\t.agents/skills ' }).localFiles, ['AGENTS.md', '.gemini', '.agents/skills']);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' })!.localFiles, []);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_LOCAL_FILES: ' AGENTS.md  .gemini\t.agents/skills ' })!.localFiles, ['AGENTS.md', '.gemini', '.agents/skills']);
 });
 
 // Prints once, then sleeps until killed: a run that goes silent.
@@ -1142,11 +1154,11 @@ test('silence: no output for silentMin -> running() says silent, but the run is 
   const { runner, ended } = setup({ commandFor: sleepyCommand, config: { silentMin: 0.01 } }); // 0.6 s
   t.after(() => { if (runner.isRunning('ABC-501')) runner.cancel('ABC-501'); });
   await runner.start({ key: 'ABC-501', title: 'x', action: 'analyze' });
-  assert.equal(runner.running()[0].silent, false, 'not silent right after start');
-  let r = null;
+  assert.equal(runner.running()[0]?.silent, false, 'not silent right after start');
+  let r: { silent: boolean; lastOutputAt: string } | undefined;
   for (let i = 0; i < 100 && !(r && r.silent); i++) { await sleep(50); r = runner.running().find((x) => x.key === 'ABC-501'); }
-  assert.equal(r.silent, true, 'silent after 0.6 s without output');
-  assert.equal(typeof r.lastOutputAt, 'string');
+  assert.equal(r?.silent, true, 'silent after 0.6 s without output');
+  assert.equal(typeof r?.lastOutputAt, 'string');
   assert.equal(runner.isRunning('ABC-501'), true, 'warning only: still running');
   runner.cancel('ABC-501');
   const end = await ended;
@@ -1169,12 +1181,12 @@ test('hard timeout: the process tree is killed, the log says so, run-end carries
 
 test('config: RUNNER_SILENT_MIN / RUNNER_TIMEOUT_MIN default to 10 / 60; zero, negative, NaN or empty fall back', () => {
   const base = { RUNNER_REPO: '/x/fe-app' };
-  const d = runnerConfigFromEnv(base);
+  const d = runnerConfigFromEnv(base)!;
   assert.deepEqual([d.silentMin, d.timeoutMin], [10, 60]);
-  const set = runnerConfigFromEnv({ ...base, RUNNER_SILENT_MIN: '2.5', RUNNER_TIMEOUT_MIN: '30' });
+  const set = runnerConfigFromEnv({ ...base, RUNNER_SILENT_MIN: '2.5', RUNNER_TIMEOUT_MIN: '30' })!;
   assert.deepEqual([set.silentMin, set.timeoutMin], [2.5, 30]);
   for (const bad of ['0', '-3', 'abc', '']) {
-    const c = runnerConfigFromEnv({ ...base, RUNNER_SILENT_MIN: bad, RUNNER_TIMEOUT_MIN: bad });
+    const c = runnerConfigFromEnv({ ...base, RUNNER_SILENT_MIN: bad, RUNNER_TIMEOUT_MIN: bad })!;
     assert.deepEqual([c.silentMin, c.timeoutMin], [10, 60], `"${bad}"`);
   }
 });
@@ -1266,8 +1278,8 @@ test('peer code review: the PR diff hides DIFF_IGNORE files', async () => {
 });
 
 test('config: DIFF_IGNORE is comma-separated, trimmed, empty and pathspec-magic entries dropped', () => {
-  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' }).diffIgnore, []);
-  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', DIFF_IGNORE: ' dist , **/*.map, , :(top)src' }).diffIgnore, ['dist', '**/*.map']);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app' })!.diffIgnore, []);
+  assert.deepEqual(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', DIFF_IGNORE: ' dist , **/*.map, , :(top)src' })!.diffIgnore, ['dist', '**/*.map']);
 });
 
 test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () => {
@@ -1275,7 +1287,7 @@ test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () =>
   const wt = path.join(root, 'wt-ABC-9');
   let clock = 1000;
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS },
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
     appendEvent: () => {},
     now: () => clock,
   });
@@ -1291,7 +1303,7 @@ test('diffAsync: same text as diff; null for a task without worktree', async () 
   const { root, repo } = tempRepo();
   const wt = path.join(root, 'wt-ABC-9');
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS },
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
     appendEvent: () => {},
   });
   assert.equal(await runner.diffAsync('ABC-9'), null);
@@ -1311,7 +1323,7 @@ test('gitAsync: a git call past its timeout rejects with a readable message (Vie
   process.env.PATH = bin + path.delimiter + oldPath;
   try {
     const started = Date.now();
-    await assert.rejects(gitAsync(repo, ['status'], { timeoutMs: 300 }), (e) => /quá/.test(e.message));
+    await assert.rejects(gitAsync(repo, ['status'], { timeoutMs: 300 }), (e: Error) => /quá/.test(e.message));
     assert.ok(Date.now() - started < 4000, 'did not wait for the hung git');
   } finally {
     process.env.PATH = oldPath;
@@ -1320,7 +1332,7 @@ test('gitAsync: a git call past its timeout rejects with a readable message (Vie
 
 test('context: the cached task context is copied into the worktree and the prompt names it', async () => {
   const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
-  writeContext(ctxRoot, 'ABC-101', { key: 'ABC-101', description: 'Mô tả cached', comments: [], pages: [] }, new Date('2026-12-01T01:00:00Z'));
+  writeContext(ctxRoot, 'ABC-101', { description: 'Mô tả cached', comments: [], pages: [] }, new Date('2026-12-01T01:00:00Z'));
   const { events, ended, runner } = setup({ config: { contextRoot: ctxRoot } });
   const info = await runner.start({ key: 'ABC-101', title: 'Màn hình', action: 'analyze' });
   const end = await ended;
@@ -1341,12 +1353,12 @@ test('context: no cached folder means no prompt line and no warning', async () =
   const work = path.join(info.dir, '.agent-work', 'ABC-102');
   assert.equal(fs.existsSync(path.join(work, 'context')), false);
   assert.doesNotMatch(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Jira description, comments/);
-  assert.doesNotMatch(runner.logTail('ABC-102'), /# context:/);
+  assert.doesNotMatch(runner.logTail('ABC-102') ?? '', /# context:/);
 });
 
 test('context: buildPrompt adds the context line only with a fetchedAt; config carries WORK_MONITOR_CONTEXT_DIR', () => {
   const base = { skillText: 'SKILL', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main', jiraBase: null };
   assert.doesNotMatch(buildPrompt(base), /Jira description, comments/);
   assert.match(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z' }), /\(fetched 2026-12-01T01:00:00\.000Z\)/);
-  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', WORK_MONITOR_CONTEXT_DIR: '/c' }).contextRoot, '/c');
+  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', WORK_MONITOR_CONTEXT_DIR: '/c' })!.contextRoot, '/c');
 });

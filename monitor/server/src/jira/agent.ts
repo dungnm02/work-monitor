@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { harnessCommand } from '../../../lib/runner.js';
+import { harnessCommand } from '../runner/index.ts';
 import { HARNESSES } from '../../../lib/harnesses/index.js';
 import { childEnv } from '../../../lib/harnesses/shared.js';
 import type { RawIssue } from '../board/board.ts';

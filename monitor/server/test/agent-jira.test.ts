@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agentAdapter, buildSyncPrompt, normaliseIssues, MCP_TOOLS, type AgentAdapter } from '../src/jira/agent.ts';
 import { adapterFromEnv } from '../src/jira/index.ts';
-import { harnessCommand } from '../../lib/runner.js';
+import { harnessCommand } from '../src/runner/index.ts';
 
 const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-agent-')), 'sprint.json');
 

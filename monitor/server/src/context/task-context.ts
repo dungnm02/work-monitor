@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// Same shape as KEY_RE in runner.js; repeated here because runner.js will require this module (a cycle would hide the export).
+// Same shape as KEY_RE in runner/actions.ts; repeated here because the runner requires this module (a cycle would hide the export).
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 const MAX_PAGE_CHARS = 500000;
 const MAX_PAGES = 30;
