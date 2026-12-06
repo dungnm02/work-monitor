@@ -63,6 +63,14 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   const toast = useToast();
   // Only on the board: the drawer is outside it and has no move (the card can still be dragged there).
   const move = useCardMove();
+  // The move re-mounts the card in its new column, so Radix's focus restore lands on the dead trigger: focus the
+  // trigger of the moved card again, by key, after that render. Runs from the old card, which is already unmounted.
+  const moveAndFocus = (key: string, column: string) =>
+    void move?.(key, column).then(() =>
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>(`article[data-key="${key}"] [data-act="run-menu"]`)?.focus();
+      }),
+    );
   const [request, setRequest] = useState<RunRequest | null>(null);
   // A refused request stays on the activity row (⚠) and is toasted with the same reason (old board's toast).
   const tracked = (...args: Parameters<typeof postTracked>) =>
@@ -170,7 +178,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
     <>
       {primary}
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className={MENU}>⋯ Chạy agent</DropdownMenu.Trigger>
+        <DropdownMenu.Trigger data-act="run-menu" className={MENU}>⋯ Chạy agent</DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="start"
@@ -208,7 +216,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
                   {Object.entries(COLS)
                     .filter(([col]) => col !== card.column)
                     .map(([col, meta]) => (
-                      <DropdownMenu.Item key={col} onSelect={() => void move(key, col)} className={ITEM}>
+                      <DropdownMenu.Item key={col} onSelect={() => moveAndFocus(key, col)} className={ITEM}>
                         {meta.name}
                       </DropdownMenu.Item>
                     ))}
