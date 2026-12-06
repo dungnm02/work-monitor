@@ -287,6 +287,22 @@ test('reviewWorktree: detached at the sha, reused and moved on the next round, t
   assert.equal(VCS.worktrees(repo).some((w) => path.resolve(w.dir) === path.resolve(again.dir)), false);
 });
 
+test('isAncestor and diffRange: the commits between two PR heads, excludes applied', () => {
+  const { root, repo, v1, v2 } = reviewRepo();
+  assert.equal(VCS.isAncestor(repo, v1, v2), true);
+  assert.equal(VCS.isAncestor(repo, v2, v1), false);
+  assert.equal(VCS.isAncestor(repo, v1, '0'.repeat(40)), false, 'an unknown sha is not an ancestor');
+  assert.equal(VCS.isAncestor(repo, 'bad', v2), false, 'a malformed sha never reaches git');
+
+  const wt = VCS.reviewWorktree(repo, path.join(root, 'wt'), 'ABC-1', v2).dir;
+  const patch = VCS.diffRange(wt, v1, v2, []);
+  assert.match(patch, /^diff --git a\/app\.js b\/app\.js$/m);
+  assert.match(patch, /^-v1$/m);
+  assert.match(patch, /^\+v2$/m);
+  assert.equal(VCS.diffRange(wt, v1, v2, [':(exclude,glob)app.js']), '');
+  for (const sha of ['', 'abc', 'g'.repeat(40)]) assert.throws(() => VCS.diffRange(wt, sha, v2, []), /không hợp lệ/, sha);
+});
+
 test('reviewWorktree: a bad key or sha is refused before any git call; removeWorktree never deletes an unknown dir', () => {
   const { root, repo, v1 } = reviewRepo();
   const wtRoot = path.join(root, 'wt');

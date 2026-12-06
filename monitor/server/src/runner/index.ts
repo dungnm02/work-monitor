@@ -99,6 +99,32 @@ interface RunStatus {
   statusMtime?: string;
 }
 
+// Re-review of a PR (docs/13 §5.1a): the head the last successful review read, kept next to the task docs. The
+// event log is not used because run-start is written even for a run that failed before reading the code.
+const REVIEWED_HEAD = 'reviewed-head';
+const HEAD_SHA_RE = /^[0-9a-f]{40}$/;
+const reviewedHeadFile = (work: string): string => path.join(work, REVIEWED_HEAD);
+
+// The file holds "<sha> <PR url>": a head left by another PR linked to this card never counts.
+function readReviewedHead(work: string, url: string): string | null {
+  try {
+    const [sha, from] = fs.readFileSync(reviewedHeadFile(work), 'utf8').trim().split(/\s+/);
+    return sha && HEAD_SHA_RE.test(sha) && from === url ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+// The last review's own findings doc: review-<target>.md, or the legacy name older task dirs still use.
+function previousFindingsText(work: string, target: string): string | null {
+  for (const file of [`review-${target}.md`, 'review-findings.md']) {
+    try {
+      return fs.readFileSync(path.join(work, file), 'utf8');
+    } catch { /* try the next name */ }
+  }
+  return null;
+}
+
 function readStatus(dir: string, key: string, sinceMs: number): RunStatus {
   const file = path.join(dir, '.agent-work', key, 'status.jsonl');
   try {
@@ -180,14 +206,38 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     let prComments: PullRequestComment[] = [];
     let prBranchName: string | null = null;
     let prPatch: string | null = null;
+    // Re-review (docs/13 §5.1a): the old head when the diff can start there, plus why a full diff is needed after all.
+    let reReview: string | null = null;
+    let previousFindings: string | null = null;
+    let fullDiffLog: string | null = null;
+    let fullDiffReason: string | null = null;
+    const reviewWork = path.join(config.worktreeRoot, `review-${key}`, '.agent-work', key);
     if (peerCode && codeHost?.capabilities.pullRequests && pr) {
       const pulled = await codeHost.pullRequest(pr);
       if (!pulled.headSha) throw new Error(`PR ${pulled.url} không có head sha — không xác định được bản cần review`);
+      const head = pulled.headSha;
+      const lastHead = readReviewedHead(reviewWork, pulled.url);
+      // Same head: nothing new to review, unless the note asks for a full re-review.
+      if (lastHead === head) {
+        if (!/\bforce\b/i.test(note || '')) throw new Error(`PR chưa có commit mới kể từ lần review trước (${head.slice(0, 7)})`);
+        fullDiffLog = 'same head: review lại toàn bộ (ghi chú force)';
+        fullDiffReason = 'the head has not changed since the last review and the note asks for a full re-review';
+      }
       await vcs.fetchRef(config.repo, pulled.head);
-      prPatch = await codeHost.pullRequestDiff(pulled.number);
       prComments = await codeHost.pullRequestComments(pulled.number);
       prInfo = pulled;
-      prHeadSha = pulled.headSha;
+      prHeadSha = head;
+      if (!fullDiffLog && lastHead) {
+        // The old head is still in this PR's history: review only the commits since it. A force-push needs the whole PR.
+        if (vcs.isAncestor(config.repo, lastHead, head)) {
+          reReview = lastHead;
+          previousFindings = previousFindingsText(reviewWork, target || 'code');
+        } else {
+          fullDiffLog = 'force-push: review lại toàn bộ';
+          fullDiffReason = `the last reviewed commit ${lastHead.slice(0, 7)} is not in this PR's history (force-push)`;
+        }
+      }
+      if (!reReview) prPatch = await codeHost.pullRequestDiff(pulled.number);
     } else {
       prBranchName = isPeer && action.diff ? prBranch(branch) : null;
       prPatch = prBranchName ? await vcs.branchDiff(config.repo, config.base, prBranchName, diffExcludes(config.diffIgnore)) : null;
@@ -204,6 +254,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
+    if (reReview && prHeadSha) prPatch = vcs.diffRange(dir, reReview, prHeadSha, diffExcludes(config.diffIgnore));
     if (prPatch != null) {
       fs.writeFileSync(path.join(work, 'diff.patch'), prPatch);
     } else if (action.diff) {
@@ -214,6 +265,10 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     // Extra peer-review inputs (docs/13 §5.1 step 4): the comments already on the PR and the linked implement task.
     if (prInfo) fs.writeFileSync(path.join(work, 'pr-comments.md'), formatPrComments(prComments));
     if (implement) fs.writeFileSync(path.join(work, 'implement-task.md'), formatImplementTask(implement));
+    // The old findings, so the reviewer marks each Resolved / Still open (docs/13 §5.1a). A full re-review drops a
+    // copy left by an earlier round, so the reviewer never marks findings this run did not ask about.
+    if (previousFindings != null) fs.writeFileSync(path.join(work, 'previous-findings.md'), previousFindings);
+    else fs.rmSync(path.join(work, 'previous-findings.md'), { force: true });
 
     // Task history repo: commit manual edits, number the run, prepare the version / delta prompt lines.
     const history = historyBefore(vcs, work, key, actionId, action, target);
@@ -225,7 +280,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     const inlineSkill = !cli.capabilities.readsOutsideCwd;
     // A peer code review names only the inputs this run wrote (docs/13 §5.1 step 4).
     const peerInputs = peerCode
-      ? ['diff.patch', ...(prInfo ? ['pr-comments.md'] : []), ...(implement ? ['implement-task.md'] : [])]
+      ? ['diff.patch', ...(prInfo ? ['pr-comments.md'] : []), ...(previousFindings != null ? ['previous-findings.md'] : []), ...(implement ? ['implement-task.md'] : [])]
       : null;
     const promptAction: Action = peerInputs ? { ...action, inputs: peerInputs } : action;
     const peerPrompt: PeerPrompt | null = peerInputs
@@ -236,6 +291,8 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
         why: review?.why ?? null,
         implementKey: implement?.key ?? null,
         comments: prInfo != null,
+        reReview: reReview ? { from: reReview.slice(0, 7), findings: previousFindings != null } : null,
+        fullDiffReason,
       }
       : null;
     const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, base: prInfo?.base || config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas, peer: peerPrompt });
@@ -259,6 +316,9 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     for (const w of warnings) out.write(`${w}\n`);
     // The fallback must be visible in the log (docs/13 §5.1 step 5).
     if (peerCode && !prInfo) out.write(`# chế độ dự phòng: ${codeHost?.capabilities.pullRequests ? 'không đọc được link PR' : 'CODE_HOST=none'}\n`);
+    // Re-review scope and the reason for a full diff (docs/13 §5.1a).
+    if (reReview && prHeadSha) out.write(`# re-review: diff ${reReview.slice(0, 7)}..${prHeadSha.slice(0, 7)}${previousFindings != null ? '; previous findings in previous-findings.md' : ''}\n`);
+    if (fullDiffLog) out.write(`# ${fullDiffLog}\n`);
     for (const w of localWarn) out.write(`# local files: ${w}\n`);
     if (ctx.warning) out.write(`# context: ${ctx.warning}\n`);
     for (const w of history.warnings) out.write(`# history: ${w}\n`);
@@ -377,6 +437,14 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
           saveSession(work, actionId, harness, run.sessionId);
           if (!sess) out.write(sessLine({ id: run.sessionId, resume: false }));
         } catch (e) { out.write(`# session: not saved: ${(e as Error).message}\n`); }
+      }
+      // A successful PR review marks its head reviewed (docs/13 §5.1a); a failed or stopped run must not.
+      if (prHeadSha && exitCode === 0 && !error && !run.canceled && !run.timedOut) {
+        try {
+          fs.writeFileSync(reviewedHeadFile(work), `${prHeadSha} ${prInfo?.url ?? ''}\n`);
+        } catch (e) {
+          out.write(`# reviewed-head: ${(e as Error).message}\n`);
+        }
       }
       const st = readStatus(dir, key, startedAt);
       // One version per run; a failed history commit is logged, never fatal (the run already happened).

@@ -162,6 +162,7 @@ describe('CardActions', () => {
     expect(within(dialog).queryByRole('textbox', { name: 'Nhánh PR' })).toBeNull();
     expect(await within(dialog).findByText('PR #95 · Dark mode')).toBeInTheDocument();
     expect(within(dialog).getByText(/feature\/ABC-095-dark-mode/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Ghi "force" vào ghi chú/)).toBeInTheDocument();
     expect(getJson).toHaveBeenCalledWith('/api/review-pr?key=ABC-101');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
     await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));

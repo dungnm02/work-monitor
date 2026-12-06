@@ -301,13 +301,13 @@ test('peer code review: a branch that is not on origin fails with a readable rea
 });
 
 // A fake CodeHost whose PR answer the test can move between rounds.
-function fakePrHost(state: { head: string; sha: string; patch: string; comments: PullRequestComment[] }): CodeHost {
+function fakePrHost(state: { head: string; sha: string; patch: string; comments: PullRequestComment[]; url?: string }): CodeHost {
   return {
     kind: 'gh',
     capabilities: { pullRequests: true },
     available: async () => ({ ok: true }),
     pullRequests: async () => [],
-    pullRequest: async () => ({ number: 95, title: 'Dark mode', head: state.head, base: 'main', url: 'https://github.com/acme/app/pull/95', author: 'alice', draft: false, headSha: state.sha }),
+    pullRequest: async () => ({ number: 95, title: 'Dark mode', head: state.head, base: 'main', url: state.url ?? 'https://github.com/acme/app/pull/95', author: 'alice', draft: false, headSha: state.sha }),
     pullRequestDiff: async () => state.patch,
     pullRequestComments: async () => state.comments,
   };
@@ -372,7 +372,6 @@ test('peer code review from a PR: the review worktree is reused and moved to the
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'pr v2');
   host.sha = git(repo, 'rev-parse', 'HEAD');
-  host.patch = 'patch v2\n';
   git(repo, 'push', '-q', 'origin', host.head);
   git(repo, 'switch', '-q', 'main');
   const second = await start();
@@ -380,7 +379,10 @@ test('peer code review from a PR: the review worktree is reused and moved to the
 
   assert.equal(second.dir, first.dir, 'the review worktree is kept between rounds');
   assert.equal(git(second.dir, 'rev-parse', 'HEAD'), host.sha);
-  assert.equal(fs.readFileSync(path.join(second.dir, '.agent-work', 'ABC-115', 'diff.patch'), 'utf8'), 'patch v2\n');
+  // The second round is a re-review: diff.patch is the range since the reviewed head, not the fake host's patch.
+  const patch = fs.readFileSync(path.join(second.dir, '.agent-work', 'ABC-115', 'diff.patch'), 'utf8');
+  assert.match(patch, /^-export \{\}$/m);
+  assert.match(patch, /^\+export const v = 2;$/m);
   assert.equal(events.filter((e) => e.event === 'run-start').at(-1)?.headSha, host.sha);
 });
 
@@ -668,9 +670,128 @@ test('re-review of code: diff.patch is not diffed; the prompt says to re-read th
   await review(2);
 
   const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
-  assert.match(prompt, /^This is a re-review\. The old findings are in \.agent-work\/ABC-137\/review-code\.md\. diff\.patch is not versioned: re-read the whole current \.agent-work\/ABC-137\/diff\.patch and check each old finding first\. changes\/ holds only the changed PLAN\.md, if any\.$/m);
+  assert.match(prompt, /^This is a re-review\. The old findings are in \.agent-work\/ABC-137\/review-code\.md\. diff\.patch is not versioned: read this run's \.agent-work\/ABC-137\/diff\.patch and check each old finding first\. changes\/ holds only the changed PLAN\.md, if any\.$/m);
   assert.match(fs.readFileSync(path.join(work, 'changes', 'PLAN.md.diff'), 'utf8'), /^\+plan v2$/m);
   assert.equal(fs.existsSync(path.join(work, 'changes', 'diff.patch.diff')), false, 'the patch is never committed, so never diffed');
+});
+
+// A peer PR review whose fake reviewer writes review-code.md, like the reviewer skill does.
+function prReviewFixture(key: string, branch: string) {
+  const host = { head: branch, sha: '', patch: 'patch v1\n', comments: [] as PullRequestComment[], url: undefined as string | undefined };
+  const ctx = setup({ codeHost: fakePrHost(host), commandFor: () => ({ cmd: process.execPath, args: ['-e', DOC_FAKE, 'review-code.md', 'old finding\n'] }) });
+  host.sha = withPrBranch(ctx.repo, ctx.root, branch);
+  const start = (note?: string) => ctx.runner.start({ key, title: 'x', action: 'review', target: 'code', mode: 'peer', pr: 'https://github.com/acme/app/pull/95', note });
+  const waitEnds = async (n: number) => { while (ctx.events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const work = () => path.join(ctx.root, 'wt', `review-${key}`, '.agent-work', key);
+  const logOf = async (info: { log: string }) => {
+    let log = '';
+    for (let i = 0; i < 50 && !/\[runner\] /.test(log); i++) { log = fs.readFileSync(info.log, 'utf8'); if (!/\[runner\] /.test(log)) await sleep(20); }
+    return log;
+  };
+  return { ...ctx, host, start, waitEnds, work, logOf };
+}
+
+test('re-review from a PR: the second diff holds only the new commits, with the old findings', async () => {
+  const f = prReviewFixture('ABC-140', 'feature/ABC-140-pr');
+  const first = await f.start();
+  await f.waitEnds(1);
+  const firstSha = f.host.sha;
+  assert.equal(fs.readFileSync(path.join(f.work(), 'diff.patch'), 'utf8'), 'patch v1\n', 'no previous head: the full PR diff');
+  assert.equal(fs.readFileSync(path.join(f.work(), 'reviewed-head'), 'utf8').trim(), `${firstSha} https://github.com/acme/app/pull/95`);
+  assert.equal(fs.existsSync(path.join(f.work(), 'previous-findings.md')), false);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.work(), 'prompt.txt'), 'utf8'), /Re-review|Full PR diff/);
+
+  git(f.repo, 'switch', '-q', f.host.head);
+  fs.writeFileSync(path.join(f.repo, 'round2.js'), 'export const round = 2;\n');
+  git(f.repo, 'add', '.');
+  git(f.repo, 'commit', '-q', '-m', 'round 2');
+  f.host.sha = git(f.repo, 'rev-parse', 'HEAD');
+  git(f.repo, 'push', '-q', 'origin', f.host.head);
+  git(f.repo, 'switch', '-q', 'main');
+
+  const second = await f.start();
+  await f.waitEnds(2);
+  assert.equal(second.dir, first.dir, 'same review worktree');
+  const patch = fs.readFileSync(path.join(f.work(), 'diff.patch'), 'utf8');
+  assert.match(patch, /round2\.js/);
+  assert.doesNotMatch(patch, /pr\.js/, 'round 1 is not reviewed again');
+  assert.equal(fs.readFileSync(path.join(f.work(), 'previous-findings.md'), 'utf8'), 'old finding\n');
+  const prompt = fs.readFileSync(path.join(f.work(), 'prompt.txt'), 'utf8');
+  assert.match(prompt, new RegExp(`^Re-review: only changes since ${firstSha.slice(0, 7)}; previous findings in \\.agent-work/ABC-140/previous-findings\\.md\\. Mark each old finding Resolved / Still open before new findings\\.$`, 'm'));
+  assert.match(prompt, /^Primary inputs: diff\.patch, pr-comments\.md, previous-findings\.md \(in \.agent-work\/ABC-140\/\)\.$/m);
+  assert.match(await f.logOf(second), new RegExp(`^# re-review: diff ${firstSha.slice(0, 7)}\\.\\.${f.host.sha.slice(0, 7)}; previous findings in previous-findings\\.md$`, 'm'));
+  assert.equal(fs.readFileSync(path.join(f.work(), 'reviewed-head'), 'utf8').trim(), `${f.host.sha} https://github.com/acme/app/pull/95`);
+});
+
+test('re-review from a PR: a force-push reviews the whole PR and says why', async () => {
+  const f = prReviewFixture('ABC-141', 'feature/ABC-141-pr');
+  await f.start();
+  await f.waitEnds(1);
+  const old = f.host.sha;
+
+  git(f.repo, 'switch', '-q', f.host.head);
+  git(f.repo, 'reset', '-q', '--hard', 'main');
+  fs.writeFileSync(path.join(f.repo, 'forced.js'), 'export const forced = true;\n');
+  git(f.repo, 'add', '.');
+  git(f.repo, 'commit', '-q', '-m', 'rewritten');
+  f.host.sha = git(f.repo, 'rev-parse', 'HEAD');
+  f.host.patch = 'full after force-push\n';
+  git(f.repo, 'push', '-q', '--force', 'origin', f.host.head);
+  git(f.repo, 'switch', '-q', 'main');
+
+  const second = await f.start();
+  await f.waitEnds(2);
+  assert.equal(fs.readFileSync(path.join(f.work(), 'diff.patch'), 'utf8'), 'full after force-push\n');
+  assert.equal(fs.existsSync(path.join(f.work(), 'previous-findings.md')), false);
+  const prompt = fs.readFileSync(path.join(f.work(), 'prompt.txt'), 'utf8');
+  assert.match(prompt, new RegExp(`^Full PR diff: the last reviewed commit ${old.slice(0, 7)} is not in this PR's history \\(force-push\\)$`, 'm'));
+  assert.match(await f.logOf(second), /^# force-push: review lại toàn bộ$/m);
+});
+
+test('re-review from a PR: the same head is refused unless the note says force', async () => {
+  const f = prReviewFixture('ABC-142', 'feature/ABC-142-pr');
+  await f.start();
+  await f.waitEnds(1);
+  const sha = f.host.sha;
+
+  await assert.rejects(f.start(), new RegExp(`PR chưa có commit mới kể từ lần review trước \\(${sha.slice(0, 7)}\\)`));
+  assert.equal(f.events.filter((e) => e.event === 'run-start').length, 1, 'no second run started');
+  assert.equal(fs.readFileSync(path.join(f.work(), 'diff.patch'), 'utf8'), 'patch v1\n', 'the last diff is untouched');
+
+  f.host.patch = 'forced full\n';
+  const second = await f.start('Force review lại toàn bộ');
+  await f.waitEnds(2);
+  assert.equal(fs.readFileSync(path.join(f.work(), 'diff.patch'), 'utf8'), 'forced full\n');
+  assert.match(await f.logOf(second), /^# same head: review lại toàn bộ \(ghi chú force\)$/m);
+  const prompt = fs.readFileSync(path.join(f.work(), 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^Full PR diff: the head has not changed since the last review and the note asks for a full re-review$/m);
+});
+
+test('re-review from a PR: a head reviewed on another PR of the card does not count', async () => {
+  const f = prReviewFixture('ABC-144', 'feature/ABC-144-pr');
+  await f.start();
+  await f.waitEnds(1);
+  f.host.url = 'https://github.com/acme/app/pull/96';
+  f.host.patch = 'other pr full\n';
+  await f.start();
+  await f.waitEnds(2);
+  assert.equal(fs.readFileSync(path.join(f.work(), 'diff.patch'), 'utf8'), 'other pr full\n', 'same sha, other PR: not refused, full diff');
+  assert.equal(fs.readFileSync(path.join(f.work(), 'reviewed-head'), 'utf8').trim(), `${f.host.sha} https://github.com/acme/app/pull/96`);
+});
+
+test('re-review from a PR: a failed run does not mark its head reviewed', async () => {
+  const host = { head: 'feature/ABC-143-pr', sha: '', patch: 'patch v1\n', comments: [] as PullRequestComment[] };
+  const { repo, root, events, runner } = setup({ codeHost: fakePrHost(host) });
+  host.sha = withPrBranch(repo, root, host.head);
+  process.env.FAKE_FAIL = '1';
+  try {
+    await runner.start({ key: 'ABC-143', title: 'x', action: 'review', target: 'code', mode: 'peer', pr: 'https://github.com/acme/app/pull/95' });
+    while (events.filter((e) => e.event === 'run-end').length < 1) await sleep(20);
+  } finally {
+    delete process.env.FAKE_FAIL;
+  }
+  assert.equal(events.find((e) => e.event === 'run-end')?.exitCode, 3);
+  assert.equal(fs.existsSync(path.join(root, 'wt', 'review-ABC-143', '.agent-work', 'ABC-143', 'reviewed-head')), false);
 });
 
 test('resume: a resumed writer gets the current versions, so its based-on line is refreshed', async () => {

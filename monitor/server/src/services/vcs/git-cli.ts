@@ -100,6 +100,22 @@ function removeWorktree(repo: string, dir: string): void {
   git(repo, ['worktree', 'remove', '--force', target]);
 }
 
+// Re-review between two PR heads (docs/13 §5.1a). A sha git no longer has (force-push) is simply not an ancestor.
+function isAncestor(dir: string, old: string, head: string): boolean {
+  if (!COMMIT_RE.test(old) || !COMMIT_RE.test(head)) return false;
+  try {
+    git(dir, ['merge-base', '--is-ancestor', old, head]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function diffRange(dir: string, from: string, to: string, exclude: string[]): string {
+  if (!COMMIT_RE.test(from) || !COMMIT_RE.test(to)) throw new Error(`sha không hợp lệ: ${from}..${to}`);
+  return git(dir, ['diff', `${from}..${to}`, '--', ...exclude]);
+}
+
 // Peer code review reads the PR as pushed to origin, not the local checkout: fetch it, then diff it against base.
 // Two fetches must not interleave: the second would overwrite FETCH_HEAD before the first reads it.
 let prChain: Promise<void> = Promise.resolve();
@@ -367,6 +383,8 @@ export function gitCli(): Vcs {
     },
     reviewWorktree,
     removeWorktree,
+    isAncestor,
+    diffRange,
     remoteBranches(repo, { timeoutMs = REMOTE_TIMEOUT_MS } = {}) {
       return new Promise((resolve, reject) => {
         execFile('git', ['ls-remote', '--heads', 'origin'], { cwd: repo, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: REMOTE_MAX_BUFFER }, (err, stdout, stderr) => {

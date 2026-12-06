@@ -170,6 +170,11 @@ function NoteForm({
         Ghi chú cho agent (link tài liệu, phương án đã chọn…). Có thể bỏ trống:
         <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={4000} rows={5} className="text-sm text-text" />
       </label>
+      {pr && (
+        <span className="-mt-1 text-[11px] text-muted">
+          PR chưa có commit mới thì board từ chối chạy. Ghi "force" vào ghi chú để review lại toàn bộ.
+        </span>
+      )}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className={BTN_GHOST}>
           Huỷ

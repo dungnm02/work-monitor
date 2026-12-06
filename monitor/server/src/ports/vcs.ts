@@ -53,6 +53,10 @@ export interface Vcs {
   // Read-only detached worktree at <root>/review-<KEY>, moved to the new sha when it already exists.
   reviewWorktree(repo: string, root: string, key: string, sha: string): { dir: string };
   removeWorktree(repo: string, dir: string): void;
+  // Re-review (docs/13 §5.1a): whether old is an ancestor of head; false for a force-push or an unknown sha.
+  isAncestor(dir: string, old: string, head: string): boolean;
+  // Patch between two commits of a review worktree, excludes applied.
+  diffRange(dir: string, from: string, to: string, exclude: string[]): string;
   remoteBranches(repo: string, opts?: { timeoutMs?: number }): Promise<string[]>;
   // copyLocalFiles() guards: the core copies files, these three only ask git about them.
   isTracked(dir: string, file: string): boolean;

@@ -109,7 +109,7 @@ export function historyBefore(vcs: Vcs, work: string, key: string, actionId: str
       }
       const oldFindings = `.agent-work/${key}/review-${target}.md`;
       deltas.push(target === 'code'
-        ? `This is a re-review. The old findings are in ${oldFindings}. diff.patch is not versioned: re-read the whole current .agent-work/${key}/diff.patch and check each old finding first. changes/ holds only the changed PLAN.md, if any.`
+        ? `This is a re-review. The old findings are in ${oldFindings}. diff.patch is not versioned: read this run's .agent-work/${key}/diff.patch and check each old finding first. changes/ holds only the changed PLAN.md, if any.`
         : `This is a re-review. The old findings are in ${oldFindings}; the changes since that review are in .agent-work/${key}/changes/. Check each old finding first, then review the changes.`);
     }
   } else {

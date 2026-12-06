@@ -83,7 +83,9 @@ Target `code`:
 Severity: Blocker / Major / Minor / Nit. No issues → write "No comments" (design, plan) or "No findings" (code).
 Only report findings you can tie to a specific line of code; no generic concerns (code).
 
-**Re-review:** when the prompt says this is a re-review, `review-<target>.md` holds the old findings and `changes/` holds the diff since that review. Check each old finding against `changes/` and mark it **Resolved** or **Still open** in a `## Re-review` section; then review the changes themselves. Read the full files when the diff is not enough. For `target=code`, `changes/` holds only `PLAN.md` when it changed: re-read the full current `diff.patch` instead. Do not rewrite the earlier sections — refresh only the `based-on` line.
+**Re-review:** when the prompt says this is a re-review, `review-<target>.md` holds the old findings and `changes/` holds the diff since that review. Check each old finding against `changes/` and mark it **Resolved** or **Still open** in a `## Re-review` section; then review the changes themselves. Read the full files when the diff is not enough. For `target=code`, `changes/` holds only `PLAN.md` when it changed: read the current `diff.patch` instead. Do not rewrite the earlier sections — refresh only the `based-on` line.
+
+**Re-review of a PR:** when the prompt says `previous-findings.md` exists, read it first. Put `## Re-review` before `## Findings` / `## Drafted comments`: one row per old finding — `#`, `Status` (`Resolved` / `Still open` / `Not applicable`), `Evidence` (`file:line`, or why it is gone). Mark every old finding before writing a new one. A still-open finding keeps its old row; do not repeat it in `## Findings`. When the prompt says `diff.patch` is the full PR diff (force-push, or a forced same-head run), review it as a first review and still mark the old findings in `## Re-review`.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.

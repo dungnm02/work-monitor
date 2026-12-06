@@ -25,6 +25,10 @@ export interface PeerPrompt {
   why?: string | null;
   implementKey?: string | null;
   comments?: boolean; // pr-comments.md was written
+  // Re-review (docs/13 §5.1a): the diff starts at this short sha, and previous-findings.md may be there.
+  reReview?: { from: string; findings: boolean } | null;
+  // Why this re-review still reads the full PR diff (force-push, or a forced same-head run).
+  fullDiffReason?: string | null;
 }
 
 export interface ImplementTask {
@@ -111,6 +115,12 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
     peer.why ? `Review sub-task Why: ${oneLine(peer.why)}` : '',
     peer.comments ? `Existing comments on the PR are in .agent-work/${key}/pr-comments.md. Do not repeat them; cite "as @x noted" and say whether each was addressed.` : '',
     peer.implementKey ? `The linked implement task ${peer.implementKey} is summarized in .agent-work/${key}/implement-task.md (its Analyze sub-task's What/Why/Analyze).` : '',
+    peer.reReview
+      ? peer.reReview.findings
+        ? `Re-review: only changes since ${peer.reReview.from}; previous findings in .agent-work/${key}/previous-findings.md. Mark each old finding Resolved / Still open before new findings.`
+        : `Re-review: only changes since ${peer.reReview.from}.`
+      : '',
+    peer.fullDiffReason ? `Full PR diff: ${peer.fullDiffReason}` : '',
   ].filter((l) => l !== '') : [];
   return [
     HEADLESS,
