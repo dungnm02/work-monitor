@@ -523,6 +523,37 @@ const events = [
   // The interleaved cards go back to "Cần làm", so the demo still has a free WIP slot.
   { source: 'board', event: 'move', task: 'ABC-102', column: 'todo', ts: minutesAgo(55).toISOString(), cwd: REPO },
   { source: 'board', event: 'move', task: 'ABC-105', column: 'todo', ts: minutesAgo(55).toISOString(), cwd: REPO },
+  // Two newest runs for the progress views: a failed implement and a done plan. Each run-end moves its card to the WIP
+  // column "Chờ bạn", so a move right after puts it back in To Do and keeps the free WIP slot.
+  { source: 'runner', event: 'run-start', task: 'ABC-103', ts: minutesAgo(12).toISOString(), cwd: REPO, action: 'implement', harness: 'claude' },
+  {
+    source: 'runner',
+    event: 'run-end',
+    task: 'ABC-103',
+    ts: minutesAgo(8).toISOString(),
+    cwd: REPO,
+    action: 'implement',
+    harness: 'claude',
+    exitCode: 1,
+    steps: [{ step: 1, of: 7, label: 'Đọc PLAN.md', at: minutesAgo(8).toISOString() }],
+    failReason: 'claude chưa đăng nhập',
+    failHint: 'Đăng nhập lại CLI claude rồi chạy lại',
+  },
+  { source: 'board', event: 'move', task: 'ABC-103', column: 'todo', ts: minutesAgo(7).toISOString(), cwd: REPO },
+  { source: 'runner', event: 'run-start', task: 'ABC-105', ts: minutesAgo(20).toISOString(), cwd: REPO, action: 'plan', harness: 'claude' },
+  {
+    source: 'runner',
+    event: 'run-end',
+    task: 'ABC-105',
+    ts: minutesAgo(14).toISOString(),
+    cwd: REPO,
+    action: 'plan',
+    harness: 'claude',
+    exitCode: 0,
+    steps: [{ step: 6, of: 6, label: 'Kiểm tra plan', at: minutesAgo(14).toISOString() }],
+    status: { status: 'done', output: 'PLAN.md: 5 file cần sửa, 8 test case', next: 'Bạn duyệt plan' },
+  },
+  { source: 'board', event: 'move', task: 'ABC-105', column: 'todo', ts: minutesAgo(13).toISOString(), cwd: REPO },
   { source: 'runner', event: 'run-end', task: 'ABC-101', ts, cwd: REPO, status: { status: 'done', step: 'P10', next: 'Self test SSO login' } },
   { source: 'board', event: 'move', task: 'ABC-111', column: 'others', ts, cwd: REPO },
 ];

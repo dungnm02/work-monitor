@@ -37,6 +37,29 @@ lines.push(
     status: { status: 'done', step: 'P10', next: 'Self test SSO login' },
   }),
 );
+// ABC-103 has a failed run in its newest run-end (progress.spec): the reason and hint show on the card and in the
+// Tiến độ tab. A failed run-end moves the card to "Chờ bạn", a WIP column: the move back to To Do keeps the WIP count
+// the other specs expect.
+const failStart = new Date(Date.now() - 8 * 60e3).toISOString();
+const failEnd = new Date(Date.now() - 5 * 60e3).toISOString();
+const failMove = new Date(Date.now() - 4 * 60e3).toISOString();
+lines.push(
+  JSON.stringify({ source: 'runner', event: 'run-start', task: 'ABC-103', ts: failStart, cwd: docsRepo, action: 'implement', harness: 'claude' }),
+  JSON.stringify({
+    source: 'runner',
+    event: 'run-end',
+    task: 'ABC-103',
+    ts: failEnd,
+    cwd: docsRepo,
+    action: 'implement',
+    harness: 'claude',
+    exitCode: 1,
+    steps: [{ step: 1, of: 7, label: 'Đọc PLAN.md', at: failEnd }],
+    failReason: 'claude chưa đăng nhập',
+    failHint: 'Đăng nhập lại CLI claude rồi chạy lại',
+  }),
+  JSON.stringify({ source: 'board', event: 'move', task: 'ABC-103', column: 'todo', ts: failMove, cwd: docsRepo }),
+);
 fs.writeFileSync(path.join(dir, 'events.jsonl'), lines.map((l) => `${l}\n`).join(''));
 
 const root = path.join(dir, 'runner');

@@ -38,13 +38,25 @@ describe('needsYouItems', () => {
     ];
     const actions = needsYouItems(cards).map((i) => i.action.label);
     // Rule order: the silent card (Có thể treo) comes before the Đến lượt bạn cards.
-    expect(actions).toEqual(['Mở thẻ', 'Xem diff', 'Xem log', 'Mở thẻ']);
+    expect(actions).toEqual(['Mở thẻ', 'Xem diff', 'Xem tiến độ', 'Mở thẻ']);
+  });
+
+  it('offers the progress view for a running card or one with a newest run', () => {
+    const lastRun = {
+      action: 'implement',
+      endedAt: '2026-12-01T10:00:00Z',
+      outcome: 'failed',
+      steps: null,
+      reason: 'hết phiên',
+    };
+    const rows = needsYouItems([card('R-1', { silent: true, running: true }), card('L-2', { silent: true, lastRun })]);
+    expect(rows.map((i) => i.action.label)).toEqual(['Xem tiến độ', 'Xem tiến độ']);
   });
 
   it('keeps the action of the first reason that has one', () => {
     const rows = needsYouItems([card('U-1', { urgent: true, hasLog: true, column: 'you', worktree: true })]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.action.label).toBe('Xem log');
+    expect(rows[0]?.action.label).toBe('Xem tiến độ');
     expect(rows[0]?.tags).toHaveLength(2);
   });
 

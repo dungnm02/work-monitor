@@ -290,9 +290,9 @@ function columnFromEvent(ev: EventLike): Implied | null {
       if (ev.status && ev.status.status) return fromStatus(ev);
       if (ev.timedOut) return { column: 'you', reason: `Quá thời gian — đã dừng ${ev.action}`, blocked: true };
       if (ev.canceled) return { column: 'you', reason: `Đã huỷ ${ev.action}` };
-      if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem log` };
+      if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem Tiến độ` };
       if (ev.limit) return { column: 'you', reason: `Hết quota harness — ${ev.limit.resets ? `reset ${ev.limit.resets}` : 'thử lại sau'}` };
-      return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem log`, blocked: true };
+      return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem Tiến độ`, blocked: true };
     case 'move':
       return { column: ev.column as string, reason: 'Bạn chuyển tay' };
     default:

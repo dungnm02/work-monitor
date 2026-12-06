@@ -15,12 +15,14 @@
   --color-accent: #0f766e;
   --color-on-accent: #ffffff;
   --color-danger: #b91c1c;
+  --color-danger-soft: #fdecec;
   --color-ok: #15803d;
   --color-warn: #b45309;
   --color-you: #fdecc8;
   --color-you-line: #92400e;
   --color-ai: #e0ecff;
   --color-ai-line: #1d4ed8;
+  --color-ai-track: #c9d6ee;
   --color-todo: #ede6da;
   --color-todo-ink: #4a4339;
   --color-doing: #e0f2fe;
@@ -146,12 +148,14 @@
     --color-accent: #2dd4bf;
     --color-on-accent: #0b1f1c;
     --color-danger: #f87171;
+    --color-danger-soft: #3a1c1c;
     --color-ok: #4ade80;
     --color-warn: #fbbf24;
     --color-you: #3d2e12;
     --color-you-line: #fcd34d;
     --color-ai: #1c2a44;
     --color-ai-line: #93c5fd;
+    --color-ai-track: #33476b;
     --color-todo: #2f2a24;
     --color-todo-ink: #d6cdbf;
     --color-doing: #0c2a3a;
@@ -168,6 +172,25 @@
 
 :root {
   color-scheme: light;
+}
+
+/* The current step of a run: diagonal stripes that move, so a stalled block still reads as live. */
+.wm-now {
+  background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.45) 0 4px, transparent 4px 8px);
+  background-size: 16px 6px;
+  animation: wm-now 1s linear infinite;
+}
+
+@keyframes wm-now {
+  to {
+    background-position: 16px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wm-now {
+    animation: none;
+  }
 }
 
 body {

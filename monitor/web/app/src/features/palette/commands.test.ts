@@ -32,7 +32,7 @@ describe('buildCommands', () => {
     expect(labels(buildCommands(withRunner, deps())).slice(0, 4)).toEqual(['Tải lại sprint', 'Báo cáo', 'Agents', 'Tiến trình']);
   });
 
-  it('gives the task commands per card, and worktree / log / Jira only when the card has them', () => {
+  it('gives the task commands per card, and worktree / progress / Jira only when the card has them', () => {
     const state = loadFixture();
     const card = { ...fixtureCard(), key: 'ABC-1', title: 'Hello', worktree: false, hasLog: false, url: null };
     const cmds = buildCommands({ ...state, cards: [card] }, deps());
@@ -41,7 +41,7 @@ describe('buildCommands', () => {
 
     const full = { ...card, worktree: true, hasLog: true, url: 'https://jira.example/browse/ABC-1' };
     const all = buildCommands({ ...state, cards: [full] }, deps()).filter((c) => c.group === 'Task');
-    expect(labels(all)).toEqual(['ABC-1 · Hello', 'Log giờ ABC-1', 'Xem diff ABC-1', 'Xem log ABC-1', 'Mở Jira ABC-1']);
+    expect(labels(all)).toEqual(['ABC-1 · Hello', 'Log giờ ABC-1', 'Xem diff ABC-1', 'Xem tiến độ ABC-1', 'Mở Jira ABC-1']);
   });
 
   it('skips the Jira command for an unsafe URL', () => {
@@ -59,12 +59,12 @@ describe('buildCommands', () => {
     byId('task:ABC-3:focus')?.run();
     byId('task:ABC-3:worklog')?.run();
     byId('task:ABC-3:diff')?.run();
-    byId('task:ABC-3:log')?.run();
+    byId('task:ABC-3:progress')?.run();
     byId('task:ABC-3:jira')?.run();
     expect(d.focusCard).toHaveBeenCalledWith('ABC-3');
     expect(d.open).toHaveBeenCalledWith({ kind: 'worklog', key: 'ABC-3' });
     expect(d.open).toHaveBeenCalledWith({ kind: 'diff', key: 'ABC-3' });
-    expect(d.open).toHaveBeenCalledWith({ kind: 'log', key: 'ABC-3' });
+    expect(d.open).toHaveBeenCalledWith({ kind: 'progress', key: 'ABC-3' });
     expect(d.openUrl).toHaveBeenCalledWith('https://jira.example/x');
   });
 
