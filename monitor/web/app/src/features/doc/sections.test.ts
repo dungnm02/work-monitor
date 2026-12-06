@@ -82,4 +82,16 @@ describe('headings', () => {
   it('strips a closing hash sequence from the text', () => {
     expect(headings('## Kết quả ##')).toEqual([{ level: 2, text: 'Kết quả', id: 'kết-quả' }]);
   });
+
+  it('lists a setext heading as level 1', () => {
+    expect(headings('Tiêu đề\n===\n\nvăn bản')).toEqual([{ level: 1, text: 'Tiêu đề', id: 'tiêu-đề' }]);
+  });
+
+  it('lists a heading inside a blockquote', () => {
+    expect(headings('> ## Trong quote')).toEqual([{ level: 2, text: 'Trong quote', id: 'trong-quote' }]);
+  });
+
+  it('ignores a # line inside a fenced block', () => {
+    expect(headings('```md\n# không phải heading\n```')).toEqual([]);
+  });
 });

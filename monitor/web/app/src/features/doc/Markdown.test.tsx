@@ -78,6 +78,12 @@ describe('Markdown', () => {
     expect(screen.getByRole('heading', { name: 'A', level: 5 })).toHaveAttribute('id', 'a-3');
   });
 
+  it('gives a setext and a quoted heading their ids in render order', () => {
+    const { container } = render(<Markdown source={'Setext\n===\n\n> ## Trong quote\n\n## Sau'} />);
+
+    expect(Array.from(container.querySelectorAll('h3, h4, h5')).map((heading) => heading.id)).toEqual(['setext', 'trong-quote', 'sau']);
+  });
+
   it('shows raw HTML as text and never creates a script element', () => {
     const { container } = render(<Markdown source={'trước <script>alert(1)</script> sau'} />);
 

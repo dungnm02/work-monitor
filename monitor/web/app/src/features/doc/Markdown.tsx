@@ -88,8 +88,7 @@ const components = {
   td: ({ children }: ComponentPropsWithoutRef<'td'>) => <td className="border border-line px-3 py-1.5 align-top">{children}</td>,
 };
 
-// h1–h3 take their ids from the full document's heading list, in order, so TOC links resolve. `headings()` sees only
-// ATX headings: a setext heading or one inside a quote/list (the renderer still draws those) shifts the ids after it.
+// h1–h3 take their ids from the full document's heading list, in order, so TOC links resolve.
 // The tags sit one level lower than the markdown (h1 → h3): the dialog's h2 is above the doc, so the outline stays in order.
 function sectionComponents(ids: string[]) {
   let next = 0;
