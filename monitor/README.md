@@ -23,7 +23,9 @@ Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
-Cần `npm ci` và `npm run build` một lần sau khi clone (Node 22.12+). Sau mỗi `git pull`, chạy lại `npm ci && npm run build`.
+Cần `npm ci` và `npm run build` một lần sau khi clone. Sau mỗi `git pull`, chạy lại `npm ci && npm run build`.
+
+**Node:** server viết bằng TypeScript và chạy bằng type stripping của Node (không có bước build). Cần Node 22.12+ (`npm run doctor` kiểm tra) và cờ `--experimental-strip-types`: các script `npm` đã có sẵn cờ này; chạy `node monitor/server.js` tay thì shim tự chạy lại với cờ.
 
 ## Giao diện mới (/) và bản cũ (/legacy)
 
@@ -63,7 +65,7 @@ Log ở `%USERPROFILE%\.work-monitor\board.log`. Muốn dừng board thì đóng
 
 **Điều kiện:** làm việc trên nhánh có mã task, ví dụ `feature/ABC-123-login`. Nhánh không có mã task (như `main`) thì bỏ qua.
 
-**Link tài liệu dưới tiêu đề thẻ:** `📘 BA` / `BA 1`, `BA 2`… = các trang Confluence (URL có `/wiki/`) trong description của Jira, mở tab mới. `📄 <file>.md` = các file `.md` trong `.agent-work/<KEY>/` của repo/worktree nơi task chạy gần nhất (lấy từ sự kiện hook/runner; chưa chạy lần nào thì không có). Bấm vào để xem dạng chỉ đọc, đã render markdown (tiêu đề, list, bảng, code, trích dẫn, đậm/nghiêng, link http(s)); file lớn hơn 200 KB sẽ bị cắt bớt. Renderer tự viết ở `lib/markdown.js`, chỉ hỗ trợ cú pháp cơ bản (list lồng nhau hiện phẳng).
+**Link tài liệu dưới tiêu đề thẻ:** `📘 BA` / `BA 1`, `BA 2`… = các trang Confluence (URL có `/wiki/`) trong description của Jira, mở tab mới. `📄 <file>.md` = các file `.md` trong `.agent-work/<KEY>/` của repo/worktree nơi task chạy gần nhất (lấy từ sự kiện hook/runner; chưa chạy lần nào thì không có). Bấm vào để xem dạng chỉ đọc, đã render markdown (tiêu đề, list, bảng, code, trích dẫn, đậm/nghiêng, link http(s)); file lớn hơn 200 KB sẽ bị cắt bớt. Renderer tự viết ở `server/src/board/markdown.ts`, chỉ hỗ trợ cú pháp cơ bản (list lồng nhau hiện phẳng).
 
 **WIP:** tối đa 2 thẻ trong 🤖 + 🙋 + 👤, tối đa 1 review. Kéo thẻ thứ 3 vào → bị chặn kèm lý do. Thẻ tự nhảy vào do Claude chạy thì không chặn được, nhưng đồng hồ slot sẽ chuyển đỏ.
 
@@ -168,23 +170,27 @@ monitor/
   server/src/config.ts mọi biến môi trường của server, đọc một lần thành Config
   server/src/http/     app, bảo mật Host/token/Origin, static, SSE, route table, đọc body (zod)
   server/src/routes/   route theo nhóm: state, docs, runs, jira, agents, context, report, days-off, pr-branches
+  server/src/board/    board.ts (logic thuần: cột, WIP, ưu tiên), time.ts (ngày làm việc, badge thời gian, capacity tuần), markdown.ts
+  server/src/jira/     adapter: mock, Jira Cloud REST, script, agent
+  server/src/runner/   chạy agent headless trong worktree của task (index.ts; actions, prompt, worktree, history…)
+  server/src/context/, docs/, agents/, dev.ts
+  server/test/         test của server (*.test.ts, node:test)
   shared/src/api.ts    schema zod của body các POST (dùng chung với web)
   web/app/             giao diện mới (React + Vite), build vào web/dist
   legacy/index.html    giao diện cũ (1 file), chạy ở /legacy đến khi bỏ
-  server/src/board/board.ts  logic thuần: cột, WIP, ưu tiên — có test
-  lib/time.js          logic thuần: ngày làm việc, badge thời gian, capacity tuần — có test
-  lib/events.js        đọc / ghi events.jsonl
-  server/src/jira/     adapter: mock, Jira Cloud REST, script, agent
+  lib/events.js        đọc / ghi events.jsonl (JS, // @ts-check: nằm trên đường hook)
+  lib/web-build.js     kiểm tra bản build web có cũ hơn mã nguồn không
   hooks/harness-hook.js hook chung cho claude / codex / gemini
   hooks/claude-hook.js  giữ cho máy cài hook Claude trước đây (gọi harness-hook.js claude)
-  server/src/runner/   chạy agent headless trong worktree của task (index.ts; actions, prompt, worktree, history…)
   lib/harness-decl.js khai báo quyền của harness không giới hạn được (docs/07 mục 6)
   lib/harnesses/       adapter từng harness (claude, gemini, codex, opencode) — docs/07
   lib/hook-event.js    sự kiện hook trung tính (prompt / waiting / stop) → events.jsonl
   install-hooks.js     cài / gỡ hook global
   mock/sprint.json     sprint giả lập
-  test/                npm test
+  test/                test của các module JS (npm test)
 ```
+
+Các module JS trong `lib/`, `hooks/`, `doctor.js`, `install-hooks.js` không dùng flag TypeScript (hook chạy bằng `node` thường), nên không được import file `.ts`.
 
 ## Xử lý sự cố
 

@@ -44,6 +44,7 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | `sessionNotFound(text, id)` | | `true` khi resume thất bại vì phiên không còn → runner chạy lại một lần với phiên mới |
 | `usageLimit(text)` | | `{ resets }` khi output là thông báo hết quota, ngược lại `null` |
 | `usage(text)` | | `{ input, output, cacheRead }` token của lượt chạy, hoặc `null`. Claude: chạy `--output-format json`, đọc dòng `result` cuối (`input_tokens` / `output_tokens` / `cache_read_input_tokens`). OpenCode: cộng dồn `part.tokens` của mọi step event trong `--format json` (`cache.read`, output gồm cả `reasoning`). Tên trường **chưa kiểm chứng** bằng lượt chạy thật |
+| `logLine(line)` | | Dòng log cho một dòng output của lượt đồng bộ Jira: chuỗi để ghi, `null` để bỏ dòng. Không có → ghi nguyên output. Claude và OpenCode có (đọc JSON stream, giữ text của agent) |
 | `inlineSkill` | | `true` = harness không đọc được thư mục skill ngoài worktree → prompt chứa nguyên văn `SKILL.md`; bỏ trống = prompt chỉ trỏ tới `<skillDir>/SKILL.md` |
 | `hook` | | Harness có hệ thống hook dạng lệnh. Không có → doctor cảnh báo "board chỉ thấy lần chạy từ runner". Các trường ở mục 4 |
 
@@ -61,6 +62,8 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | (luôn) | Danh sách chặn: `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish` | `--disallowedTools` |
 | `tools` | Tên tool **gốc của harness**, do người dùng tự ghi (`JIRA_SYNC_TOOLS`) | `--allowedTools ...` |
 | `repo` | `false` khi thư mục chạy không phải git repo (lượt đồng bộ Jira) | — (Codex thêm `--skip-git-repo-check`) |
+| `dirs` | Thư mục thêm mà lượt chạy được đọc (`JIRA_SYNC_SKILL_DIR`); `[]` khi không có | `--add-dir` (Gemini: `--include-directories`, headless chưa kiểm chứng) |
+| `sync` | `true` cho lượt đồng bộ Jira: chỉ có `tools` và `dirs`, không có quyền `allow`, không session | Bỏ danh sách chặn `--disallowedTools` |
 
 Hai trường riêng của OpenCode: `run.agent` (tên agent / profile bên harness, đã kiểm tra ký tự) → `--agent <tên>`; `run.opencodeAuto` (`RUNNER_OPENCODE_AUTO=1`, mặc định tắt) → `--auto`. Adapter khác bỏ qua hai trường này.
 

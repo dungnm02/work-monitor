@@ -157,10 +157,10 @@ web: TanStack Query ◄──────────────┘ setQueryDat
 
 - **Entry point giữ nguyên:**
   - `monitor/server.js` vẫn là file mà `start-board.bat` và các script `start*` gọi.
-  - Từ G5, file này chỉ là shim nạp server TS đã build bằng tsup (`monitor/server/dist`).
+  - Từ G5 (đã xong bằng refactor v3, xem mục Lộ trình), file này là shim nạp server TS chạy bằng type stripping của Node (không tsup, không `server/dist`).
   - Vì vậy không phải sửa `.bat` và autostart.
 - **Build thiếu hoặc cũ:**
-  - Thiếu `web/dist` (hoặc `server/dist` từ G5) mà đã có `node_modules`: `start` tự chạy `npm run build` một lần, rồi chạy tiếp.
+  - Thiếu `web/dist` mà đã có `node_modules`: `start` tự chạy `npm run build` một lần, rồi chạy tiếp.
   - Chưa có `node_modules`: in lỗi kèm lệnh `npm ci && npm run build`, rồi thoát.
   - Build cũ hơn mã nguồn (sau `git pull`): **vẫn chạy bản build đang có** và in cảnh báo; `doctor` báo `warn`.
   - Không bao giờ từ chối chạy board chỉ vì build cũ.
@@ -191,6 +191,15 @@ Mỗi giai đoạn merge riêng. Board luôn chạy được.
 | **G3. Form và tương tác** | Kéo thả, worklog, transition, chạy/huỷ agent, ⚙ Agents, ✎ Sửa skill, activity, thông báo, ngày nghỉ, toast nhắc log giờ | Checklist tính năng đã tick đủ trên `/next` |
 | **G4. Chuyển hẳn** | `/` phục vụ web mới; board cũ chuyển sang `/legacy` trong 1 tuần dùng thật, sau đó xoá | Người dùng xác nhận đã dùng ở công ty một tuần không cần quay lại `/legacy` |
 | **G5. Server TS** | Chuyển `server.js` và `lib/*` sang `monitor/server` (TS, Fastify) từng module; test `node:test` chuyển sang Vitest; sửa hiệu năng 4. Hook và các module JS mà hook dùng giữ nguyên | API khớp `shared/` schema; mọi test cũ đã chuyển và xanh |
+
+**G5 đã xong bằng refactor v3** (V0–V7, 2026-12-05 → 2026-12-06; kế hoạch: `docs/superpowers/plans/2026-12-05-refactor-v3-typescript.md`). Các quyết định khác với G5 gốc:
+
+| Chủ đề | G5 gốc | Thực tế (v3) | Lý do |
+|---|---|---|---|
+| Chạy TS | tsup build → `server/dist` | Type stripping của Node (`--experimental-strip-types`, Node ≥ 22.6); không có bước build | Không có build để quên hoặc để cũ, không thêm dependency, stack trace trỏ đúng file |
+| HTTP | Fastify | Giữ `node:http`, tách thành `http/` và `routes/*.ts` với route table | Fastify là viết lại mọi handler cùng lúc; cách tách giữ cấu trúc mà không đổi hành vi |
+| Test | Vitest | Giữ `node:test`, file đổi thành `.test.ts` | Không phải viết lại test, chỉ đổi import |
+| Module JS trên đường hook | JS + JSDoc + `checkJs` | Giống kế hoạch: vẫn là JS, có `// @ts-check` | Hook chạy bằng `node` thường, không có flag |
 
 ## Những gì người dùng đã quyết
 

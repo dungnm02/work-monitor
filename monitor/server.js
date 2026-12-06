@@ -6,7 +6,7 @@ const { spawn } = require('child_process');
 if (process.features.typescript) {
   require('./server/src/main.ts');
 } else if (process.env.WM_SHIM_REEXEC) {
-  console.error('Node này không chạy được TypeScript (cần Node ≥ 22.6). Chạy qua npm start.');
+  console.error('Node này không chạy được TypeScript (cần Node ≥ 22.12). Chạy qua npm start.');
   process.exit(1);
 } else {
   // The flags go last so they win over a caller's --no-experimental-strip-types; the env var stops a re-exec loop.

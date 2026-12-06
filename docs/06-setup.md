@@ -4,7 +4,7 @@ Tài liệu này dành cho việc dựng work-monitor trên một máy mới, v�
 
 ## Yêu cầu
 
-- **Node 22.12+** (`doctor` báo lỗi nếu thấp hơn).
+- **Node 22.12+** (`doctor` báo lỗi nếu thấp hơn). Server là TypeScript chạy bằng type stripping (cờ `--experimental-strip-types`). Các script `npm` đã thêm cờ; `node monitor/server.js` tay thì shim tự chạy lại với cờ.
 - **git**.
 - **Harness CLI** đã cài và đăng nhập: `claude`, `gemini`, `codex` hoặc `opencode` (khớp `RUNNER_HARNESS`).
 - **gh** nếu dùng skill `pr-manager`.
