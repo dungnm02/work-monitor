@@ -727,6 +727,46 @@ test('review: the mock sprint links each review to the task it reviews', () => {
   assert.deepEqual(b.cards.find((c) => c.key === 'ABC-111')!.flags, []);
 });
 
+test('missing: due phase sub-tasks only; Design/Implement fall back to Analyze What/Why', () => {
+  const analyzeDesc = '*What needs to be done:* W\n*Why it must be done:* Y\n*Analyze:* A\n*Related documents:*\n- BA: N/A\n- UI: N/A';
+  const issues: RawIssue[] = [
+    task('M-1'),
+    sub('M-2', 'Analyze x', 'done', 'M-1', { description: analyzeDesc }),
+    sub('M-3', 'Design x', 'indeterminate', 'M-1', { description: '*Related documents:*\n- Design: https://x/wiki/1' }),
+    sub('M-4', 'Implement x', 'new', 'M-1', { description: '*PR:*' }),
+    sub('M-5', 'Self test x', 'new', 'M-1', { description: '*What needs to be done:* W' }),
+  ];
+  const design = phaseCard(buildBoard({ sprint: {} as Sprint, issues, events: [] }), 'M-1');
+  assert.deepEqual(design.missing!.map((m) => m.issue), ['M-2', 'M-3'], 'Implement and Self test are not due yet');
+  assert.deepEqual(design.missing!.map((m) => m.items), [[], []], 'fallback fills Design What/Why; N/A fills BA/UI');
+
+  const later = issues.map((i) => (i.key === 'M-3' ? { ...i, statusCategory: 'done' as const } : i.key === 'M-4' ? { ...i, statusCategory: 'indeterminate' as const } : i));
+  const implement = phaseCard(buildBoard({ sprint: {} as Sprint, issues: later, events: [] }), 'M-1');
+  assert.deepEqual(implement.missing!.map((m) => m.issue), ['M-2', 'M-3', 'M-4']);
+  assert.deepEqual(implement.missing![2]!.items, [{ field: 'pr', level: 'warn', reason: 'Thiếu PR (link pull request)' }]);
+});
+
+test('missing: the mock sprint has a complete card, a warn card and a review blocked by a missing PR', () => {
+  const b = board();
+  const card = (key: string) => b.cards.find((c) => c.key === key)!;
+  assert.deepEqual(card('ABC-101').missing!.map((m) => m.issue), ['ABC-106', 'ABC-108', 'ABC-109'], 'Self test is not due');
+  assert.ok(card('ABC-101').missing!.every((m) => m.items.length === 0), 'ABC-101 is complete');
+  assert.deepEqual(card('ABC-102').missing!.map((m) => m.issue), ['ABC-115', 'ABC-116']);
+  assert.deepEqual(card('ABC-102').missing![1]!.items, [{ field: 'design', level: 'warn', reason: 'Thiếu Design (link Confluence)' }]);
+  assert.deepEqual(card('ABC-112').missing![0]!.items, [], 'ABC-112 has its PR link');
+  assert.deepEqual(card('ABC-118').missing, [{
+    issue: 'ABC-118',
+    label: 'Review Code — ABC-096 Giỏ hàng',
+    url: 'https://example.atlassian.net/browse/ABC-118',
+    items: [{ field: 'pr', level: 'block', reason: 'Thiếu PR (link pull request)' }],
+  }]);
+
+  const strictHost = buildBoard({ sprint: mock.sprint, issues: mock.issues, events: [], confluenceHost: () => false });
+  assert.deepEqual(strictHost.cards.find((c) => c.key === 'ABC-111')!.missing![0]!.items, [
+    { field: 'design', level: 'block', reason: 'Design không phải link Confluence đọc được' },
+  ]);
+});
+
 test('confluenceUrls: Confluence URLs from a wiki string or ADF, deduped', () => {
   assert.deepEqual(confluenceUrls(null), []);
   assert.deepEqual(confluenceUrls('no links, https://figma.com/file/1'), []);

@@ -26,6 +26,14 @@ export type Proposal = z.infer<typeof ProposalSchema>;
 export const FlagSchema = z.object({ id: z.string(), level: z.enum(['plain', 'info', 'warn', 'danger']), text: z.string() }).passthrough();
 export type Flag = z.infer<typeof FlagSchema>;
 
+// A description field a due sub-task is missing (docs/13 §3): warn still runs, block does not.
+export const MissingItemSchema = z.object({ field: z.string(), level: z.enum(['warn', 'block']), reason: z.string() });
+export type MissingItem = z.infer<typeof MissingItemSchema>;
+
+// One due sub-task of a card whose description misses fields.
+export const MissingSchema = z.object({ issue: z.string(), label: z.string(), url: z.string().nullish(), items: z.array(MissingItemSchema) });
+export type Missing = z.infer<typeof MissingSchema>;
+
 // Agent docs are files (open in the doc dialog); Jira/Confluence links are external (http(s) only, checked by the UI).
 // source 'context' marks a cached task-context file (file under context/); its href is the original page, or null.
 // stale (agent docs only, server.js): the reason a based-on input changed since this doc was written (docs/09 §2.7).
@@ -65,6 +73,8 @@ export const CardSchema = z
     implementKey: z.string().nullish(),
     // Warnings the board computed for the card (the time chip shows them).
     flags: z.array(FlagSchema).optional(),
+    // Due sub-tasks whose description misses a required field (docs/13 §3). [] / absent = nothing missing.
+    missing: z.array(MissingSchema).optional(),
     phases: z.array(PhaseSchema),
     // The task's own status on Jira (the parent in the transition dialog).
     statusCategory: z.enum(['new', 'indeterminate', 'done']).optional(),

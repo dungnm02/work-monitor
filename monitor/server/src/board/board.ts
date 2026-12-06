@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Card, DocLink, Flag, Phase, Proposal, Wip } from '../../../shared/src/state.ts';
 import { taskKeyFromBranch } from '../../../lib/task-key.js';
+import { descriptionSections, missingFields, type Missing, type SubtaskKind } from './description.ts';
 
 export { taskKeyFromBranch };
 
@@ -131,6 +132,14 @@ export interface Board {
 interface PhaseSub {
   phase: PhaseDef;
   issue: RawIssue;
+}
+
+// One due sub-task whose description misses fields; items [] means the sub-task is complete.
+interface MissingEntry {
+  issue: string;
+  label: string;
+  url: string | null;
+  items: Missing[];
 }
 
 type HoursFn = (s: number | null | undefined) => number | null;
@@ -285,9 +294,11 @@ interface BuildBoardInput {
   classifyOpts?: ClassifyOpts;
   jiraBase?: string | null;
   wip?: WipConfig;
+  // DocSource.canRead: a Design link must be a page the configured DocSource can read (docs/13 §3). Injected, so board/ stays I/O-free.
+  confluenceHost?: (url: string) => boolean;
 }
 
-function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 } }: BuildBoardInput): Board {
+function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { limit: 2, reviewLimit: 1 }, confluenceHost }: BuildBoardInput): Board {
   const opts = classifyOpts || DEFAULT_CLASSIFY;
   const phaseDefs = opts.phases || PHASES;
   const phaseSubs = new Map<string, PhaseSub[]>(); // parentKey -> [{ phase, issue }]: phase sub-tasks, attached to their card below
@@ -374,10 +385,22 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const actionNewer = !!run && (!step || run.ts > (extra.stepAt || ''));
     const phase = pickPhase(step, phases, { action: run?.action, actionNewer });
     const isTask = type === 'task';
+    const reviewKind = isTask ? null : reviewKindOf(issue.summary);
     const implementKey = isTask ? null : implementKeyOf(issue);
     const reviewParent = isTask ? null : issue.parentKey || null;
     const parentIssue = reviewParent ? issuesByKey.get(reviewParent) : undefined;
     const siblings = reviewParent ? reviewSubs.get(reviewParent) || [] : [];
+    const missing = isTask
+      ? missingForTask(issue, {
+        phase,
+        phases,
+        subs: phaseSubs.get(issue.key) || [],
+        phaseDefs,
+        size: analyzerSize.get(issue.key)?.size ?? null,
+        jiraBase,
+        confluenceHost,
+      })
+      : missingForReview(issue, reviewKind ?? reviewKindOf(issue.summary), { jiraBase, confluenceHost });
     cards.push({
       key: issue.key,
       title: issue.summary,
@@ -390,10 +413,11 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       phases,
       phase,
       phaseHint: phaseHint(phases, phase),
-      reviewKind: isTask ? null : reviewKindOf(issue.summary),
+      reviewKind,
       parentKey: reviewParent,
       implementKey,
       flags: !isTask && !implementKey ? [NO_IMPLEMENT_LINK] : [],
+      missing,
       proposals: isTask
         ? proposalsFor(phases, phase, {
           column,
@@ -448,6 +472,55 @@ function phaseList(subs: PhaseSub[], phaseDefs: PhaseDef[], { jiraBase, hours }:
       remaining: hours(issue.remaining),
       logged: hours(issue.logged),
     }));
+}
+
+// Due phase sub-tasks of a task card and the fields their own descriptions miss (docs/13 §3).
+// The Analyze sub-task is checked at once; the others once the card reaches their phase (or they started/done).
+// What/Why may be empty on later phases: the Analyze sub-task is the fallback.
+function missingForTask(
+  issue: RawIssue,
+  { phase, phases, subs, phaseDefs, size, jiraBase, confluenceHost }: {
+    phase: string | null;
+    phases: Phase[];
+    subs: PhaseSub[];
+    phaseDefs: PhaseDef[];
+    size: string | null;
+    jiraBase?: string | null;
+    confluenceHost?: (url: string) => boolean;
+  },
+): MissingEntry[] {
+  const order = (id: string) => phaseDefs.findIndex((p) => p.id === id);
+  const analyze = subs.find((s) => s.phase.id === 'analyze')?.issue;
+  const fallback = analyze ? descriptionSections(analyze.description) : null;
+  const reached = subs.reduce((max, s) => {
+    const idx = order(s.phase.id);
+    return s.issue.statusCategory === 'new' || idx < 0 ? max : Math.max(max, idx);
+  }, -1);
+  const dueAt = Math.max(phase ? order(phase) : -1, reached);
+  const byKey = new Map(subs.map((s) => [s.issue.key, s]));
+  const out: MissingEntry[] = [];
+  for (const p of phases) {
+    const sub = byKey.get(p.key);
+    if (!sub) continue;
+    if (p.id !== 'analyze' && order(p.id) > dueAt) continue;
+    out.push({
+      issue: sub.issue.key,
+      label: p.label,
+      url: safeUrl(sub.issue.url) || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${sub.issue.key}` : null),
+      items: missingFields(p.id as SubtaskKind, descriptionSections(sub.issue.description), { size, fallback, confluenceHost }),
+    });
+  }
+  return out;
+}
+
+// A review card reads its own description; Design must be a readable Confluence page, PR a pull-request link.
+function missingForReview(issue: RawIssue, kind: 'design' | 'code', { jiraBase, confluenceHost }: { jiraBase?: string | null; confluenceHost?: (url: string) => boolean }): MissingEntry[] {
+  return [{
+    issue: issue.key,
+    label: issue.summary,
+    url: safeUrl(issue.url) || (jiraBase ? `${jiraBase.replace(/\/$/, '')}/browse/${issue.key}` : null),
+    items: missingFields(`review-${kind}` as SubtaskKind, descriptionSections(issue.description), { confluenceHost }),
+  }];
 }
 
 // The phase the card is in: the started action's phase when it is newer than the step (and has a sub-task),

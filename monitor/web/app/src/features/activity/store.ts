@@ -29,6 +29,8 @@ export interface Outcome {
   ok: boolean;
   detail?: string;
   noRetry?: boolean;
+  // Successful run start only: description warnings the server wrote to the run log (docs/13 §3).
+  warnings?: string[];
 }
 
 let state: ActivityState = { items: [], open: false, seen: true };
@@ -134,8 +136,9 @@ export function postTracked(
     label,
     async () => {
       try {
-        await postJson(url, body);
-        return { ok: true, detail: '' };
+        const reply = await postJson<{ warnings?: unknown }>(url, body);
+        const warnings = Array.isArray(reply?.warnings) ? reply.warnings.filter((w): w is string => typeof w === 'string') : [];
+        return { ok: true, detail: '', ...(warnings.length ? { warnings } : {}) };
       } catch (err) {
         if (err instanceof ApiError) return { ok: false, detail: err.reason || failMsg };
         throw err;

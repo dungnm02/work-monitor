@@ -240,6 +240,28 @@ describe('CardActions', () => {
     expect(postJson.mock.calls[0]?.[1]).toMatchObject({ key: 'ABC-101', action: 'analyze', session: 'new' });
   });
 
+  it('disables Review on a review card with a block field and shows the reason', () => {
+    renderActions(reviewCard({
+      missing: [{
+        issue: 'ABC-112',
+        label: 'Review Implement — ABC-095 Dark mode',
+        url: 'https://jira.example/browse/ABC-112',
+        items: [{ field: 'pr', level: 'block', reason: 'Thiếu PR (link pull request)' }],
+      }],
+    }));
+    expect(screen.getByRole('button', { name: 'Review code' })).toBeDisabled();
+    expect(screen.getByText('⛔ Thiếu PR (link pull request) — điền vào ABC-112 trên Jira')).toBeInTheDocument();
+  });
+
+  it('toasts the run-start description warnings', async () => {
+    postJson.mockResolvedValueOnce({ ok: true, warnings: ['⚠ ABC-101 Phân tích: thiếu BA'] });
+    renderActions(abc101());
+    fireEvent.click(screen.getByRole('button', { name: /Phân tích/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('⚠ ABC-101 Phân tích: thiếu BA');
+  });
+
   it('toasts the server reason when a run is refused, besides the activity row', async () => {
     postJson.mockRejectedValueOnce(new ApiError(409, 'Đang chạy rồi'));
     renderActions(abc101());

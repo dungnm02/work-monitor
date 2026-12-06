@@ -128,6 +128,19 @@ test('slugify strips Vietnamese diacritics', () => {
   assert.equal(slugify('Đơn hàng!!'), 'don-hang');
 });
 
+test('start: description warnings are the first lines of the run log', async () => {
+  const ctx = setup();
+  const warning = '⚠ ABC-301 Phân tích: thiếu BA';
+  const info = await ctx.runner.start({ key: 'ABC-301', title: 'x', action: 'analyze', warnings: [warning] });
+  await ctx.ended;
+  let first = '';
+  for (let i = 0; i < 50 && first !== warning; i++) {
+    try { first = fs.readFileSync(info.log, 'utf8').split('\n')[0] ?? ''; } catch { first = ''; }
+    if (first !== warning) await sleep(20);
+  }
+  assert.equal(first, warning);
+});
+
 test('suggested action: lean rules per step, writer skill and reviewer target', () => {
   const clean = { blocker: 0, major: 0, minor: 0, nit: 0 };
   const rows: [object, string][] = [

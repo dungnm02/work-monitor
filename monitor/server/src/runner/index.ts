@@ -132,6 +132,8 @@ interface StartOptions {
   target?: string | null;
   mode?: string;
   branch?: string | null;
+  // Description warnings from the board (docs/13 §3): the first lines of the run log.
+  warnings?: string[];
 }
 
 interface RunState {
@@ -155,7 +157,7 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
   const timeoutMin = config.timeoutMin || 60;
 
-  async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch }: StartOptions) {
+  async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch, warnings = [] }: StartOptions) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
     const known = ACTIONS[actionId];
     if (!known) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
@@ -211,6 +213,7 @@ export function createRunner({ config, agents, vcs, editor, appendEvent, onChang
     const startedAt = now();
     const log = path.join(work, 'runs', `${new Date(startedAt).toISOString().replace(/[:.]/g, '-')}-${actionId}.log`);
     const out = fs.createWriteStream(log);
+    for (const w of warnings) out.write(`${w}\n`);
     for (const w of localWarn) out.write(`# local files: ${w}\n`);
     if (ctx.warning) out.write(`# context: ${ctx.warning}\n`);
     for (const w of history.warnings) out.write(`# history: ${w}\n`);

@@ -88,7 +88,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   function buildState() {
     // The JSON boundary: events.jsonl lines are trusted to the shape the board reads (a corrupt line is skipped on read).
     const events = readEvents(config.eventsPath) as BoardEvent[];
-    const board = buildBoard({ ...jira, events, classifyOpts: config.classify, jiraBase: config.jiraBaseUrl, wip: config.wip });
+    const board = buildBoard({ ...jira, events, classifyOpts: config.classify, jiraBase: config.jiraBaseUrl, wip: config.wip, confluenceHost: (url) => docs.canRead(url) });
     const today = localDate(new Date());
     const daysOff = daysOffFor(events, weekOf(today));
     const calib = calibration(board.cards);
