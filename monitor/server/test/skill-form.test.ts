@@ -17,7 +17,7 @@ const edits = (text: string, over: Partial<EditsFixture> = {}): EditsFixture => 
 
 test('round trip: every real SKILL.md rebuilds byte for byte', () => {
   const all = real();
-  assert.ok(all.length >= 8, 'found the skill folders');
+  assert.ok(all.length >= 6, 'found the skill folders');
   for (const [name, text] of all) assert.equal(buildSkill(parseSkill(text)), text, name);
 });
 

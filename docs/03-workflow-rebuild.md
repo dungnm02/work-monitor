@@ -32,7 +32,7 @@ Người chỉ làm các bước dưới đây. Mọi việc khác chạy ở c�
 |---|---|---|---|---|---|
 | P1 | **Nhận** yêu cầu | Ticket được giao | — | `jira-flow-agent` tạo bộ task · `requirement-analyzer` phân tích · `solution-designer` soạn phương án | 🔴 |
 | P2 | **Duyệt** bản phân tích | Bản phân tích sẵn sàng | AC, màn hình, file ảnh hưởng, câu hỏi BA kèm giả định — đã soạn xong | Gửi câu hỏi đã chọn cho BA · Analyze → Done + log time | 🟡 |
-| P3 | **Chọn** phương án giải pháp | P2 xong | 2–3 phương án, **mỗi phương án kèm estimate** (gợi ý từ task tương tự đã làm) | Điền estimate vào Jira · `api-integrator` kiểm tra BE sẵn sàng · `test-assistant` sinh checklist từ AC | 🟡 |
+| P3 | **Chọn** phương án giải pháp | P2 xong | 2–3 phương án, **mỗi phương án kèm estimate** (gợi ý từ task tương tự đã làm) | Điền estimate vào Jira · author kiểm tra BE sẵn sàng tay · `test-assistant` sinh checklist từ AC | 🟡 |
 | P4 | **Duyệt** trang design | Design draft sẵn sàng | Design viết sẵn theo phương án + **`reviewer` (self, target=design) đã tự check trước** (sửa lỗi trước khi reviewer thấy) | Đăng Confluence · Design → In Review · báo reviewer · log time | 🔵 |
 | P7 | **Duyệt** `PLAN.md` | Review Design = Done | Plan viết sẵn, contract API đã đối chiếu | `code-implementer` code → `quality-gate` → `reviewer` (self, target=code) | 🟡 |
 | P8 | 🔁 **Duyệt** diff kèm finding | Code qua `quality-gate` | Finding đã xếp theo mức độ; chỗ cần xem kỹ đã đánh dấu | Lỗi → `code-implementer` sửa → lặp · Hết lỗi → tích hợp BE → Implement Done + log time | 🟡 |
@@ -64,10 +64,10 @@ PR được Approve → `jira-flow-agent` đóng sub-task của Task Implement; 
 | 2 | **Gợi ý estimate từ task tương tự** đã log | Cùng lúc với #1 | `requirement-analyzer` + dữ liệu `time-log-agent` | Estimate bằng cảm giác |
 | 3 | Soạn **phương án design kèm estimate** song song với phân tích | Cùng lúc với #1 | `solution-designer` | Phân tích xong mới nghĩ giải pháp |
 | 4 | **Tự review design trước khi gửi** reviewer | Trước P4 | `reviewer` (self, target=design) | Đợi reviewer bắt lỗi → thêm vòng sửa |
-| 5 | **Kiểm tra BE sẵn sàng + đối chiếu contract** từ sớm | Sau P3, lặp lại khi Swagger đổi | `api-integrator` | Đến lúc tích hợp mới phát hiện |
+| 5 | **Kiểm tra BE sẵn sàng + đối chiếu contract** từ sớm | Sau P3, lặp lại khi Swagger đổi | Author (tay) | Đến lúc tích hợp mới phát hiện |
 | 6 | **Sinh checklist test** ngay khi có AC | Sau P3 | `test-assistant` | Code xong mới nghĩ test gì |
-| 7 | **Dự đoán comment reviewer**: gom comment PR cũ thành "bài học", đưa vào `AGENTS.md` và skill `reviewer` | Hàng tuần | `pr-manager` | Reviewer comment lại cùng một lỗi |
-| 8 | **Soạn sẵn mô tả PR** trong lúc bạn self test | Trong P10 | `pr-manager` | Viết PR sau khi test |
+| 7 | **Dự đoán comment reviewer**: gom comment PR cũ thành "bài học", đưa vào `AGENTS.md` và skill `reviewer` | Hàng tuần | Author (tay) | Reviewer comment lại cùng một lỗi |
+| 8 | **Soạn sẵn mô tả PR** trong lúc bạn self test | Trong P10 | Author (tay) | Viết PR sau khi test |
 | 9 | **Cảnh báo trễ hạn** khi đã dùng 80% estimate | Liên tục | `time-log-agent` | Phát hiện trễ lúc đã trễ |
 | 10 | **Soạn sẵn báo cáo tiến độ** (xong gì, còn gì, rủi ro) để gửi sếp | Cuối ngày / khi được hỏi | `time-log-agent` + `jira-flow-agent` | Tự tổng hợp khi sếp hỏi |
 
@@ -192,15 +192,15 @@ flowchart LR
 | X3 | Tài liệu BA / UI thay đổi giữa chừng | Theo dõi version Confluence / Figma | So sánh 2 phiên bản, liệt kê phần bị ảnh hưởng | Luôn → author (thay đổi phạm vi, cần báo sếp) |
 | X4 | Design bị request changes | Status Jira | `solution-designer` soạn bản sửa (ngoài workflow) · Remaining điều chỉnh ở D8 | Author chốt Remaining mới (D8) · Quá 2 vòng → author đề xuất trao đổi trực tiếp |
 | X5 | Reviewer chưa review quá SLA | Thời gian ở trạng thái In Review | Nhắc reviewer | Quá 2 × SLA → lead |
-| X6 | BE API chưa sẵn sàng | `api-integrator` gọi thử endpoint | Giữ mock, tiếp tục code; kiểm tra lại hàng ngày | Quá ngày BE hẹn → author báo lead / BE |
-| X7 | Contract API lệch | `api-integrator` so Swagger với FE | Lệch nhỏ (đổi tên, kiểu dữ liệu) → `code-implementer` sửa FE | Thiếu field / sai nghiệp vụ → bug report soạn sẵn → author gửi BE |
+| X6 | BE API chưa sẵn sàng | Author gọi thử endpoint | Giữ mock, tiếp tục code; kiểm tra lại hàng ngày | Quá ngày BE hẹn → author báo lead / BE |
+| X7 | Contract API lệch | Author so Swagger với FE | Lệch nhỏ (đổi tên, kiểu dữ liệu) → `code-implementer` sửa FE | Thiếu field / sai nghiệp vụ → bug report soạn sẵn → author gửi BE |
 | X8 | Lỗi khi integrate | Log network ở P9 | Phân loại FE / BE: FE → `code-implementer` sửa; BE → soạn bug report | Không phân loại được → author |
 | X9 | `quality-gate` fail | Kết quả verify | `code-implementer` tự sửa, tối đa 2 lần | Sau 2 lần → author |
 | X10 | Agent cần sửa file ngoài plan / thêm dependency | Agent dừng theo luật `AGENTS.md` | `plan-writer` đề xuất cập nhật plan | Luôn → author duyệt |
 | X11 | Test flaky | Cùng code mà kết quả test khác nhau | Chạy lại 1 lần, đánh dấu test flaky | Lặp lại lần sau → author |
-| X12 | CI trên PR fail | CI | `pr-manager` kéo log; lỗi do code → `code-implementer` sửa | Lỗi môi trường CI → author / DevOps |
+| X12 | CI trên PR fail | CI | Author kéo log; lỗi do code → `code-implementer` sửa | Lỗi môi trường CI → author / DevOps |
 | X13 | Conflict với nhánh gốc | git | `code-implementer` rebase + `quality-gate` chạy lại | Conflict logic (cả 2 bên cùng sửa 1 hàm) → author |
-| X14 | Comment review loại Thiết kế | `pr-manager` phân loại | `plan-writer` cập nhật plan | Luôn → author duyệt (ngoài workflow) |
+| X14 | Comment review loại Thiết kế | Author phân loại | `plan-writer` cập nhật plan | Luôn → author duyệt (ngoài workflow) |
 | X15 | Đã dùng 80% estimate, chưa xong | `time-log-agent` | Tính Remaining mới + soạn tin báo sếp | Luôn → author quyết định gửi |
 | X16 | Log time bất thường (> 1,5 × estimate, kéo dài nhiều ngày) | `time-log-agent` | Giữ lại, chưa log | Đánh dấu nổi bật trong P14 để author xác nhận |
 | X17 | Automation Jira lỗi | Rule báo lỗi | Thử lại 1 lần | Vẫn lỗi → author |
@@ -221,7 +221,7 @@ flowchart LR
 
 ## 8. Đánh giá khả thi
 
-**Kết luận: làm được nếu triển khai dần từng phần, không làm được nếu triển khai một lần cho tất cả.** Phần lõi (template, prompt, verify, vòng code bằng agent) làm được ngay và mang lại nhiều giá trị nhất. Bản đầy đủ với 12 agent tự chạy theo sự kiện, router và Inbox thực chất là một hệ thống phần mềm, cần hạ tầng và sự ủng hộ của team.
+**Kết luận: làm được nếu triển khai dần từng phần, không làm được nếu triển khai một lần cho tất cả.** Phần lõi (template, prompt, verify, vòng code bằng agent) làm được ngay và mang lại nhiều giá trị nhất. Bản đầy đủ với 10 agent tự chạy theo sự kiện, router và Inbox thực chất là một hệ thống phần mềm, cần hạ tầng và sự ủng hộ của team.
 
 ### 8.1. Mức khả thi theo từng phần
 
@@ -246,14 +246,13 @@ flowchart LR
 | 3 | **Làm song song có cái giá:** nhận task mới khi chờ review PR → chuyển qua lại giữa các task; plan / code khi design chưa đủ chắc → có thể phải làm lại | Ghi nhận; author tự quyết khi design đủ chắc |
 | 4 | **Bước Remaining bị đơn giản hoá quá:** design bị yêu cầu sửa thì estimate cũng phải xem lại | ✅ Đã sửa (D8, X4) |
 | 5 | **Tự log time thay người** | ✅ Đã sửa (P14) |
-| 6 | **`pr-comments.sh` chỉ dùng được với GitHub** | Cần xác nhận repo đặt ở đâu |
-| 7 | **Các ngưỡng** (SLA reviewer, 80% estimate, tối đa 2 lần tự sửa) là tự đặt, chưa dựa trên dữ liệu team | Chỉnh sau MVP |
+| 6 | **Các ngưỡng** (SLA reviewer, 80% estimate, tối đa 2 lần tự sửa) là tự đặt, chưa dựa trên dữ liệu team | Chỉnh sau MVP |
 
 ### 8.3. MVP (2–4 tuần)
 
 | Tuần | Việc | Agent / thành phần |
 |---|---|---|
-| 1 | Cài [templates/](../templates/README.md) vào repo FE, điền `AGENTS.md`, dùng vòng code mới thay speckit | `quality-gate`, `plan-writer`, `code-implementer`, `reviewer`, `pr-manager` (gọi tay) |
+| 1 | Cài [templates/](../templates/README.md) vào repo FE, điền `AGENTS.md`, dùng vòng code mới thay speckit | `quality-gate`, `plan-writer`, `code-implementer`, `reviewer` (gọi tay) |
 | 2 | Xin quyền và tạo 3–4 rule Jira Automation: tạo bộ sub-task, chuyển status theo sự kiện PR, thông báo | `jira-flow-agent` |
 | Song song | Hỏi chính sách bảo mật / AI của công ty về việc agent đọc tài liệu nội bộ | Quyết định đợt 4 |
 | Song song | Dùng bảng ngoại lệ (mục 6) làm checklist tay | `exception-router` (bản giấy) |
@@ -268,5 +267,5 @@ flowchart LR
 
 - [ ] Công ty dùng **Jira Cloud hay Jira Data Center**? (quyết định cách làm Jira Automation / API)
 - [ ] **Chính sách AI / bảo mật** có cho agent đọc Confluence / Figma / Swagger không?
-- [ ] Repo đặt ở **GitHub, GitLab hay Bitbucket**? (quyết định `pr-comments.sh`)
+- [ ] Repo đặt ở **GitHub, GitLab hay Bitbucket**?
 - [ ] Bạn có **quyền tạo rule Jira Automation** không, hay phải nhờ admin?

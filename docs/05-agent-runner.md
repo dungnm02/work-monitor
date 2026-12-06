@@ -49,13 +49,11 @@ Trên **thẻ Review** (sub-task Review), `review` là reviewer `peer` với tar
 
 Mọi hành động khác vẫn có trong menu "⋯". Mỗi lần bấm có thể kèm **ghi chú** (link tài liệu BA, phương án đã chọn...) — ghi chú đi vào prompt, không bao giờ vào dòng lệnh.
 
-Chưa làm: `pr-manager` (commit / push / mở PR) — khó hoàn tác, giữ làm tay.
-
 ## 2b. Agent = skill: cấu hình và sửa trên board
 
 Một **agent** là một skill (`.agents/skills/<name>/SKILL.md`). Một **hành động** là skill + mode, nên một agent có thể có nhiều nút (solution-designer có 2). Menu "⋯ Chạy agent" nhóm hành động theo agent; rê chuột lên nút ▶ thấy tên agent.
 
-Nút **⚙ Agents** trên header liệt kê mọi skill (mô tả, các hành động; `api-integrator`, `pr-manager` ghi "Chưa có nút trên board"):
+Nút **⚙ Agents** trên header liệt kê mọi skill (mô tả, các hành động):
 
 | Cài đặt | Ý nghĩa |
 |---|---|

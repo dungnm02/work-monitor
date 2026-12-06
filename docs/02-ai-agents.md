@@ -1,6 +1,6 @@
 # Danh sách AI Agents
 
-Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01-workflow-breakdown.md). Mọi bước 🟢 / 🔵 / 🟡 đều có agent phụ trách. Các bước 🔴 không giao agent nào.
+Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01-workflow-breakdown.md). Mọi bước 🟢 / 🔵 / 🟡 đều có agent phụ trách, trừ các bước ghi ở mục **Human Only** bên dưới. Các bước 🔴 không giao agent nào.
 
 ## Tiêu chí đánh giá
 
@@ -19,17 +19,15 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | 1 | `jira-flow-agent` | Dữ liệu: Jira issue | ⚡ | 📏 | B1–B9, C1, C3, D1, D5, D6, D7, E1, E18, I1, I6, F4, H1–H2, RD1, RD2, RD9a, RD9b, RI1, RI2, RI11a, RI11b, RI12 |
 | 2 | `time-log-agent` | Dữ liệu: worklog / thời gian | 🔶 | 📏 | C2, D4, E17, I5, RD8, RI10, D8 (gợi ý) |
 | 3 | `quality-gate` | Mục đích: chặn lỗi bằng máy | ⚡ | 📏 | E7, F1 (hook), RI3 |
-| 4 | `requirement-analyzer` | Dữ liệu: tài liệu yêu cầu + code hiện có | 🔶 | 📐 | A2–A5, A6, A7 (gợi ý), E2 |
+| 4 | `requirement-analyzer` | Dữ liệu: tài liệu yêu cầu + code hiện có | 🔶 | 📐 | A2–A5, A6, A7 (gợi ý) |
 | 5 | `solution-designer` | Dữ liệu: design doc | 🖐 | 🎲 | D2, D3 |
 | 6 | `plan-writer` | Dữ liệu: `PLAN.md` | 🔶 | 🎲 | E3, E4 (đặt câu hỏi) |
-| 7 | `code-implementer` | Mục đích: sửa code | 🔶 | 🎲 | E6, E10, E13, E15 |
+| 7 | `code-implementer` | Mục đích: sửa code | 🔶 | 🎲 | E6, E10, E15 |
 | 8 | `reviewer` | Mục đích: review design, plan, code | 🔶 | 📐 | E5 (phản biện), E8, E9 (hỗ trợ), RD3, RD4, RD5, RD6, RI4, RI5, RI6, RI8 |
-| 9 | `api-integrator` | Dữ liệu: API contract / HTTP | 🔶 | 📐 | E11–E14, E16 |
-| 10 | `test-assistant` | Mục đích: self test | 🖐 | 📐 | I2, I3, I4, RI7 |
-| 11 | `pr-manager` | Dữ liệu: git / Pull Request | 🔶 | 📐 | F1, F2, F3 |
-| 12 | `exception-router` *(thêm ở Rebuild)* | Mục đích: xử lý ngoại lệ | ⚡ | 📏 (+ LLM khi cần phân loại) | X1–X17 trong [workflow-rebuild.md](03-workflow-rebuild.md#6-exception-routing) |
+| 9 | `test-assistant` | Mục đích: self test | 🖐 | 📐 | I2, I3, I4, RI7 |
+| 10 | `exception-router` *(thêm ở Rebuild)* | Mục đích: xử lý ngoại lệ | ⚡ | 📏 (+ LLM khi cần phân loại) | X1–X17 trong [workflow-rebuild.md](03-workflow-rebuild.md#6-exception-routing) |
 
-**Không giao agent (🔴 Human Only):** A1 (nhận yêu cầu), RD7 và RI9 (quyết định Approve / Request changes).
+**Không giao agent (🔴 Human Only):** A1 (nhận yêu cầu), E2 (đối chiếu câu trả lời BA), E11–E14 và E16 (tích hợp BE làm tay), F1–F3 (commit / push / mở PR làm tay), RD7 và RI9 (quyết định Approve / Request changes).
 
 > **3 agent đầu (📏 Cố định) không cần LLM.** Viết bằng Jira Automation rule, script hoặc CI sẽ rẻ hơn, nhanh hơn và không bao giờ "bịa". Gọi là agent cho thống nhất danh sách, nhưng triển khai là automation.
 
@@ -103,7 +101,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | **Input → Output** | Link ticket + BA docs, UI docs, design hiện có, repo → **bản phân tích theo format `spec.md` của speckit**: user story (Given/When/Then, mã AC-n), yêu cầu FR-xxx, success criteria SC-xxx, màn hình/component, luồng hiện tại, file bị ảnh hưởng, câu hỏi mở + giả định, độ phức tạp |
 | **Chạy tự động?** | 🔶 Bán tự động. Tự chạy khi ticket được giao cho bạn, **dừng chờ bạn đọc** bản phân tích |
 | **Quy luật** | 📐 Khung output cố định, nội dung khác nhau mỗi task |
-| **Người can thiệp khi** | Đối chiếu AC với bản gốc · Chọn câu hỏi nào gửi BA · Chốt estimate (A7) · Xác nhận câu trả lời của BA (E2) |
+| **Người can thiệp khi** | Đối chiếu AC với bản gốc · Chọn câu hỏi nào gửi BA · Chốt estimate (A7) |
 | **Công cụ** | LLM có quyền đọc Confluence / Jira / Figma (MCP hoặc dán nội dung) + repo |
 
 **Capabilities**
@@ -113,7 +111,6 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 - **Tìm** module và file bị ảnh hưởng **bằng cách tìm kiếm trong repo** (A5)
 - **Soạn** câu hỏi mở cho BA, mỗi câu **kèm một giả định tạm** (A6)
 - **Đánh giá** độ phức tạp từng phần **dựa trên số file và loại thay đổi** để gợi ý estimate (A7)
-- **So sánh** câu trả lời của BA **với giả định ban đầu**, đánh dấu giả định sai (E2)
 
 ---
 
@@ -168,8 +165,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 **Capabilities**
 - **Viết** code và test **theo `PLAN.md`**, chỉ trong các file được liệt kê (E6)
 - **Làm lại** code **từ findings của reviewer** cho đến khi `quality-gate` pass (E10)
-- **Chuyển** FE từ mock sang API thật **theo contract đã đối chiếu** (E13)
-- **Sửa** lỗi tích hợp phía FE **từ log network do `api-integrator` cung cấp** (E15)
+- **Sửa** lỗi tích hợp phía FE **từ log network** (E15)
 
 ---
 
@@ -198,26 +194,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 ---
 
-### 9. `api-integrator` — Tích hợp API BE
-
-| | |
-|---|---|
-| **Mục đích** | Phát hiện lệch giữa FE và BE trước khi bạn test tay |
-| **Input → Output** | Swagger/OpenAPI + type/mock FE + log network → báo cáo chỗ lệch contract + bug report cho BE |
-| **Chạy tự động?** | 🔶 Bán tự động. Chạy khi bắt đầu tích hợp BE (E11); phần đối chiếu contract có thể chạy lại tự động khi Swagger thay đổi |
-| **Quy luật** | 📐 Cách so sánh cố định, kết quả khác nhau |
-| **Người can thiệp khi** | Xác nhận với BE là API đã sẵn sàng (E11) · Phân xử lỗi thuộc FE hay BE · Gửi bug report cho BE |
-| **Công cụ** | LLM + quyền đọc Swagger + gọi HTTP tới môi trường dev; HAR file / log network |
-
-**Capabilities**
-- **Gọi thử** các endpoint **trong Swagger** trên môi trường dev để xác nhận API đã deploy (E11)
-- **So sánh** Swagger **với type / mock FE**: field, kiểu dữ liệu, mã lỗi (E12)
-- **Phân tích** log network / HAR **khi luồng chính lỗi**, chỉ ra request nào sai và sai ở phía nào (E14)
-- **Soạn** bug report cho BE **kèm request, response, bước tái hiện** (E16)
-
----
-
-### 10. `test-assistant` — Hỗ trợ self test
+### 9. `test-assistant` — Hỗ trợ self test
 
 | | |
 |---|---|
@@ -236,27 +213,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 ---
 
-### 11. `pr-manager` — Quản lý Pull Request
-
-| | |
-|---|---|
-| **Mục đích** | Xử lý mọi thứ quanh PR: commit, tạo PR, kéo và phân loại comment, trả lời comment |
-| **Input → Output** | Code đã qua `quality-gate` + bằng chứng test → commit + PR; comment review → bảng phân loại + reply soạn sẵn |
-| **Chạy tự động?** | 🔶 Bán tự động. Commit, push, kéo comment tự động; **phân loại và reply chờ duyệt** |
-| **Quy luật** | 📐 Commit/PR theo convention cố định, nội dung thay đổi |
-| **Người can thiệp khi** | **Duyệt bảng phân loại comment** · Duyệt reply trước khi đăng |
-| **Công cụ** | git, `gh` CLI, script `pr-comments.sh` (đóng gói trong skill `pr-manager`) |
-
-**Capabilities**
-- **Commit** thay đổi **với message theo convention, có mã task** (F1)
-- **Push** branch **và tạo PR** với mô tả, link task, link design, bằng chứng test (F2, F3)
-- **Kéo** toàn bộ comment PR **bằng script `pr-comments.sh` đóng gói trong skill**
-- **Phân loại** từng comment thành Nhỏ / Thiết kế / Không sửa / Đã xử lý **theo skill `pr-manager` (triage)**
-- **Soạn** reply cho từng comment **từ những gì đã sửa** để bạn đăng
-
----
-
-### 12. `exception-router` — Điều hướng ngoại lệ *(thêm ở Rebuild)*
+### 10. `exception-router` — Điều hướng ngoại lệ *(thêm ở Rebuild)*
 
 | | |
 |---|---|
@@ -279,12 +236,10 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 | Agent | Capability mới |
 |---|---|
-| `requirement-analyzer` | **Chạy** phân tích **ngay khi ticket được giao**, trước khi author mở · **Gợi ý** estimate **từ các task tương tự đã log** · **Kiểm tra** hàng ngày BA đã trả lời chưa (X1) · **So sánh** phiên bản tài liệu khi Confluence / Figma đổi (X3) |
+| `requirement-analyzer` | **Chạy** phân tích **ngay khi ticket được giao**, trước khi author mở · **Gợi ý** estimate **từ các task tương tự đã log** · **Kiểm tra** hàng ngày BA đã trả lời chưa (X1) |
 | `solution-designer` | **Soạn** 2–3 phương án **kèm estimate** song song với phân tích |
 | `reviewer` | **Chạy** checklist **trên design của author trước khi gửi reviewer** · **Đánh dấu** PR **có cần reviewer chạy local không** |
-| `api-integrator` | **Kiểm tra** BE sẵn sàng **ngay sau khi chọn phương án**, chạy lại **khi Swagger thay đổi** |
 | `test-assistant` | **Sinh** checklist test **ngay khi có AC**, không đợi code xong |
-| `pr-manager` | **Gom** comment PR cũ **thành "bài học"** hàng tuần, cập nhật `AGENTS.md` / skill `reviewer` · **Soạn** mô tả PR trong lúc author self test |
 | `time-log-agent` | **Cảnh báo** khi dùng 80% estimate (X15) · **Soạn** báo cáo tiến độ cuối ngày |
 
 ---
@@ -301,11 +256,8 @@ flowchart LR
   PW -->|plan đã duyệt| CI[code-implementer]
   CI --> QG[quality-gate]
   QG --> RV
-  RV --> AI[api-integrator]
-  AI --> TA[test-assistant]
-  TA --> PR[pr-manager]
-  PR -->|comment| PR
-  PR -->|Approve 🔴| JF
+  RV --> TA[test-assistant]
+  TA -->|mở PR tay · Approve 🔴| JF
   JF -. mỗi lần đổi status .-> TL[time-log-agent]
 ```
 
@@ -313,8 +265,8 @@ flowchart LR
 
 | Đợt | Agent | Lý do |
 |---|---|---|
-| 1 | `quality-gate`, `pr-manager` (commit, kéo comment) | Đã có template sẵn trong [templates/](../templates/README.md), cài trong 1 buổi |
+| 1 | `quality-gate` (commit hook) | Đã có template sẵn trong [templates/](../templates/README.md), cài trong 1 buổi |
 | 2 | `jira-flow-agent`, `time-log-agent` | Bỏ được 52 bước thao tác tay. Cần quyền Jira Automation / API |
 | 3 | `plan-writer`, `code-implementer`, `reviewer` | Dùng prompt sẵn có, chỉ cần điền `AGENTS.md` |
-| 4 | `requirement-analyzer`, `api-integrator`, `test-assistant` | Cần cấp quyền đọc Confluence / Figma / Swagger cho agent |
+| 4 | `requirement-analyzer`, `test-assistant` | Cần cấp quyền đọc Confluence / Figma / Swagger cho agent |
 | 5 | `solution-designer`, `reviewer` (design) | Giá trị cao nhưng phụ thuộc template design của team, nên làm sau cùng |

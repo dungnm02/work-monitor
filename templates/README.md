@@ -1,8 +1,8 @@
 # Tích hợp agent vào setup hiện có
 
-Setup hiện tại của bạn dùng **`npx skills`** (gói `skills` v1.9): skill gốc nằm ở `~/.agents/skills`, Claude Code được nối bằng junction (`~/.claude/skills/caveman → ~/.agents/skills/caveman`). 8 skill được cài **theo đúng cách đó**, không cần script riêng.
+Setup hiện tại của bạn dùng **`npx skills`** (gói `skills` v1.9): skill gốc nằm ở `~/.agents/skills`, Claude Code được nối bằng junction (`~/.claude/skills/caveman → ~/.agents/skills/caveman`). 6 skill được cài **theo đúng cách đó**, không cần script riêng.
 
-## 1. Cài 8 skill (global, giống `caveman`)
+## 1. Cài 6 skill (global, giống `caveman`)
 
 ```bash
 DISABLE_TELEMETRY=1 npx skills add c:/Users/admin/Documents/Projects/work-monitor -g \
@@ -64,10 +64,8 @@ Tất cả nằm trong `.agent-work/<MÃ-TASK>/` của repo FE:
 | `design-options.md`, `design.md` | solution-designer | reviewer, plan-writer |
 | `review-design.md`, `review-plan.md`, `review-code.md` | reviewer | author, solution-designer, plan-writer, code-implementer |
 | `PLAN.md` | plan-writer | code-implementer, reviewer |
-| `implement-report.md` | code-implementer | author, pr-manager |
-| `api-ready.md`, `contract-diff.md`, `integration-issues.md`, `bug-report-*.md` | api-integrator | code-implementer, author |
-| `test-checklist.md` | test-assistant | author, pr-manager |
-| `pr-comments.md`, `pr-triage.md`, `pr-replies.md` | pr-manager | author, plan-writer, code-implementer |
+| `implement-report.md` | code-implementer | author |
+| `test-checklist.md` | test-assistant | author |
 
 ## 5. Cổng tự động `npm run verify`
 

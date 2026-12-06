@@ -206,15 +206,12 @@ test('a worklog event after a move leaves the column and since unchanged (WM-20)
   assert.deepEqual(board([move, worklog]), board([move]));
 });
 
-test('analyzerSize: kept after later skills and stale status, diff-docs ignored (WM-19)', () => {
-  const analyzer = (task: string, size: string, mode = 'analyze'): BoardEvent => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode, size } });
+test('analyzerSize: kept after later skills and stale status (WM-19)', () => {
+  const analyzer = (task: string, size: string): BoardEvent => ({ ts: '2026-11-29T10:00:00Z', task, event: 'Stop', statusMtime: '2026-11-29T09:59:00Z', status: { status: 'needs-human', step: 'P2', skill: 'requirement-analyzer', mode: 'analyze', size } });
   const designer = { ts: '2026-11-29T11:00:00Z', task: 'ABC-101', event: 'Stop', statusMtime: '2026-11-29T10:59:00Z', status: { status: 'needs-human', step: 'P3', skill: 'solution-designer', mode: 'options' } };
   let c = board([analyzer('ABC-101', 'M'), designer]).cards.find((x) => x.key === 'ABC-101')!;
   assert.equal(c.analyzerSize, 'M');
   assert.equal(c.size, null, 'card.size follows the newest status line');
-
-  c = board([analyzer('ABC-101', 'M'), analyzer('ABC-101', 'L', 'diff-docs')]).cards.find((x) => x.key === 'ABC-101')!;
-  assert.equal(c.analyzerSize, 'M', 'a diff-docs line does not set it');
 
   // The analyzer line is older than the current prompt: the status is ignored, the size is not.
   const prompt = { ts: '2026-11-29T10:05:00Z', task: 'ABC-102', event: 'UserPromptSubmit' };

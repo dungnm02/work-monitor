@@ -4,8 +4,8 @@
 # Ví dụ: scripts/run-agent.sh reviewer gemini "ABC-123 mode=self target=code"
 #
 # Mặc định quyền hẹp: chỉ sửa file trong repo + chạy npm run verify.
-# Skill cần git / gh (pr-manager, reviewer mode=peer) → đặt AGENT_FLAGS, và CHỈ chạy trong CI / container:
-#   AGENT_FLAGS="--approval-mode yolo" scripts/run-agent.sh pr-manager gemini "ABC-123 open-pr"
+# Skill cần git / gh (reviewer mode=peer) → đặt AGENT_FLAGS, và CHỈ chạy trong CI / container:
+#   AGENT_FLAGS="--approval-mode yolo" scripts/run-agent.sh reviewer gemini "ABC-123 mode=peer target=code"
 set -euo pipefail
 
 SKILL="${1:?Dùng: $0 <skill> <claude|codex|gemini> \"<input>\"}"
