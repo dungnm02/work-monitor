@@ -56,12 +56,13 @@
 
 ### J6: Chip giờ tính cả sub-task (lỗi người dùng báo: chip không tính giờ log thủ công)
 - **Nguyên nhân:** chip trên thẻ lấy OE, còn lại và đã log của **riêng task cha** (`board.ts` dùng `issue.oe / remaining / logged`). Người dùng log thủ công trên **sub-task** (Implement, Self test…), mà board cũng log mặc định vào đó, nên chip không đổi. Chip vượt OE dùng `logged` riêng của cha, còn báo cáo dùng `loggedTotal`, nên hai chỗ lệch nhau.
-- **Sửa:** con số trên thẻ = task cha **+ các sub-task pha** mà board đã có trong `card.phases`. Áp dụng cho OE, còn lại, đã log. Không cần thêm trường Jira nào, nên chạy được với cả rest, script lẫn agent.
+- **Cách người dùng làm:** estimate và log giờ **chỉ ở sub-task**; task cha chỉ là vỏ chứa. Vì vậy cờ "thiếu OE" hay hiện trên task cha dù sub-task đã có OE (`timeBadge` chỉ xem `card.oe` của cha).
+- **Sửa:** thẻ có sub-task pha → OE, còn lại, đã log = **tổng các sub-task** trong `card.phases`; số riêng của task cha bị bỏ qua. Thẻ không có sub-task pha → dùng số của task cha như hiện tại. Không cần thêm trường Jira nào, nên chạy được với cả rest, script lẫn agent.
   - Chip, cờ vượt OE / không kịp hạn / còn 0h, capacity và báo cáo cùng dùng một hàm `cardTotals(card)`.
-  - Cha có OE riêng **và** sub-task cũng có OE (nhập ở cả hai nơi) → lấy tổng của sub-task và ghi chú, để không cộng hai lần.
+  - Cờ "thiếu OE" chỉ hiện khi **tổng OE của sub-task** = 0; nếu chỉ vài sub-task thiếu OE thì cờ ghi rõ sub-task nào.
 - Phần "tuần này" lấy từ J4.
 - **Lưu ý cho người dùng:** log thủ công trên Jira thì board chỉ thấy sau lượt poll kế tiếp (rest: 5 phút) hoặc sau lượt sync (agent, công ty). Bấm "Tải lại sprint" để thấy ngay.
-- **Test:** log 2h trên sub-task Implement → chip "đã log" và "còn lại" của thẻ đổi theo, báo cáo ra cùng số. Có OE ở cả cha và con → không cộng hai lần.
+- **Test:** log 2h trên sub-task Implement → chip "đã log" và "còn lại" của thẻ đổi theo, báo cáo ra cùng số. Cha không có OE, sub-task có OE → không còn cờ "thiếu OE". Cha có OE riêng → bị bỏ qua, không cộng hai lần.
 
 ## Thứ tự
 J2 → J6 → J1 → J3 → J4 → J5. J2 độc lập và nguy hiểm nhất; J6 rẻ và sửa lỗi người dùng đang gặp hằng ngày. J3 tạo mã mà J1 (thử lại) và J4 (chống trừ hai lần) dùng, nên J1 làm phần cờ lỗi trước, phần "Thử lại" dùng mã của J3 khi J3 đã có.
