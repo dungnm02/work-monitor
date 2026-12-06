@@ -329,7 +329,7 @@ Mỗi dòng có `ts`, `task`, `cwd`. Định dạng: [04 mục 5](04-monitor.md#
 | `TRACKER_AGENT_FILE` (mặc định `~/.work-monitor/sprint.json`) + outbox | Sprint và việc chờ gửi của `TRACKER=agent` | agent đồng bộ |
 | `<repo>-worktrees/<KEY>/` | Worktree của task, nhánh `feature/<KEY>-<slug>` | runner |
 | `…/.agent-work/<KEY>/` | Doc của agent, `status.jsonl`, `progress.jsonl`, `runs/*.log`, `sessions.json`, `diff.patch`, `context/`, repo git lịch sử | runner, agent |
-| `.agents/skills/*/SKILL.md` | 9 skill (nguồn duy nhất) | bạn / ✎ Sửa skill |
+| `.agents/skills/*/SKILL.md` | 6 skill (nguồn duy nhất) | bạn / ✎ Sửa skill |
 
 ## 7. Ranh giới adapter: đã tách gì, còn gì mở
 
