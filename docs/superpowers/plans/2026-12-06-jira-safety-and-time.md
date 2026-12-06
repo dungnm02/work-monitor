@@ -54,12 +54,17 @@
 - Hai agent chạy song song trên hai task: mỗi khoảng chỉ tính một lần, theo task của event đứng trước.
 - **Test:** A lúc 9:00, B lúc 9:10, A lúc 9:25 → A được 10 + 0 phút, B được 15 phút, tổng 25 phút, không phải 35.
 
-### J6: Dùng cùng một con số "đã log"
-- `timeBadge` (chip vượt OE) và `capacity` dùng `loggedTotal` (gồm sub-task), giống báo cáo. Riêng phần "tuần này" lấy từ J4.
-- **Test:** log trên sub-task → chip vượt OE và báo cáo ra cùng một số.
+### J6: Chip giờ tính cả sub-task (lỗi người dùng báo: chip không tính giờ log thủ công)
+- **Nguyên nhân:** chip trên thẻ lấy OE, còn lại và đã log của **riêng task cha** (`board.ts` dùng `issue.oe / remaining / logged`). Người dùng log thủ công trên **sub-task** (Implement, Self test…), mà board cũng log mặc định vào đó, nên chip không đổi. Chip vượt OE dùng `logged` riêng của cha, còn báo cáo dùng `loggedTotal`, nên hai chỗ lệch nhau.
+- **Sửa:** con số trên thẻ = task cha **+ các sub-task pha** mà board đã có trong `card.phases`. Áp dụng cho OE, còn lại, đã log. Không cần thêm trường Jira nào, nên chạy được với cả rest, script lẫn agent.
+  - Chip, cờ vượt OE / không kịp hạn / còn 0h, capacity và báo cáo cùng dùng một hàm `cardTotals(card)`.
+  - Cha có OE riêng **và** sub-task cũng có OE (nhập ở cả hai nơi) → lấy tổng của sub-task và ghi chú, để không cộng hai lần.
+- Phần "tuần này" lấy từ J4.
+- **Lưu ý cho người dùng:** log thủ công trên Jira thì board chỉ thấy sau lượt poll kế tiếp (rest: 5 phút) hoặc sau lượt sync (agent, công ty). Bấm "Tải lại sprint" để thấy ngay.
+- **Test:** log 2h trên sub-task Implement → chip "đã log" và "còn lại" của thẻ đổi theo, báo cáo ra cùng số. Có OE ở cả cha và con → không cộng hai lần.
 
 ## Thứ tự
-J2 → J1 → J3 → J4 → J5 → J6. J2 độc lập và nguy hiểm nhất. J3 tạo mã mà J1 (thử lại) và J4 (chống trừ hai lần) dùng, nên J1 làm phần cờ lỗi trước, phần "Thử lại" dùng mã của J3 khi J3 đã có.
+J2 → J6 → J1 → J3 → J4 → J5. J2 độc lập và nguy hiểm nhất; J6 rẻ và sửa lỗi người dùng đang gặp hằng ngày. J3 tạo mã mà J1 (thử lại) và J4 (chống trừ hai lần) dùng, nên J1 làm phần cờ lỗi trước, phần "Thử lại" dùng mã của J3 khi J3 đã có.
 
 ## Chưa kiểm chứng
 - Tên trạng thái Done / In Progress trong workflow Jira công ty.
