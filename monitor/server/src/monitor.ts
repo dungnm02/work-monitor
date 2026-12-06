@@ -127,7 +127,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       c.stall = stallInfo(c, nowMs, config.stallMin);
       c.actions = cardActions(c);
     }
-    const cardsCapacity = capacity(board.cards, { today, daysOff });
+    const cardsCapacity = capacity(board.cards, { today, daysOff, events, failedIds: restoredOutboxIds(failures, events) });
     let agentRows: ReturnType<typeof listAgents> = [];
     const running = runner ? runner.running() : [];
     if (runner && runnerConfig) {

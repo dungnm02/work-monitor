@@ -10,6 +10,10 @@ export const FlagSchema = z
   .passthrough();
 export type Flag = z.infer<typeof FlagSchema>;
 
+// One worklog of the current user on Jira: `started` keeps Jira's offset, minutes logged, optional comment.
+export const MyWorklogSchema = z.object({ started: z.string(), minutes: z.number(), comment: z.string().nullish() });
+export type MyWorklog = z.infer<typeof MyWorklogSchema>;
+
 export const PhaseSchema = z
   .object({
     id: z.string(),
@@ -21,6 +25,8 @@ export const PhaseSchema = z
     oe: hours,
     remaining: hours,
     logged: hours,
+    // The user's Jira worklogs since Monday: what the draft already subtracts.
+    myWorklogs: z.array(MyWorklogSchema).nullish(),
   })
   .passthrough();
 export type Phase = z.infer<typeof PhaseSchema>;
@@ -86,6 +92,8 @@ export const CardSchema = z
     remaining: hours,
     logged: hours,
     loggedTotal: hours,
+    // The user's Jira worklogs since Monday on this card itself (its phases carry their own).
+    myWorklogs: z.array(MyWorklogSchema).nullish(),
     due: z.string().nullish(),
     start: z.string().nullish(),
     analyzerSize: z.string().nullish(),

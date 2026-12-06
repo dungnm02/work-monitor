@@ -18,6 +18,21 @@ const DATE_FIELDS = ['due', 'start'];
 const NUM_FIELDS = ['oe', 'remaining', 'logged', 'loggedTotal'];
 const isDate = (v: unknown): boolean => typeof v === 'string' && DATE_RE.test(v);
 const isNumber = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+const isTime = (v: unknown): boolean => typeof v === 'string' && Number.isFinite(Date.parse(v));
+
+// The current user's worklogs: keep the readable entries, drop the rest; not an array → null.
+function normaliseWorklogs(v: unknown): NonNullable<RawIssue['myWorklogs']> | null {
+  if (!Array.isArray(v)) return null;
+  const out: NonNullable<RawIssue['myWorklogs']> = [];
+  for (const item of v) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const w = item as Record<string, unknown>;
+    if (!isTime(w.started) || !isNumber(w.minutes)) continue;
+    out.push({ started: w.started as string, minutes: w.minutes as number, ...(typeof w.comment === 'string' && { comment: w.comment }) });
+  }
+  return out;
+}
+
 export function normaliseIssues(list: unknown): RawIssue[] {
   if (!Array.isArray(list)) return [];
   return list
@@ -26,6 +41,7 @@ export function normaliseIssues(list: unknown): RawIssue[] {
       const o: Record<string, unknown> = { ...i };
       for (const f of DATE_FIELDS) if (f in o && !isDate(o[f])) o[f] = null;
       for (const f of NUM_FIELDS) if (f in o && !isNumber(o[f])) o[f] = null;
+      if ('myWorklogs' in o) o.myWorklogs = normaliseWorklogs(o.myWorklogs);
       return o as unknown as RawIssue;
     });
 }
@@ -35,11 +51,14 @@ export const SPRINT_SHAPE = `{
   "issues": [
     { "key": "ABC-101", "summary": "title", "subtask": false, "statusCategory": "new | indeterminate | done",
       "parentKey": null, "url": "https://jira.example/browse/ABC-101", "description": "plain text, keep every URL",
-      "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30" }
+      "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30",
+      "myWorklogs": [{ "started": "2026-12-01T09:00:00.000+0700", "minutes": 30, "comment": "what was done" }] }
   ]
 }
 Times are seconds (original estimate, remaining estimate, time spent, time spent incl. sub-tasks). Dates are YYYY-MM-DD.
-statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.`;
+statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.
+myWorklogs: only my worklogs since Monday of this week — "started" as Jira returns it, "minutes" logged, "comment" the
+worklog text kept as Jira has it (including any [wm:...] marker); use [] when there are none.`;
 
 // Atlassian MCP tools live in the claude adapter: the core only asks for a neutral mcp grant (docs/11 4.3).
 

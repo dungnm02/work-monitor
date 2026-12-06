@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentAdapter, buildSyncPrompt, normaliseIssues, type AgentAdapter, type McpConfig } from '../src/jira/agent.ts';
+import { agentAdapter, buildSyncPrompt, normaliseIssues, SPRINT_SHAPE, type AgentAdapter, type McpConfig } from '../src/jira/agent.ts';
 import { adapterFromEnv } from '../src/jira/index.ts';
 import type { AgentCli, AgentRunRequest } from '../src/ports/agent-cli.ts';
 import { createAgentClis } from '../src/services/agent-cli/index.ts';
@@ -211,6 +211,17 @@ test('normaliseIssues: drops null / keyless issues, nulls bad dates and numbers,
   assert.deepEqual(out, [{ key: 'ABC-1', summary: 'ok', due: null, start: null, oe: null, remaining: 3, logged: null, loggedTotal: 2, subtask: false }]);
   assert.deepEqual(normaliseIssues(null), []);
   assert.deepEqual(normaliseIssues([{ key: 'ABC-2', due: '2026-12-03' }]), [{ key: 'ABC-2', due: '2026-12-03' }]);
+});
+
+test('normaliseIssues: myWorklogs is a list of readable worklogs, a wrong type becomes null', () => {
+  const started = '2026-12-01T09:00:00.000+0700';
+  assert.deepEqual(
+    normaliseIssues([{ key: 'A-1', myWorklogs: [{ started, minutes: 30, comment: 'x' }, { started: 'nope', minutes: 5 }, null, { started, minutes: 'x' }] }]),
+    [{ key: 'A-1', myWorklogs: [{ started, minutes: 30, comment: 'x' }] }],
+  );
+  assert.deepEqual(normaliseIssues([{ key: 'A-1', myWorklogs: 'x' }]), [{ key: 'A-1', myWorklogs: null }]);
+  assert.match(SPRINT_SHAPE, /"myWorklogs"/);
+  assert.match(SPRINT_SHAPE, /only my worklogs since Monday of this week/);
 });
 
 test('getSprint: issues [null] from a malformed sprint file are filtered out', async () => {

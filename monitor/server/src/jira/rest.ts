@@ -1,5 +1,6 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
-import type { RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import type { MyWorklog, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import { localDate, mondayOnOrBefore } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
@@ -41,9 +42,10 @@ interface JiraTransitionJson {
   to?: { name?: string };
 }
 
-// GET /issue/{key}/worklog: one page of the worklogs the dedupe read looks at.
+// GET /issue/{key}/worklog: one page of worklogs. The dedupe read looks at the comment; the sprint read keeps the
+// current user's minutes since Monday.
 interface JiraWorklogPage {
-  worklogs?: { comment?: unknown }[];
+  worklogs?: { author?: { accountId?: string }; started?: string; timeSpentSeconds?: number; comment?: unknown }[];
   total?: number;
 }
 
@@ -63,6 +65,21 @@ function dayStartMs(started: string | undefined): number {
   if (Number.isNaN(d.getTime())) d.setTime(Date.now());
   d.setHours(0, 0, 0, 0);
   return d.getTime();
+}
+
+// At most `limit` promises in flight: the sprint read asks Jira for one worklog query per issue.
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      const item = items[i];
+      if (item !== undefined) out[i] = await fn(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 // Jira Cloud REST, auth = account email + personal API token.
@@ -86,6 +103,25 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       const msg = (j.errorMessages && j.errorMessages[0]) ?? Object.values(j.errors || {})[0] ?? url;
       throw new Error(`Jira ${res.status} ${res.statusText} — ${msg}`);
     }
+  };
+  // Jira is the source of truth for what is already logged: the current user's worklogs since Monday, for the draft.
+  // GET /issue/{key}/worklog?startedAfter (ms) and GET /myself are documented; UNVERIFIED against the company Jira.
+  const myWorklogsOf = async (key: string, accountId: string, since: number): Promise<MyWorklog[]> => {
+    const out: MyWorklog[] = [];
+    for (let startAt = 0; ;) {
+      const page = await get<JiraWorklogPage>(`/rest/api/3/issue/${encodeURIComponent(key)}/worklog?startedAfter=${since}&startAt=${startAt}&maxResults=100`);
+      const list = page.worklogs || [];
+      for (const w of list) {
+        if (!w.author || w.author.accountId !== accountId) continue;
+        if (typeof w.started !== 'string' || typeof w.timeSpentSeconds !== 'number') continue;
+        if (Date.parse(w.started) < since) continue; // the API filters too; keep the Monday bound when it does not
+        const text = commentText(w.comment).trim();
+        out.push({ started: w.started, minutes: Math.round(w.timeSpentSeconds / 60), ...(text && { comment: text }) });
+      }
+      startAt += list.length;
+      if (!list.length || startAt >= (page.total ?? 0)) break;
+    }
+    return out;
   };
 
   return {
@@ -152,6 +188,18 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
         const page = await get<{ issues?: JiraIssueJson[]; total?: number }>(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}&maxResults=100&startAt=${startAt}`);
         for (const it of page.issues || []) issues.push(toRaw(it, root, startField));
         if (startAt + 100 >= (page.total || 0)) break;
+      }
+      // One /myself for the whole read, then the worklogs of every issue, four requests at a time.
+      const me = issues.length ? await get<{ accountId?: string }>('/rest/api/3/myself') : null;
+      if (me) {
+        const { accountId } = me;
+        if (!accountId) throw new Error('Jira /myself không trả accountId — không lọc được worklog của mình');
+        const since = new Date(`${mondayOnOrBefore(localDate(new Date()))}T00:00:00`).getTime();
+        const logs = await mapLimit(issues, 4, (issue) => myWorklogsOf(issue.key, accountId, since));
+        issues.forEach((issue, i) => {
+          const list = logs[i] ?? [];
+          if (list.length) issue.myWorklogs = list;
+        });
       }
       const sprint: Sprint = { name: s.name, start: s.startDate || null, end: s.endDate || null };
       return { sprint, issues };

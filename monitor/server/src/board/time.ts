@@ -3,6 +3,9 @@ import { shouldPrompt, stepEnded } from '../../../shared/src/time.ts';
 
 export { shouldPrompt, stepEnded };
 
+// One worklog of the current user, as the board reads it: `started` keeps Jira's offset.
+export type TimeWorklog = { started: string; minutes: number; comment?: string | null };
+
 export type Level = 'plain' | 'info' | 'warn' | 'danger';
 
 // Type aliases, not interfaces: a card's passthrough schema only accepts object types with an index signature.
@@ -26,6 +29,8 @@ export interface TimePhase {
   oe?: number | null;
   remaining?: number | null;
   logged?: number | null;
+  // The current user's Jira worklogs since Monday; the card's draft subtracts them.
+  myWorklogs?: ReadonlyArray<TimeWorklog | null> | null;
 }
 
 // Card fields the time math reads. Sprint dates are unknown: a malformed value is treated as no date.
@@ -43,6 +48,8 @@ export interface TimeCard {
   analyzed?: boolean;
   analyzerSize?: string | null;
   since?: string | null;
+  // The current user's Jira worklogs since Monday; with the phases' worklogs they cut the draft.
+  myWorklogs?: ReadonlyArray<TimeWorklog | null> | null;
   // Danger flags from outside the time math (a failed Jira write), shown on the same chip.
   flags?: ReadonlyArray<Flag | null> | null;
 }
@@ -122,6 +129,7 @@ const HOURS_PER_DAY = 5.6; // 8h × 70%
 const SIZE_HOURS: Readonly<Record<string, number>> = { S: 4, M: 8, L: 16 };
 const WEEKDAY_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const WORKLOG_MARKER_RE = /wm:[0-9a-f]{8}/g;
 const isDate = (s: unknown): s is string => typeof s === 'string' && DATE_RE.test(s);
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -174,6 +182,34 @@ function phaseSum(phases: readonly TimePhase[], pick: (p: TimePhase) => number |
     sum = (sum ?? 0) + v;
   }
   return sum;
+}
+
+// The current user's Jira worklogs of a card: its own plus every phase sub-task's.
+export function cardWorklogs(card: TimeCard): TimeWorklog[] {
+  const out: TimeWorklog[] = [];
+  for (const w of card.myWorklogs ?? []) if (w) out.push(w);
+  for (const p of phaseItems(card)) for (const w of p.myWorklogs ?? []) if (w) out.push(w);
+  return out;
+}
+
+// Local started day of a Jira worklog; null when Jira sent a time that does not parse.
+function worklogDate(w: TimeWorklog): string | null {
+  const d = new Date(w.started);
+  return Number.isNaN(d.getTime()) ? null : localDate(d);
+}
+
+// Minutes already logged on Jira for `date` over the given worklogs.
+export function jiraMinutes(logs: ReadonlyArray<TimeWorklog>, date: string): number {
+  let sum = 0;
+  for (const w of logs) if (Number.isFinite(w.minutes) && worklogDate(w) === date) sum += w.minutes;
+  return sum;
+}
+
+// Dedupe markers `wm:<8 hex>` in the Jira comments: those board worklogs reached Jira already.
+function jiraMarkers(logs: ReadonlyArray<TimeWorklog>): Set<string> {
+  const out = new Set<string>();
+  for (const w of logs) for (const m of (w.comment ?? '').matchAll(WORKLOG_MARKER_RE)) out.add(m[0]);
+  return out;
 }
 
 export type CardTotals = { oe: number | null; remaining: number | null; logged: number | null };
@@ -286,13 +322,37 @@ export function timeBadge(card: TimeCard, { today, daysOff = [], calib = {} }: {
   return { text, label, level: flags[0]?.level ?? 'plain', flags };
 }
 
-export function capacity(cards: readonly TimeCard[], { today, daysOff = [] }: { today: string; daysOff?: readonly string[] }) {
+export function capacity(
+  cards: readonly TimeCard[],
+  { today, daysOff = [], events = [], failedIds = new Set<string>() }: {
+    today: string;
+    daysOff?: readonly string[];
+    // Board worklogs still waiting for their sync; a queued one is not in Jira yet, so it still counts.
+    events?: ReadonlyArray<TimeEvent | null>;
+    failedIds?: ReadonlySet<string>;
+  },
+) {
   const week = weekOf(today);
   const friday = addDays(week, 4);
   const sum = (list: readonly TimeCard[], f: 'oe' | 'logged' | 'remaining') => list.reduce((a, c) => a + (cardTotals(c)[f] ?? 0), 0);
   const hours = round1((5 - daysOff.length) * HOURS_PER_DAY);
   const committed = round1(sum(cards, 'oe'));
-  const logged = round1(sum(cards, 'logged'));
+  // "Đã log tuần này": my Jira worklogs of the week, plus the board's queued ones Jira does not have yet.
+  const weekDates = new Set(weekDays(week));
+  const jira = cards.flatMap(cardWorklogs);
+  let minutes = 0;
+  for (const w of jira) {
+    const d = worklogDate(w);
+    if (d && weekDates.has(d) && Number.isFinite(w.minutes)) minutes += w.minutes;
+  }
+  const inJira = jiraMarkers(jira);
+  for (const ev of events) {
+    if (!ev || ev.event !== 'worklog' || typeof ev.date !== 'string' || !weekDates.has(ev.date)) continue;
+    if (typeof ev.outboxId === 'string' && failedIds.has(ev.outboxId)) continue;
+    if (typeof ev.marker === 'string' && inJira.has(ev.marker)) continue;
+    minutes += Number(ev.minutes) || 0;
+  }
+  const logged = round1(minutes / 60);
   const remaining = round1(sum(cards.filter((c) => c.column !== 'done'), 'remaining'));
   const left = round1(workingDays(today > week ? today : week, friday, daysOff) * HOURS_PER_DAY);
   const warnings: string[] = [];
@@ -333,9 +393,16 @@ const GAP_MS = 30 * 60e3; // shortcut: fixed 30-min gap, make it configurable if
 type TimedEvent = TimeEvent & { ts: string };
 const isTimed = (ev: TimeEvent | null): ev is TimedEvent => !!ev && Number.isFinite(Date.parse(ev.ts ?? ''));
 
-// Draft hours for (key, date): sum of event gaps ≤ 30 min, minus what the board already logged that day.
+// Draft hours for (key, date): sum of event gaps ≤ 30 min, minus what is already logged that day on Jira — the
+// user's worklogs on the card and its sub-tasks — and the board worklogs Jira does not have yet (no marker).
 // A worklog whose outbox line failed (and is not retried) did not reach Jira: its minutes stay in the draft.
-export function draftHours(events: ReadonlyArray<TimeEvent | null>, key: string, date: string, failedIds: ReadonlySet<string> = new Set()): { hours: number; started: string | null } {
+export function draftHours(
+  events: ReadonlyArray<TimeEvent | null>,
+  key: string,
+  date: string,
+  failedIds: ReadonlySet<string> = new Set(),
+  jiraLogs: ReadonlyArray<TimeWorklog> = [],
+): { hours: number; started: string | null } {
   const onDay = (ev: TimeEvent | null): ev is TimedEvent => isTimed(ev) && ev.task === key && localDate(new Date(ev.ts)) === date;
   const counted = events.filter((ev): ev is TimedEvent => onDay(ev) && ev.event !== 'worklog').sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
   const failedLog = (ev: TimeEvent) => typeof ev.outboxId === 'string' && failedIds.has(ev.outboxId);
@@ -347,7 +414,10 @@ export function draftHours(events: ReadonlyArray<TimeEvent | null>, key: string,
     if (prevAt !== undefined && at - prevAt <= GAP_MS) worked += at - prevAt;
     prevAt = at;
   }
-  const already = logs.reduce((a, ev) => a + (Number(ev.minutes) || 0), 0);
+  // Jira counts its worklog; a board event whose marker is already there would subtract the same time twice.
+  const inJira = jiraMarkers(jiraLogs);
+  const queued = logs.filter((ev) => typeof ev.marker !== 'string' || !inJira.has(ev.marker));
+  const already = jiraMinutes(jiraLogs, date) + queued.reduce((a, ev) => a + (Number(ev.minutes) || 0), 0);
   const hours = Math.round(Math.max(0, worked / 3.6e6 - already / 60) * 4) / 4;
   const lastLog = logs.filter(isTimed).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).pop();
   let started: string | null = counted[0]?.ts ?? null;
@@ -364,14 +434,22 @@ export interface DayDraft {
   title: string;
   hours: number;
   started: string | null;
+  // Hours already on Jira for that day over the card and its phase sub-tasks.
+  jiraHours: number;
 }
 
 // The day's draft per sprint card (cards = the board's), only cards with hours; earliest start first.
-export function dayDrafts(events: ReadonlyArray<TimeEvent | null>, date: string, cards: ReadonlyArray<{ key: string; title: string }>, failedIds: ReadonlySet<string> = new Set()): DayDraft[] {
+export function dayDrafts(
+  events: ReadonlyArray<TimeEvent | null>,
+  date: string,
+  cards: ReadonlyArray<TimeCard & { key: string; title: string }>,
+  failedIds: ReadonlySet<string> = new Set(),
+): DayDraft[] {
   const items: DayDraft[] = [];
   for (const c of cards) {
-    const { hours, started } = draftHours(events, c.key, date, failedIds);
-    if (hours > 0) items.push({ key: c.key, title: c.title, hours, started });
+    const jira = cardWorklogs(c);
+    const { hours, started } = draftHours(events, c.key, date, failedIds, jira);
+    if (hours > 0) items.push({ key: c.key, title: c.title, hours, started, jiraHours: round1(jiraMinutes(jira, date) / 60) });
   }
   return items.sort((a, b) => Date.parse(a.started ?? '') - Date.parse(b.started ?? ''));
 }

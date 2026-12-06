@@ -146,6 +146,11 @@ function LogDayBody({ onClose }: { onClose: () => void }) {
                   <div className="text-sm font-semibold">{item.key}</div>
                   <div className="truncate text-xs text-muted">{item.title}</div>
                 </div>
+                {item.jiraHours > 0 && (
+                  <span className="text-xs text-muted" title="Đã log trên Jira ngày này" aria-label={`Đã log trên Jira ${item.key}`}>
+                    {`Jira ${fmtH(item.jiraHours)}`}
+                  </span>
+                )}
                 <input
                   type="number"
                   step="0.25"

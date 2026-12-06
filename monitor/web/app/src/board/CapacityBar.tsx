@@ -25,7 +25,7 @@ export function CapacityBar({ cap }: { cap: Capacity }) {
             <b>{`${cap.committed}h`}</b>
             {` / ${rawHours}h tuần này`}
           </span>
-          <span className="text-muted">{`đã log ${cap.logged}h`}</span>
+          <span className="text-muted">{`đã log tuần này ${cap.logged}h`}</span>
         </span>
         {warn && (
           <span
@@ -50,7 +50,7 @@ export function CapacityBar({ cap }: { cap: Capacity }) {
             </span>
           ))}
           <p className="text-xs text-muted">
-            {`OE ${cap.committed}h / ${cap.hours}h · đã log ${cap.logged}h · còn ${cap.remaining}h / còn lại tuần ${cap.left}h`}
+            {`OE ${cap.committed}h / ${cap.hours}h · đã log tuần này ${cap.logged}h · còn ${cap.remaining}h / còn lại tuần ${cap.left}h`}
           </p>
           <DaysOff cap={cap} />
         </Popover.Content>

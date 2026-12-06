@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { restAdapter, mockAdapter, adapterFromEnv, toRaw } from '../src/jira/index.ts';
 import { classify } from '../src/board/board.ts';
+import { localDate, mondayOnOrBefore } from '../src/board/time.ts';
 import type { AgentAdapter } from '../src/jira/agent.ts';
 
 const cfg = { base: 'https://acme.atlassian.net/', email: 'me@acme.com', token: 't0k', boardId: '42' };
@@ -39,6 +40,8 @@ test('rest adapter: active sprint, paginated issues, raw mapping, basic auth', a
   const calls = stubFetch([
     [/\/board\/42\/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'Sprint 48', startDate: '2026-11-30', endDate: '2026-12-06' }] })],
     [/\/sprint\/7\/issue/, page],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
   ]);
   const { sprint, issues } = await restAdapter(cfg).getSprint();
   assert.equal(sprint!.name, 'Sprint 48');
@@ -58,6 +61,8 @@ test('rest adapter: time fields fetched and mapped, custom start field', async (
   const routes = (startField: string): [RegExp, (url: string) => unknown][] => [
     [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
     [/\/sprint\/7\/issue/, () => timed(startField)],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
   ];
   let calls = stubFetch(routes('customfield_10015'));
   let { issues } = await restAdapter(cfg).getSprint();
@@ -75,6 +80,50 @@ test('rest adapter: time fields fetched and mapped, custom start field', async (
   ({ issues } = await adapterFromEnv(env).getSprint());
   assert.match(calls[1]!.url!, /customfield_77/);
   assert.equal(issues[0]!.start, '2026-11-30');
+});
+
+test('rest getSprint: myWorklogs = my worklogs since local Monday; other authors and older worklogs ignored', async () => {
+  const monday = mondayOnOrBefore(localDate(new Date()));
+  const since = new Date(`${monday}T00:00:00`).getTime();
+  const mine = new Date(since + 3 * 3600e3).toISOString();
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 1, issues: [issue('ABC-1', 'T', false, 'indeterminate')] })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({
+      total: 3,
+      worklogs: [
+        { author: { accountId: 'me' }, started: mine, timeSpentSeconds: 7200, comment: 'did it' },
+        { author: { accountId: 'other' }, started: mine, timeSpentSeconds: 3600, comment: 'not mine' },
+        { author: { accountId: 'me' }, started: new Date(since - 3600e3).toISOString(), timeSpentSeconds: 600 },
+      ],
+    })],
+  ]);
+  const { issues } = await restAdapter(cfg).getSprint();
+  assert.deepEqual(issues[0]!.myWorklogs, [{ started: mine, minutes: 120, comment: 'did it' }]);
+  const worklogUrls = calls.filter((c) => c.url.includes('/worklog?')).map((c) => c.url);
+  assert.deepEqual(worklogUrls, [`https://acme.atlassian.net/rest/api/3/issue/ABC-1/worklog?startedAfter=${since}&startAt=0&maxResults=100`]);
+  assert.equal(calls.filter((c) => c.url.endsWith('/myself')).length, 1, 'one /myself for the read');
+});
+
+test('rest getSprint: at most 4 worklog reads in flight', async () => {
+  const issues = Array.from({ length: 9 }, (_, i) => issue(`ABC-${i + 1}`, `T${i + 1}`, false, 'new'));
+  let inFlight = 0;
+  let peak = 0;
+  fakeFetch(async (url, opts) => {
+    if (url.includes('/worklog?')) {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      return { ok: true, status: 200, json: async () => ({ worklogs: [], total: 0 }) };
+    }
+    const body = /\/myself$/.test(url) ? { accountId: 'me' } : /sprint\?state=active/.test(url) ? { values: [{ id: 7, name: 'S' }] } : { total: 9, issues };
+    return { ok: true, status: 200, json: async () => body };
+  });
+  await restAdapter(cfg).getSprint();
+  assert.ok(peak > 1, 'reads run in parallel');
+  assert.ok(peak <= 4, `peak ${peak} > 4`);
 });
 
 test('rest adapter: no active sprint and HTTP errors', async () => {

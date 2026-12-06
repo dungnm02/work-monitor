@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import type { Card } from '../../../shared/src/state.ts';
 import { canMove } from '../board/board.ts';
-import { DATE_RE, dayDrafts, draftHours, jiraStarted, localDate, logDates } from '../board/time.ts';
+import { cardWorklogs, DATE_RE, dayDrafts, draftHours, jiraStarted, localDate, logDates } from '../board/time.ts';
 import { appendEvent, readEvents } from '../../../lib/events.js';
 import { KEY_RE } from '../runner/actions.ts';
 import { DATE_REASON, HOURS_REASON, KEY_REASON, MoveBody, OutboxBody, REMAINING_REASON, SUB_TASK_REASON, TransitionBody, WorklogBody } from '../../../shared/src/api.ts';
@@ -54,7 +54,7 @@ async function logWork(ctx: Ctx, b: WorklogBody): Promise<[number, unknown]> {
   }
   const comment = (b.comment || '').trim();
   if (comment.length > COMMENT_MAX) return [400, { ok: false, reason: 'Comment dài quá 4000 ký tự' }];
-  const draft = draftHours(readEvents(config.eventsPath), b.key, b.date, monitor.failedOutboxIds());
+  const draft = draftHours(readEvents(config.eventsPath), b.key, b.date, monitor.failedOutboxIds(), cardWorklogs(t.card));
   // No events: 09:00 that day, but never in the future (Jira's handling of a future start is unverified).
   const started = jiraStarted(draft.started ? new Date(draft.started) : new Date(Math.min(new Date(`${b.date}T09:00:00`).getTime(), Date.now())));
   // Marker from what is being logged: pressing Log again after a lost reply (502) makes the same marker, so the adapter
@@ -141,7 +141,7 @@ export const jiraRoutes: Route[] = [
     const date = url.searchParams.get('date') || localDate(new Date());
     const t = worklogTarget(ctx, key, date);
     if ('reason' in t) return send(res, 400, { ok: false, reason: t.reason });
-    const { hours, started } = draftHours(readEvents(config.eventsPath), key, date, monitor.failedOutboxIds());
+    const { hours, started } = draftHours(readEvents(config.eventsPath), key, date, monitor.failedOutboxIds(), cardWorklogs(t.card));
     const { oe, logged, loggedTotal, remaining } = t.card;
     const { targets, target } = worklogTargets(t.card);
     return send(res, 200, { ok: true, key, date, dates: t.dates, hours, started, oe, logged, loggedTotal, remaining, targets, target });

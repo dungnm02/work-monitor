@@ -14,6 +14,13 @@ const WIP_COLUMNS = new Set<string>(['ai', 'you', 'doing']);
 
 export type StatusCategory = 'new' | 'indeterminate' | 'done';
 
+// One worklog of the current user, as Jira returns it: `started` keeps Jira's offset.
+export interface MyWorklog {
+  started: string;
+  minutes: number;
+  comment?: string;
+}
+
 // Raw issue from a Jira adapter (jira/index.ts): time fields in seconds, dates 'YYYY-MM-DD'.
 export interface RawIssue {
   key: string;
@@ -29,6 +36,8 @@ export interface RawIssue {
   loggedTotal?: number | null;
   due?: string | null;
   start?: string | null;
+  // The current user's worklogs since Monday (local): Jira is the source of truth for what is already logged.
+  myWorklogs?: MyWorklog[] | null;
 }
 
 export interface Sprint {
@@ -408,6 +417,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
       remaining: hours(issue.remaining),
       logged: hours(issue.logged),
       loggedTotal: hours(issue.loggedTotal),
+      ...(issue.myWorklogs?.length ? { myWorklogs: issue.myWorklogs } : {}),
       due: issue.due || null,
       start: issue.start || null,
       analyzerSize: analyzerSize.get(issue.key)?.size ?? null,
@@ -434,6 +444,7 @@ function phaseList(subs: PhaseSub[], phaseDefs: PhaseDef[], { jiraBase, hours }:
       oe: hours(issue.oe),
       remaining: hours(issue.remaining),
       logged: hours(issue.logged),
+      ...(issue.myWorklogs?.length ? { myWorklogs: issue.myWorklogs } : {}),
     }));
 }
 

@@ -253,7 +253,7 @@ interface IssueTracker {
 - Adapter: `jira/{rest,script,agent,mock}.ts`; `jira/index.ts` vẫn là factory `adapterFromConfig(cfg)`, composition root gọi nó. Object adapter hiện trả `JiraAdapter` (`name` thay `kind`, `sync(): boolean`); port `IssueTracker` chưa được gắn đầy đủ — xem mục 7.
 - `getIssueContext` chỉ trả phần Jira (description, comment); trang link do `DocSource` lấy (mục 4.4 và docs/11 mục 4.2).
 - `agentAccess()` quyết định grant và câu prompt của runner: `context-files` = đọc `context/`; `tools` = grant MCP chỉ đọc; `none` = không có tool tracker.
-- `RawIssue` (trong `board/board.ts`) là hình dạng trung tính: `key, summary, subtask, statusCategory, parentKey, url, description, oe, remaining, logged, loggedTotal, due, start`. Thời gian tính bằng giây, ngày dạng `YYYY-MM-DD`.
+- `RawIssue` (trong `board/board.ts`) là hình dạng trung tính: `key, summary, subtask, statusCategory, parentKey, url, description, oe, remaining, logged, loggedTotal, due, start, myWorklogs`. Thời gian tính bằng giây, ngày dạng `YYYY-MM-DD`. `myWorklogs` là worklog của chính người dùng từ thứ Hai tuần này (`{ started, minutes, comment? }[]`, không bắt buộc): Jira là nguồn sự thật cho giờ đã log.
 - Contract dạng lệnh cho `script`: [08](08-jira-scripts.md).
 
 ### 5.2 `AgentCli` — `server/src/ports/agent-cli.ts`

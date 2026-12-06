@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StepCard } from '../../shared/src/time.ts';
 import {
-  calibration, capacity, cardTotals, dayDrafts, daysOffFor, draftHours, estimateReport, failedOutboxIds, jiraStarted, localDate, logDates,
+  calibration, capacity, cardTotals, cardWorklogs, dayDrafts, daysOffFor, draftHours, estimateReport, failedOutboxIds, jiraStarted, localDate, logDates,
   mondayOnOrBefore, openFailures, shouldPrompt, stepEnded, timeBadge, type TimeBadge, type TimeCard, type TimeEvent, validDaysOff,
   weekDays, weekOf, workingDays,
 } from '../src/board/time.ts';
@@ -107,14 +107,14 @@ test('timeBadge: priority order and level = worst', () => {
   assert.equal(b.label, 'OE 8h · hạn T2 · quá hạn');
 });
 
-test('capacity: totals, Done counted in committed/logged but not remaining', () => {
+test('capacity: OE and remaining totals; Done counts in committed only; logged = this week on Jira', () => {
   const cards = [
     { column: 'doing', oe: 8, logged: 2, remaining: 6 },
     { column: 'done', oe: 4, logged: 4, remaining: 3 },
     { column: 'todo', oe: null, logged: null, remaining: null },
   ];
   const c = capacity(cards, { today: MON, daysOff: [] });
-  assert.deepEqual(c, { week: MON, daysOff: [], hours: 28, committed: 12, logged: 6, remaining: 6, left: 28, warnings: [] });
+  assert.deepEqual(c, { week: MON, daysOff: [], hours: 28, committed: 12, logged: 0, remaining: 6, left: 28, warnings: [] });
 });
 
 test('capacity: both warnings, days off, today mid-week', () => {
@@ -131,6 +131,29 @@ test('capacity: Sunday → next week, full week left, warning only above 28h', (
   assert.equal(at(28).left, 28);
   assert.deepEqual(at(28).warnings, []);
   assert.deepEqual(at(28.1).warnings, ['Còn lại vượt capacity còn lại tuần này']);
+});
+
+// A Jira worklog `started` on a local day of the test week (December 2026).
+const startedAt = (day: number, h = 9, min = 0) => new Date(2026, 11, day, h, min).toISOString();
+
+test('capacity: "đã log tuần này" = my Jira worklogs of the week (card + sub-tasks) + queued board logs, once', () => {
+  const queued: TimeEvent = { event: 'worklog', task: 'A-1', date: '2026-12-03', minutes: 30, marker: 'wm:aaaaaaaa' };
+  const failed: TimeEvent = { event: 'worklog', task: 'A-1', date: '2026-12-03', minutes: 45, marker: 'wm:bbbbbbbb', outboxId: 'o1' };
+  const lastWeek: TimeEvent = { event: 'worklog', task: 'A-1', date: '2026-11-27', minutes: 60 };
+  const cards = [{
+    column: 'doing', oe: 10, remaining: 4,
+    myWorklogs: [{ started: startedAt(2), minutes: 60 }],
+    phases: [{ oe: 6, remaining: 2, myWorklogs: [{ started: startedAt(1), minutes: 120 }] }],
+  }];
+  const c = capacity(cards, { today: '2026-12-03', daysOff: [], events: [queued, failed, lastWeek], failedIds: new Set(['o1']) });
+  assert.equal(c.logged, 3.5, '3h on Jira + 0.5h queued; the failed line and last week stay out');
+
+  const synced = [{
+    column: 'doing', oe: 10, remaining: 4,
+    myWorklogs: [{ started: startedAt(2), minutes: 60 }, { started: startedAt(3), minutes: 30, comment: 'did it [wm:aaaaaaaa]' }],
+    phases: [{ oe: 6, remaining: 2, myWorklogs: [{ started: startedAt(1), minutes: 120 }] }],
+  }];
+  assert.equal(capacity(synced, { today: '2026-12-03', daysOff: [], events: [queued] }).logged, 3.5, 'the marker is in Jira: still once');
 });
 
 test('daysOffFor: newest event for the week wins, other weeks ignored', () => {
@@ -224,6 +247,24 @@ test('draftHours: a failed outbox worklog is not subtracted; a retried one is, a
   assert.equal(draftHours([...base, { ...log, outboxId: undefined }], 'A-1', DAY, new Set(['o1'])).hours, 0.5, 'rest/script events have no id → unaffected');
 });
 
+test('draftHours: my Jira worklogs on the card and its sub-tasks cut the draft, never below 0', () => {
+  const base = [0, 30, 60, 90, 120, 150, 180].map((m) => ev('A-1', at(9 + Math.floor(m / 60), m % 60))); // 3h
+  assert.equal(draftHours(base, 'A-1', DAY).hours, 3, 'no Jira worklog: the full 3h');
+  const card = { key: 'A-1', title: 'Alpha', phases: [{ myWorklogs: [{ started: at(9, 15), minutes: 120 }] }] } satisfies TimeCard;
+  assert.equal(draftHours(base, 'A-1', DAY, new Set(), cardWorklogs(card)).hours, 1, '2h logged by hand on a sub-task');
+  assert.equal(draftHours(base, 'A-1', DAY, new Set(), [{ started: at(11, 0, 0, 24), minutes: 120 }]).hours, 3, 'a worklog of another day is ignored');
+  assert.equal(draftHours(base, 'A-1', DAY, new Set(), [{ started: at(9, 15), minutes: 300 }]).hours, 0, 'never below 0');
+  assert.deepEqual(dayDrafts(base, DAY, [card]), [{ key: 'A-1', title: 'Alpha', hours: 1, started: at(9, 0), jiraHours: 2 }], 'the day row shows what Jira has');
+});
+
+test('draftHours: a board worklog counts once — queued now, in Jira after the sync', () => {
+  const base = [0, 30, 60, 90, 120].map((m) => ev('A-1', at(9 + Math.floor(m / 60), m % 60))); // 2h
+  const log: TimeEvent = { ts: at(11, 5), task: 'A-1', event: 'worklog', date: DAY, minutes: 60, marker: 'wm:aaaaaaaa' };
+  assert.equal(draftHours([...base, log], 'A-1', DAY).hours, 1, 'queued: the board event subtracts its hour');
+  const inJira = [{ started: at(11, 0), minutes: 60, comment: 'did it [wm:aaaaaaaa]' }];
+  assert.equal(draftHours([...base, log], 'A-1', DAY, new Set(), inJira).hours, 1, 'synced: Jira has it, the event is skipped');
+});
+
 test('openFailures: dismissed and retried lines are no longer shown', () => {
   const failures = [{ id: 'o1' }, { id: 'o2' }, { id: 'o3' }];
   assert.deepEqual(openFailures(failures, [null, { event: 'stop' }, { event: 'outbox-dismiss', id: 'o1' }, { event: 'outbox-retry', id: 'o2', newId: 'o4' }]), [{ id: 'o3' }]);
@@ -246,8 +287,8 @@ test('dayDrafts: only the given cards with hours, earliest start first', () => {
   const evs = [ev('A-1', at(10, 0)), ev('A-1', at(10, 30)), ev('B-1', at(9, 0)), ev('B-1', at(9, 15)), ev('C-1', at(11, 0)), ev('X-9', at(8, 0)), ev('X-9', at(8, 30))];
   const cards = [{ key: 'A-1', title: 'Alpha' }, { key: 'B-1', title: 'Beta' }, { key: 'C-1', title: 'Gamma' }];
   assert.deepEqual(dayDrafts(evs, DAY, cards), [
-    { key: 'B-1', title: 'Beta', hours: 0.25, started: at(9, 0) },
-    { key: 'A-1', title: 'Alpha', hours: 0.5, started: at(10, 0) },
+    { key: 'B-1', title: 'Beta', hours: 0.25, started: at(9, 0), jiraHours: 0 },
+    { key: 'A-1', title: 'Alpha', hours: 0.5, started: at(10, 0), jiraHours: 0 },
   ], 'C-1 has no gap → 0 hours, X-9 is not on the board');
   assert.deepEqual(dayDrafts(evs, '2026-11-24', cards), []);
 });
@@ -404,7 +445,7 @@ test('flag missing-oe: a partial OE names the phase; all missing keeps the hint'
   assert.equal(all.flags.find((f) => f.id === 'missing-oe')?.text, 'thiếu OE (gợi ý ~8h)');
 });
 
-test('capacity: sums the phase sub-tasks; Done still counts in committed/logged only', () => {
+test('capacity: sums the phase sub-tasks for OE and remaining', () => {
   const c = capacity([
     {
       column: 'doing', oe: 99, remaining: 99, logged: 99,
@@ -412,7 +453,7 @@ test('capacity: sums the phase sub-tasks; Done still counts in committed/logged 
     },
     { column: 'done', oe: 1, logged: 1 },
   ], { today: MON, daysOff: [] });
-  assert.deepEqual([c.committed, c.logged, c.remaining], [7, 4, 3]);
+  assert.deepEqual([c.committed, c.remaining], [7, 3]);
 });
 
 test('timeBadge: "Done chưa log" reads the phases too', () => {
