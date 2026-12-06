@@ -1,0 +1,142 @@
+// Architecture test for the service ports (docs/11-external-services.md section 7).
+// It reads every .ts under server/src and flags the imports and service-specific strings that the
+// port/adapter split forbids. Known violations are allow-listed below; every later step deletes its own
+// entries. An entry that no longer occurs fails the test, so the list cannot go stale.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC_DIR = fileURLToPath(new URL('../src', import.meta.url));
+const MONITOR_DIR = fileURLToPath(new URL('../..', import.meta.url));
+
+type Rule =
+  | 'adapter-import' // services/<port>/ importing anything but its port, process.ts, shared/ or Node
+  | 'core-imports-adapter' // core importing services/<port>/
+  | 'harness-import' // outside services/agent-cli/ importing lib/harnesses/
+  | 'mcp-syntax' // "mcp__" outside the agent CLI adapter
+  | 'jira-rest-api' // "/rest/api" outside the issue tracker adapter
+  | 'confluence-api' // "/wiki/rest" outside the doc source adapter
+  | 'gh-command' // the gh command outside the code host adapter
+  | 'nvim' // the nvim command outside the editor adapter
+  | 'git-exec'; // spawning git outside the vcs adapter
+
+// Violations as of S0. S1 fixes mcp-syntax; S2 confluence-api; S3 harness-import; S4 git-exec; S5 nvim.
+const KNOWN: { file: string; rule: Rule }[] = [
+  { file: 'jira/rest.ts', rule: 'confluence-api' },
+  { file: 'jira/rest.ts', rule: 'jira-rest-api' },
+  { file: 'agents/pr-branch.ts', rule: 'git-exec' },
+  { file: 'docs/doc-history.ts', rule: 'git-exec' },
+  { file: 'runner/git.ts', rule: 'git-exec' },
+  { file: 'runner/worktree.ts', rule: 'git-exec' },
+  { file: 'agents/agents.ts', rule: 'harness-import' },
+  { file: 'jira/agent.ts', rule: 'harness-import' },
+  { file: 'monitor.ts', rule: 'harness-import' },
+  { file: 'runner/index.ts', rule: 'harness-import' },
+  { file: 'runner/sessions.ts', rule: 'harness-import' },
+  { file: 'runner/usage.ts', rule: 'harness-import' },
+  { file: 'jira/agent.ts', rule: 'mcp-syntax' },
+];
+
+// Service strings a port may name as a type (kind: 'gh' | 'nvim'): only the adapter may use them as commands.
+const STRING_RULES: { rule: Rule; re: RegExp; adapterDir: string }[] = [
+  { rule: 'mcp-syntax', re: /mcp__/, adapterDir: 'server/src/services/agent-cli/' },
+  { rule: 'jira-rest-api', re: /\/rest\/api/, adapterDir: 'server/src/services/issue-tracker/' },
+  { rule: 'confluence-api', re: /\/wiki\/rest/, adapterDir: 'server/src/services/doc-source/' },
+  { rule: 'gh-command', re: /(['"])gh\1/, adapterDir: 'server/src/services/code-host/' },
+  { rule: 'nvim', re: /nvim/, adapterDir: 'server/src/services/editor/' },
+  { rule: 'git-exec', re: /(?:execFile|execFileSync|spawn)\(\s*['"]git['"]/, adapterDir: 'server/src/services/vcs/' },
+];
+
+const IMPORT_RE = /^\s*import\b[^\n]*?\bfrom\s+['"]([^'"]+)['"]/gm;
+const ADAPTER_DIR_RE = /^server\/src\/services\/([^/]+)\//;
+
+interface SourceFile {
+  srcRel: string; // relative to server/src, for messages
+  monitorRel: string; // relative to monitor/, for path rules
+  text: string;
+}
+
+const posix = (p: string): string => p.split(path.sep).join('/');
+
+function readSources(): SourceFile[] {
+  const out: SourceFile[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.endsWith('.ts')) {
+        out.push({
+          srcRel: posix(path.relative(SRC_DIR, full)),
+          monitorRel: posix(path.relative(MONITOR_DIR, full)),
+          text: fs.readFileSync(full, 'utf8'),
+        });
+      }
+    }
+  };
+  walk(SRC_DIR);
+  return out;
+}
+
+// A relative import resolved from monitor/: node builtins and bare packages have no target.
+function importTarget(file: SourceFile, spec: string): string | null {
+  if (!spec.startsWith('.')) return null;
+  return posix(path.relative(MONITOR_DIR, path.resolve(path.dirname(path.join(SRC_DIR, file.srcRel)), spec)));
+}
+
+function importsOf(text: string): string[] {
+  return [...text.matchAll(IMPORT_RE)].map((m) => m[1] ?? '');
+}
+
+function violations(files: SourceFile[]): { file: string; rule: Rule }[] {
+  const found = new Map<string, { file: string; rule: Rule }>();
+  const flag = (rule: Rule, file: string): void => {
+    found.set(`${file}|${rule}`, { file, rule });
+  };
+
+  for (const file of files) {
+    const portDir = ADAPTER_DIR_RE.exec(file.monitorRel)?.[1] ?? null;
+    for (const spec of importsOf(file.text)) {
+      const target = importTarget(file, spec);
+      // services/<port>/: own port, the shared process helper, shared/, Node — plus own-dir helpers
+      // and (agent-cli only) the lib/harnesses adapters it wraps.
+      if (portDir) {
+        const allowed = spec.startsWith('node:')
+          || (target !== null && (
+            target.startsWith('server/src/ports/')
+            || target === 'server/src/services/process.ts'
+            || target.startsWith('shared/')
+            || target.startsWith(`server/src/services/${portDir}/`)
+            || (portDir === 'agent-cli' && target.startsWith('lib/harnesses/'))
+          ));
+        if (!allowed) flag('adapter-import', file.srcRel);
+      }
+      if (target?.startsWith('server/src/services/') && !file.monitorRel.startsWith('server/src/services/')) {
+        flag('core-imports-adapter', file.srcRel);
+      }
+      if (target?.startsWith('lib/harnesses/') && !file.monitorRel.startsWith('server/src/services/agent-cli/')) {
+        flag('harness-import', file.srcRel);
+      }
+    }
+    for (const { rule, re, adapterDir } of STRING_RULES) {
+      if (file.monitorRel.startsWith('server/src/ports/') || file.monitorRel.startsWith(adapterDir)) continue;
+      if (re.test(file.text)) flag(rule, file.srcRel);
+    }
+  }
+  return [...found.values()];
+}
+
+test('architecture: no adapter imports another service, the core only uses ports, service strings stay in their adapter', () => {
+  const actual = violations(readSources());
+  const key = (v: { file: string; rule: Rule }): string => `${v.file}|${v.rule}`;
+  const known = new Set(KNOWN.map(key));
+  const seen = new Set(actual.map(key));
+
+  const added = actual.filter((v) => !known.has(key(v)));
+  const stale = KNOWN.filter((v) => !seen.has(key(v)));
+  const format = (list: { file: string; rule: Rule }[]): string => list.map((v) => `\n  ${v.rule}: ${v.file}`).join('');
+
+  assert.equal(added.length, 0, `new architecture violations:${format(added)}`);
+  assert.equal(stale.length, 0, `stale KNOWN entries (the violation is gone; delete the entry):${format(stale)}`);
+});
