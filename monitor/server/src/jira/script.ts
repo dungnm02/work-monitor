@@ -1,8 +1,10 @@
 // Script Jira adapter: the client writes three commands (sprint, worklog, transition) and this adapter runs them.
 // Contract: docs/08-jira-scripts.md. Design: docs/superpowers/specs/2026-12-01-jira-script-adapter-design.md
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import type { ContextComment } from '../context/task-context.ts';
+import type { IssueContext } from '../ports/issue-tracker.ts';
 import { normaliseIssues } from './agent.ts';
-import type { AdapterContext, JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
+import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
 
 const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_ERROR_CHARS = 300;
@@ -71,6 +73,8 @@ function parseJson(out: string): unknown {
 export function scriptAdapter({ sprint, worklog, transition, context, timeoutMs = DEFAULT_TIMEOUT_MS }: ScriptConfig = {}): JiraAdapter {
   const adapter: JiraAdapter = {
     name: 'script',
+    // With a context command the board saves the tracker context; without one the agent has no tracker access at all.
+    agentAccess: () => (context ? { via: 'context-files' } : { via: 'none' }),
     async getSprint(): Promise<SprintData> {
       const out = await run(sprint, 'JIRA_SCRIPT_SPRINT', {}, timeoutMs);
       const data = parseJson(out) as { sprint?: SprintData['sprint']; issues?: unknown } | null;
@@ -92,12 +96,15 @@ export function scriptAdapter({ sprint, worklog, transition, context, timeoutMs 
   };
   // Optional: only with JIRA_SCRIPT_CONTEXT. Without it the board does not fetch context (no error).
   if (context) {
-    adapter.getContext = async (key: string): Promise<AdapterContext> => {
+    adapter.getIssueContext = async (key: string): Promise<IssueContext> => {
       const out = await run(context, 'JIRA_SCRIPT_CONTEXT', { key }, timeoutMs);
       const data = parseJson(out) as { description?: unknown; comments?: unknown; pages?: unknown } | null;
+      if (data && typeof data === 'object' && !Array.isArray(data) && 'pages' in data) {
+        throw new Error('Script context: "pages" đã chuyển sang DOCS_SCRIPT_PAGE (docs/08 mục 4)');
+      }
       const descOk = typeof data?.description === 'string' || data?.description === null;
-      if (!data || !descOk || !Array.isArray(data.comments) || !Array.isArray(data.pages)) throw new Error('Script context trả về sai định dạng');
-      return { description: data.description as string | null, comments: data.comments, pages: data.pages };
+      if (!data || !descOk || !Array.isArray(data.comments)) throw new Error('Script context trả về sai định dạng');
+      return { description: data.description as string | null, comments: data.comments as ContextComment[] };
     };
   }
   return adapter;

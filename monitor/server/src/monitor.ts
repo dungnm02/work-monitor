@@ -1,13 +1,17 @@
 // The board's live state: the Jira sprint, the agent runner, the task context cache, and the last computed board.
 import type { ServerResponse } from 'node:http';
-import { HARNESSES, harnessNames } from '../../lib/harnesses/index.js';
 import { declPath, declSummary, readDeclarations } from '../../lib/harness-decl.js';
 import { appendEvent, readEvents } from '../../lib/events.js';
 import { buildBoard, stallInfo, type BoardEvent, type Card } from './board/board.ts';
 import { calibration, capacity, daysOffFor, localDate, timeBadge, weekOf } from './board/time.ts';
 import type { Config } from './config.ts';
 import { agentDocs } from './docs/agent-docs.ts';
-import { adapterFromConfig, type JiraAdapter, type SprintData } from './jira/index.ts';
+import type { JiraAdapter, SprintData } from './jira/index.ts';
+import type { AgentCliRegistry } from './ports/agent-cli.ts';
+import type { CodeHost } from './ports/code-host.ts';
+import type { DocSource } from './ports/doc-source.ts';
+import type { Editor } from './ports/editor.ts';
+import type { Vcs } from './ports/vcs.ts';
 import { listAgents } from './agents/agents.ts';
 import { ACTIONS, suggestAction } from './runner/actions.ts';
 import { createRunner } from './runner/index.ts';
@@ -16,8 +20,13 @@ import { contextDocs, createContextQueue, gatherContext, readIndex, type Context
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
 
-export function createMonitor(config: Config) {
-  const adapter: JiraAdapter = adapterFromConfig(config.jira, { onDone: () => pollJira() });
+export function createMonitor(config: Config, services: { tracker: JiraAdapter; docs: DocSource; agents: AgentCliRegistry; vcs: Vcs; codeHost: CodeHost; editor: Editor }) {
+  const adapter = services.tracker;
+  const docs = services.docs;
+  const agents = services.agents;
+  const vcs = services.vcs;
+  const codeHost = services.codeHost;
+  const editor = services.editor;
   let jira: SprintData = { sprint: null, issues: [] };
   let jiraErrorMessage: string | null = null;
   let lastJson = '';
@@ -25,13 +34,18 @@ export function createMonitor(config: Config) {
   const clients = new Set<ServerResponse>();
 
   const runnerConfig = config.runner;
-  const runner = runnerConfig && createRunner({ config: runnerConfig, appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
+  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast() });
 
-  // Task context cache (task-context.ts): only when the adapter has getContext. Fetches run in the background, one at a time.
+  // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
+  // The core joins the Jira part with the pages of every link the DocSource can read.
   // A task card also caches its phase sub-tasks (the board's phases); review cards and everything else cache their own key only.
-  const getContext = adapter.getContext?.bind(adapter);
-  const contextQueue: ContextQueue | null = getContext
-    ? createContextQueue({ getContext: (key) => gatherContext(getContext, key, phaseSubtasksOf(key)), root: config.contextRoot, onChange: () => broadcast() })
+  const getIssueContext = adapter.getIssueContext?.bind(adapter);
+  const contextQueue: ContextQueue | null = getIssueContext
+    ? createContextQueue({
+      getContext: (key) => gatherContext({ tracker: { getIssueContext }, docs }, key, phaseSubtasksOf(key)),
+      root: config.contextRoot,
+      onChange: () => broadcast(),
+    })
     : null;
 
   function phaseSubtasksOf(key: string) {
@@ -62,9 +76,9 @@ export function createMonitor(config: Config) {
 
   // Per harness: whether the board can restrict its permissions, and what the setup agent declared about its own config.
   function harnessInfoOf(decls: ReturnType<typeof readDeclarations>) {
-    return Object.fromEntries(harnessNames().map((n) => {
+    return Object.fromEntries(agents.names().map((n) => {
       const d = decls[n] || null;
-      return [n, { scoped: !!HARNESSES[n]?.permissions?.scoped, declared: d, summary: d ? declSummary(d) : null }];
+      return [n, { scoped: agents.get(n).capabilities.enforcesGrants, declared: d, summary: d ? declSummary(d) : null }];
     }));
   }
 
@@ -87,7 +101,7 @@ export function createMonitor(config: Config) {
       c.proposals = (c.proposals || []).filter((p) => !isQueued(p));
       const index = readIndex(config.contextRoot, c.key);
       // A cached context replaces the BA links (its pages hold them, with their errors); agent docs stay as they are.
-      c.docs = (index ? [...contextDocs(index), ...c.docs.filter((d) => !d.href || d.file), ...agentDocs(c)] : [...c.docs, ...agentDocs(c)]) as Card['docs'];
+      c.docs = (index ? [...contextDocs(index), ...c.docs.filter((d) => !d.href || d.file), ...agentDocs(c, vcs.history.headOf)] : [...c.docs, ...agentDocs(c, vcs.history.headOf)]) as Card['docs'];
       c.context = contextState(c.key, index);
       c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
       c.time = timeBadge(c, { today, daysOff, calib });
@@ -95,11 +109,11 @@ export function createMonitor(config: Config) {
       c.actions = cardActions(c);
     }
     const cardsCapacity = capacity(board.cards, { today, daysOff });
-    let agents: ReturnType<typeof listAgents> = [];
+    let agentRows: ReturnType<typeof listAgents> = [];
     const running = runner ? runner.running() : [];
     if (runner && runnerConfig) {
-      agents = listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig);
-      const off = new Set(agents.filter((a) => !a.enabled).map((a) => a.name));
+      agentRows = listAgents(runnerConfig.skillsDir, ACTIONS, runnerConfig.agentsFile, runnerConfig, agents.names());
+      const off = new Set(agentRows.filter((a) => !a.enabled).map((a) => a.name));
       const wts = runner.worktreeMap(); // shortcut: one `git worktree list` per state(); cache it if state() gets hot
       for (const c of board.cards) {
         c.worktree = wts.has(c.key);
@@ -119,7 +133,7 @@ export function createMonitor(config: Config) {
       capacity: cardsCapacity,
       jira: { adapter: adapter.name, error: jiraErrorMessage, ...(adapter.syncState ? adapter.syncState() : {}), context: !!contextQueue },
       runner: runner && runnerConfig
-        ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: harnessNames(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents, running }
+        ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, harnesses: agents.names(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents: agentRows, running }
         : { enabled: false as const },
       generatedAt: new Date().toISOString(),
     };
@@ -164,6 +178,8 @@ export function createMonitor(config: Config) {
   return {
     config,
     adapter,
+    vcs,
+    codeHost,
     contextQueue,
     clients,
     state,
@@ -172,8 +188,8 @@ export function createMonitor(config: Config) {
     pollJira,
     pendingTransitions: pendingTransitionsOf,
     jiraError: () => jiraErrorMessage,
-    // The runner with its config, or null when RUNNER_REPO is not set (the runner routes answer 400 then).
-    agentRunner: () => (runner && runnerConfig ? { runner, config: runnerConfig } : null),
+    // The runner with its config and the CLI registry, or null when RUNNER_REPO is not set (the runner routes answer 400 then).
+    agentRunner: () => (runner && runnerConfig ? { runner, config: runnerConfig, agents } : null),
   };
 }
 

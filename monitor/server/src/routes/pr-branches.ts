@@ -11,6 +11,6 @@ export const prBranchRoutes: Route[] = [
     if (!card) return send(res, 404, { ok: false, reason: `Không có thẻ ${key}` });
     if (card.type !== 'review') return send(res, 400, { ok: false, reason: `Thẻ ${key} không phải thẻ review` });
     const implKey = implementKey(card.title, card.key);
-    return send(res, 200, { ok: true, key: implKey, ...(await branchCandidates(agent.config.repo, implKey)) });
+    return send(res, 200, { ok: true, key: implKey, ...(await branchCandidates(monitor.codeHost, implKey)) });
   }),
 ];

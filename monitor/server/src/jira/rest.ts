@@ -1,8 +1,8 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
 import type { RawIssue, Sprint, StatusCategory } from '../board/board.ts';
-import { confluenceUrls } from '../board/board.ts';
-import type { ContextComment, ContextPage } from '../context/task-context.ts';
-import type { AdapterContext, JiraAdapter, TransitionTarget, WorklogInput } from './index.ts';
+import type { ContextComment } from '../context/task-context.ts';
+import type { IssueContext } from '../ports/issue-tracker.ts';
+import type { JiraAdapter, TransitionTarget, WorklogInput } from './index.ts';
 
 export interface RestConfig {
   base?: string;
@@ -31,22 +31,6 @@ interface JiraIssueJson {
   };
 }
 
-interface ConfluencePageJson {
-  title?: string;
-  body?: { storage?: { value?: string } };
-}
-
-// Confluence storage HTML -> plain text: block tags become newlines, other tags are dropped, entities decoded.
-function htmlToText(html: string): string {
-  return String(html)
-    .replace(/<br\s*\/?>|<\/(p|li|h[1-6])>|<h[1-6][^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
 // Jira Cloud REST, auth = account email + personal API token.
 // UNVERIFIED against the company Jira: endpoints follow the public Jira Cloud Agile API docs.
 export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015' }: RestConfig): JiraAdapter {
@@ -70,24 +54,9 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
     }
   };
 
-  // One Confluence page as { title, url, content } or, when it cannot be read, { title: url, url, content: null, error }.
-  const confluencePage = async (url: string): Promise<ContextPage & { title: string; url: string }> => {
-    try {
-      // The Basic auth header is for the Jira site only: a link to another host (pasted into the ticket) is never fetched.
-      if (new URL(url).origin !== new URL(root).origin) return { title: url, url, content: null, error: 'Trang ngoài site Jira — không đọc' };
-      const id = (/\/pages\/(\d+)/.exec(url) || /[?&]pageId=(\d+)/.exec(url) || [])[1];
-      if (!id) return { title: url, url, content: null, error: 'Không tìm thấy mã trang trong URL' };
-      const res = await fetch(`${new URL(url).origin}/wiki/rest/api/content/${id}?expand=body.storage`, { headers });
-      if (!res.ok) throw new Error(`Confluence ${res.status} ${res.statusText}`);
-      const j = (await res.json()) as ConfluencePageJson;
-      return { title: j.title || url, url, content: htmlToText((j.body && j.body.storage && j.body.storage.value) || '') };
-    } catch (e) {
-      return { title: url, url, content: null, error: (e as Error).message };
-    }
-  };
-
   return {
     name: 'rest',
+    agentAccess: () => ({ via: 'context-files' }),
     // adjustEstimate=new and auto both verified on the home site (2026-11-29).
     async logWork(key: string, { minutes, started, comment, remainingMinutes }: WorklogInput) {
       const adjust = remainingMinutes != null ? `adjustEstimate=new&newEstimate=${remainingMinutes}m` : 'adjustEstimate=auto';
@@ -104,9 +73,8 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       if (!t) throw new Error(`Không có transition sang ${to === 'done' ? 'Done' : 'In Progress'} cho ${key}`);
       await post(`/rest/api/3/issue/${k}/transitions`, { transition: { id: t.id } });
     },
-    // Description, comments and the Confluence pages linked from either. UNVERIFIED against the company Confluence:
-    // GET <origin>/wiki/rest/api/content/<id>?expand=body.storage as documented for Confluence Cloud.
-    async getContext(key: string): Promise<AdapterContext> {
+    // The Jira part only: description and comments. Confluence pages belong to DocSource and the core joins them.
+    async getIssueContext(key: string): Promise<IssueContext> {
       const issue = await get<JiraIssueJson>(`/rest/api/2/issue/${encodeURIComponent(key)}?fields=description,comment`);
       const f = issue.fields || {};
       const description = typeof f.description === 'string' ? f.description : null;
@@ -115,10 +83,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
         created: c.created || '',
         body: typeof c.body === 'string' ? c.body : '',
       }));
-      const urls = [...new Set([...confluenceUrls(description), ...comments.flatMap((c) => confluenceUrls(c.body))])];
-      const pages: ContextPage[] = [];
-      for (const url of urls) pages.push(await confluencePage(url));
-      return { description, comments, pages };
+      return { description, comments };
     },
     async getSprint() {
       const sprints = await get<{ values?: { id: number; name: string; startDate?: string; endDate?: string }[] }>(`/rest/agile/1.0/board/${boardId}/sprint?state=active`);

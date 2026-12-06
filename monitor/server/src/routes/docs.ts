@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../../../shared/src/state.ts';
 import { docText, docsDir } from '../docs/agent-docs.ts';
-import * as docHistory from '../docs/doc-history.ts';
 import { readContextFile } from '../context/task-context.ts';
 import { getRoute, send, type Ctx, type Route } from '../http/router.ts';
 
@@ -31,8 +30,8 @@ function readDoc(ctx: Ctx, key: string, file: string, rev: string | null): strin
     if (!DOC_SHA_RE.test(rev)) throw new Error(`sha không hợp lệ: ${rev}`);
     if (file.startsWith('context/')) throw new Error(CONTEXT_NO_HISTORY);
     const dir = docsDir(card);
-    const buf = dir ? docHistory.show(dir, rev, file) : null;
-    return buf ? docText(Buffer.from(buf)) : null;
+    const buf = dir ? ctx.monitor.vcs.history.show(dir, rev, file) : null;
+    return buf ? docText(buf) : null;
   }
   if (file.startsWith('context/')) {
     const buf = readContextFile(ctx.config.contextRoot, key, file.slice('context/'.length));
@@ -58,7 +57,7 @@ export const docsRoutes: Route[] = [
     if (file.startsWith('context/')) return send(ctx.res, 400, { ok: false, reason: CONTEXT_NO_HISTORY });
     const dir = docsDir(card);
     if (!dir) return send(ctx.res, 404, { ok: false, reason: 'Không có file này' }); // an agent doc always has its folder
-    return send(ctx.res, 200, docHistory.versions(dir, file, { skip: Number(ctx.url.searchParams.get('skip') || 0) }));
+    return send(ctx.res, 200, ctx.monitor.vcs.history.versions(dir, file, { skip: Number(ctx.url.searchParams.get('skip') || 0) }));
   }),
   // Unified patch of one agent doc between two versions.
   getRoute('/api/doc/diff', (ctx) => {
@@ -71,7 +70,7 @@ export const docsRoutes: Route[] = [
     if (file.startsWith('context/')) return send(ctx.res, 400, { ok: false, reason: CONTEXT_NO_HISTORY });
     const dir = docsDir(card);
     if (!dir) return send(ctx.res, 404, { ok: false, reason: 'Không có file này' }); // an agent doc always has its folder
-    const patch = docHistory.diff(dir, file, from, to);
+    const patch = ctx.monitor.vcs.history.diff(dir, from, to, file);
     if (patch == null) return send(ctx.res, 404, { ok: false, reason: 'Không có phiên bản này' });
     return send(ctx.res, 200, patch, PLAIN);
   }),

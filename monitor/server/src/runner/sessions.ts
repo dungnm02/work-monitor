@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { HARNESSES } from '../../../lib/harnesses/index.js';
+import type { AgentCli } from '../ports/agent-cli.ts';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Harness-issued session ids (OpenCode ses…): opaque to the runner, but never shell characters.
@@ -28,12 +28,11 @@ export function readSessions(work: string): Sessions {
   }
 }
 
-export function savedSession(sessions: Sessions, actionId: string, harness: string): string | null {
+// Harness-issued ids are opaque; runner-created ids are UUIDs. `sessions` says which kind this CLI uses.
+export function savedSession(sessions: Sessions, actionId: string, harness: string, sessionsKind: AgentCli['capabilities']['sessions']): string | null {
   const e = sessions[actionId];
   if (!e || e.harness !== harness) return null;
-  // Harness-issued ids are opaque; runner-created ids are UUIDs.
-  const h = HARNESSES[harness];
-  return h && h.sessions === 'harness' ? (typeof e.id === 'string' && HARNESS_SESSION_RE.test(e.id) ? e.id : null) : (UUID_RE.test(e.id) ? e.id : null);
+  return sessionsKind === 'harness-id' ? (typeof e.id === 'string' && HARNESS_SESSION_RE.test(e.id) ? e.id : null) : (UUID_RE.test(e.id) ? e.id : null);
 }
 
 // shortcut: read-modify-write without a lock; runs.has(key) allows one run per task, so no concurrent writers.

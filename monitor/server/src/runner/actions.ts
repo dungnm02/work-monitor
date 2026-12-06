@@ -15,7 +15,7 @@ export interface Action {
 }
 
 export const ACTIONS: Record<string, Action> = {
-  analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true, inputs: ['context/'], fallback: 'the Jira / Confluence tools (MCP)' },
+  analyze: { skill: 'requirement-analyzer', input: 'mode=analyze', label: 'Phân tích', docs: true, inputs: ['context/'] },
   options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án', docs: true, inputs: ['analysis.md'], fallback: 'context/' },
   design: { skill: 'solution-designer', input: 'mode=write', label: 'Design', docs: true, inputs: ['analysis.md'], fallback: 'context/' },
   plan: { skill: 'plan-writer', input: 'mode=write', label: 'Plan', docs: true, inputs: ['design.md', 'analysis.md'], fallback: 'context/' },

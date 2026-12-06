@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Card, DocLink, Phase, Proposal, Wip } from '../../../shared/src/state.ts';
 import { taskKeyFromBranch } from '../../../lib/task-key.js';
-import { headOf } from '../docs/doc-history.ts';
 
 export { taskKeyFromBranch };
 
@@ -558,6 +557,7 @@ function baLinks(description: unknown): DocLink[] {
 // whose newest commit is no longer that sha (docs/09-context-and-versioning.md §2.7).
 // No such line, an unknown input, or no history -> null (never warn by guess).
 // The board rebuilds state on every event: only the first line is read, never a whole long doc.
+// `newestCommit` is injected: the board stays pure, the monitor passes history.headOf.
 const BASED_ON_HEAD_BYTES = 4096;
 function firstLineOf(file: string): string {
   const fd = fs.openSync(file, 'r');
@@ -570,7 +570,7 @@ function firstLineOf(file: string): string {
   }
 }
 
-function staleOf(dir: string, file: string | null | undefined): string | null {
+function staleOf(dir: string, file: string | null | undefined, newestCommit: (dir: string, file: string) => string | null): string | null {
   let line: string;
   try {
     if (!file || file.includes('\0') || path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) return null;
@@ -588,7 +588,7 @@ function staleOf(dir: string, file: string | null | undefined): string | null {
     const sha = part.slice(at + 1).trim();
     if (!input || !sha) continue;
     let head: string | null;
-    try { head = headOf(dir, input); } catch { continue; }
+    try { head = newestCommit(dir, input); } catch { continue; }
     if (head && !head.startsWith(sha) && !stale.includes(input)) stale.push(input);
   }
   return stale.length ? `dựa trên ${stale.join(', ')} cũ` : null;

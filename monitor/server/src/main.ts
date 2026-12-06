@@ -9,6 +9,7 @@ import { createApp } from './http/app.ts';
 import { newToken } from './http/security.ts';
 import { writeKeepAlive } from './http/sse.ts';
 import { createMonitor } from './monitor.ts';
+import { createServices } from './services/index.ts';
 
 const BROADCAST_MS = 60000;
 const KEEP_ALIVE_MS = 25000;
@@ -34,15 +35,30 @@ function ensureWebBuild(): void {
   }
 }
 
-const config = loadConfig();
-const monitor = createMonitor(config);
+// A bad config (a renamed variable, a missing required one, an unknown harness) stops here with the one-line reason,
+// not a stack trace.
+function buildOrExit<T>(build: () => T): T {
+  try {
+    return build();
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+}
+
+const config = buildOrExit(loadConfig);
+// The composition root: adapters are built once here and injected into the monitor.
+let onSyncDone = (): void => {};
+const services = buildOrExit(() => createServices(config, { onDone: () => onSyncDone() }));
+const monitor = createMonitor(config, services);
+onSyncDone = monitor.pollJira;
 const server = createApp(config, monitor, newToken());
 
 if (!config.webDistOverride) ensureWebBuild();
 
 // Only listen on loopback: the board is personal.
 server.listen(config.port, '127.0.0.1', () => {
-  console.log(`Work Monitor: http://localhost:${config.port}  (jira=${monitor.adapter.name}, events=${config.eventsPath})`);
+  console.log(`Work Monitor: http://localhost:${config.port}  (jira=${monitor.adapter.name}, docs=${services.docs.kind}, events=${config.eventsPath})`);
   console.log(config.runner ? `Runner: repo=${config.runner.repo} harness=${config.runner.harness} review=${config.runner.reviewHarness}` : 'Runner: tắt (chưa có RUNNER_REPO)');
 });
 

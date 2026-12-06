@@ -15,11 +15,11 @@ Setup máy mới và đổi profile: [docs/06-setup.md](../docs/06-setup.md).
 
 **Dữ liệu demo:** `npm run demo` dựng lại dữ liệu trong `monitor/demo/.tmp/` rồi mở board riêng ở <http://localhost:4318> (mock Jira, không đọc `monitor/.env`, không đụng board 4317). Bấm thẻ **ABC-101** để xem `analysis.md` / `design.md` dài (wide mode, mục lục, zoom), **ABC-102** để xem Diff có thay đổi thật nhưng ẩn `.agent-work`, `dist/`, `coverage/`, **ABC-112** để thấy gợi ý nhánh PR `feature/ABC-095-dark-mode` và `fix/ABC-095-contrast` cùng Diff có sẵn từ `diff.patch`, **ABC-111** để đọc `review-design.md` với findings theo mức độ.
 
-**Công ty (`JIRA_ADAPTER=agent`):** board không gọi Jira. Bấm **↻ Tải lại sprint** để agent headless chạy skill Jira và ghi file sprint; log giờ xếp hàng và agent gửi ở lần đồng bộ tới. Chi tiết: [docs/06-setup.md](../docs/06-setup.md).
+**Công ty (`TRACKER=agent`):** board không gọi Jira. Bấm **↻ Tải lại sprint** để agent headless chạy skill Jira và ghi file sprint; log giờ xếp hàng và agent gửi ở lần đồng bộ tới. Cần `TRACKER_AGENT_HARNESS` (bắt buộc, không lấy theo `RUNNER_HARNESS`). Chi tiết: [docs/06-setup.md](../docs/06-setup.md).
 
-**MCP (`JIRA_ADAPTER=mcp`):** hoạt động như `agent` (bấm Tải lại sprint, log giờ xếp hàng và agent gửi ở lần đồng bộ tới), nhưng lần chạy headless của `claude` đi qua Atlassian MCP thay vì skill. MCP phải được cấu hình ở phạm vi user trong Claude Code (ví dụ `claude mcp list` thấy `atlassian`). Cần `JIRA_BASE_URL` và `JIRA_BOARD_ID`, không cần token. Chưa kiểm chứng trên Jira công ty; chỉ harness `claude` (tên tool MCP của gemini/codex/opencode chưa kiểm chứng). Lưu ý: `executeWrite` cho phép agent đồng bộ ghi mọi thao tác Jira không phá huỷ, không chỉ log giờ và chuyển trạng thái.
+**MCP (`TRACKER=agent` + `TRACKER_AGENT_TOOLS=mcp:atlassian`):** hoạt động như `agent` (bấm Tải lại sprint, log giờ xếp hàng và agent gửi ở lần đồng bộ tới), nhưng lần chạy headless đi qua Atlassian MCP thay vì skill. MCP phải được cấu hình ở phạm vi user của harness (ví dụ `claude mcp list` thấy `atlassian`). Cần `JIRA_BASE_URL` và `JIRA_BOARD_ID`, không cần token. Chưa kiểm chứng trên Jira công ty; chỉ harness `claude` dịch được tên tool MCP (gemini từ chối, codex/opencode theo config riêng). Lưu ý: `executeWrite` cho phép agent đồng bộ ghi mọi thao tác Jira không phá huỷ, không chỉ log giờ và chuyển trạng thái.
 
-**Script (`JIRA_ADAPTER=script`):** board chạy ba lệnh bạn tự viết (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), trao đổi JSON qua stdin/stdout. Nhanh hơn `agent` vì không qua browser; ghi lên Jira ngay khi bạn xác nhận. Lệnh thứ tư `JIRA_SCRIPT_CONTEXT` (tuỳ chọn) lấy description, comment và trang Confluence của task một lần, cho thẻ (`📘 Jira`, `📘 <tên trang>`) và cho agent. Contract: [docs/08-jira-scripts.md](../docs/08-jira-scripts.md).
+**Script (`TRACKER=script`):** board chạy ba lệnh bạn tự viết (`JIRA_SCRIPT_SPRINT`, `JIRA_SCRIPT_WORKLOG`, `JIRA_SCRIPT_TRANSITION`), trao đổi JSON qua stdin/stdout. Nhanh hơn `agent` vì không qua browser; ghi lên Jira ngay khi bạn xác nhận. Lệnh thứ tư `JIRA_SCRIPT_CONTEXT` (tuỳ chọn) lấy description, comment và trang Confluence của task một lần, cho thẻ (`📘 Jira`, `📘 <tên trang>`) và cho agent. Contract: [docs/08-jira-scripts.md](../docs/08-jira-scripts.md).
 
 Mở <http://localhost:4317> → bấm **🔔 Bật thông báo** một lần.
 
@@ -102,7 +102,8 @@ RUNNER_BASE_BRANCH=main
 RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty: gemini
 # RUNNER_REVIEW_HARNESS=...       # mặc định = harness chính, phiên mới
 # RUNNER_AGENTS_FILE=...          # cài đặt ⚙ Agents, mặc định ~/.work-monitor/agents.json
-# RUNNER_EDITOR=code --profile review   # nút 📝 Editor, mặc định: code
+# EDITOR_KIND=vscode                    # nút 📝 Editor: vscode | nvim | command
+# EDITOR_COMMAND=code --profile review  # chỉ khi EDITOR_KIND=command
 ```
 
 - Thẻ có nút **▶** cho bước gợi ý và menu **⋯ Chạy agent** (nhóm theo agent = skill). Mỗi lần bấm có thể kèm ghi chú (link tài liệu BA, phương án đã chọn...).
@@ -111,7 +112,7 @@ RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty
 - Đang chạy: thẻ ở 🤖, có **⏹ Huỷ** và **📜 Log** (log nằm ở `.agent-work/<KEY>/runs/` trong worktree; restart board vẫn mở được log của lần chạy mới nhất).
 - Xong: thẻ về 🙋 với bước tiếp theo do skill báo; lỗi → ⛔ "Agent lỗi — xem log"; hết quota harness → 🙋 "Hết quota harness — reset <giờ>" (không đỏ; text Gemini chưa kiểm chứng).
 - **Phiên (chỉ Claude)**: chạy lại một hành động mặc định **tiếp tục phiên trước** — nút / mục menu có **↻**. Muốn bắt đầu lại: chọn **"<hành động> · phiên mới"** trong menu ⋯. Hành động review luôn phiên mới; Gemini luôn phiên mới. Phiên cũ mất → tự chạy lại với phiên mới (log ghi `[runner] resume failed`). Id lưu ở `.agent-work/<KEY>/sessions.json`. Chi tiết: [docs/05](../docs/05-agent-runner.md#phiên-session--chỉ-claude).
-- Task đã có worktree: thẻ có **🔀 Diff** (thay đổi so với điểm tách nhánh khỏi `RUNNER_BASE_BRANCH`, gồm cả file chưa track, chỉ đọc; hiển thị 2 cột kiểu GitHub hoặc 1 cột, board nhớ lựa chọn. Dùng diff2html 3.4.56 (MIT) để sẵn trong `web/vendor/`, không tải từ CDN) và **📝 Editor** (mở thư mục worktree bằng `RUNNER_EDITOR`). Đang chạy agent thì diff ghi "đang chạy". Diff > 1 triệu ký tự bị cắt — mở editor để xem hết.
+- Task đã có worktree: thẻ có **🔀 Diff** (thay đổi so với điểm tách nhánh khỏi `RUNNER_BASE_BRANCH`, gồm cả file chưa track, chỉ đọc; hiển thị 2 cột kiểu GitHub hoặc 1 cột, board nhớ lựa chọn. Dùng diff2html 3.4.56 (MIT) để sẵn trong `web/vendor/`, không tải từ CDN) và **📝 Editor** (mở thư mục worktree bằng `EDITOR_KIND` / `EDITOR_COMMAND`). Đang chạy agent thì diff ghi "đang chạy". Diff > 1 triệu ký tự bị cắt — mở editor để xem hết.
 - Không commit, không push, không mở PR — vẫn làm tay.
 - Worktree mới **chưa có `node_modules`**: trước khi bấm "Code" (`implement`) lần đầu, chạy `npm install` trong worktree.
 
@@ -138,7 +139,7 @@ Trước khi ghi, script sao lưu từng file cài hook thành `<file>.bak-work-
 1. Tạo API token: <https://id.atlassian.com/manage-profile/security/api-tokens>
 2. Copy `monitor/.env.example` → `monitor/.env` (đã git-ignore), điền:
    ```
-   JIRA_ADAPTER=rest
+   TRACKER=rest
    JIRA_BASE_URL=https://<company>.atlassian.net
    JIRA_EMAIL=<email>
    JIRA_TOKEN=<token>

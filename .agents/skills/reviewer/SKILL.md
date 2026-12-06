@@ -9,7 +9,7 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Ap
 
 ## Input
 - Target: `target=design|plan|code`. Mode: `self` (author, before sending the work on) · `peer` (reviewer on someone else's work). Peer + plan is not used.
-- **Design** — primary: `design.md` + `analysis.md`. Fallback: `context/`, only to check the original AC. Mode `peer` on a review card: the design page (Confluence) of the Task Implement linked by "relates to" to the parent Task Review. Find it with the Jira / Confluence tools, or in `context/` if the board saved it.
+- **Design** — primary: `design.md` + `analysis.md`. Fallback: `context/`, only to check the original AC. Mode `peer` on a review card: the design page (Confluence) of the Task Implement linked by "relates to" to the parent Task Review. Find it with the tracker tools granted to this run, if any, or in `context/` if the board saved it.
 - **Plan** — primary: `.agent-work/<TASK-KEY>/PLAN.md` + `design.md`. No fallback.
 - **Code** — task key or PR number. Primary: the task's diff + `.agent-work/<TASK-KEY>/PLAN.md`. Mode `self`: `git diff <base-branch>...HEAD`. Mode `peer`: `.agent-work/<TASK-KEY>/diff.patch`, prepared by the runner from the PR branch; if it is missing, use the diff the human gives you. No fallback.
 - **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. On a re-review, refresh that line. No line when the prompt has none.

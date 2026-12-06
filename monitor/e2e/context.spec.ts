@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-// The cached task context of ABC-101 (mock adapter: monitor/mock/context.json), on /.
+// The cached task context of ABC-101 (mock Jira context + the DOCS_SCRIPT_PAGE fixture), on /.
 // The server fetches it in the background after the first sprint poll, so the docs may take a moment to appear.
-// The board card shows 3 doc chips; the context docs are listed in the card drawer's overview.
+// The board card shows the doc chips; the context docs are listed in the card drawer's overview.
 const CARD_TITLE = 'Màn hình đăng nhập bằng SSO';
 
 test.beforeEach(async ({ page }) => {
@@ -10,14 +10,14 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('article[data-key="ABC-101"]')).toBeVisible();
 });
 
-test('the context shows as 📘 docs, and the page the mock cannot read as ⚠', async ({ page }) => {
+test('the context shows as 📘 docs, and the page the doc source cannot read as ⚠', async ({ page }) => {
   const card = page.locator('article[data-key="ABC-101"]');
   await card.getByRole('button', { name: CARD_TITLE }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('button', { name: '📘 Jira' })).toBeVisible({ timeout: 15000 });
   await expect(drawer.getByRole('button', { name: '📘 Đặc tả luồng đăng nhập' })).toBeVisible();
-  await expect(drawer.getByRole('button', { name: '📘 Ghi chú thiết kế sub-task' })).toBeVisible();
-  await expect(drawer.getByRole('button', { name: '⚠ Trang bị khoá' })).toHaveAttribute('title', 'Không có quyền đọc');
+  // A page that cannot be read is kept under its URL (the core never guesses a title on error).
+  await expect(drawer.locator('button[title="Không có quyền đọc"]')).toBeVisible();
 });
 
 test('a context page opens in the doc dialog with its text and a mermaid diagram', async ({ page }) => {

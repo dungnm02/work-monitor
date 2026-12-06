@@ -16,6 +16,7 @@
     "test",
     "../lib/hook-event.js",
     "../lib/events.js",
+    "../lib/config-renames.js",
     "../lib/harness-decl.js",
     "../lib/task-key.js",
     "../lib/web-build.js",

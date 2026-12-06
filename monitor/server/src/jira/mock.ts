@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AdapterContext, JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
+import type { ContextComment } from '../context/task-context.ts';
+import type { IssueContext } from '../ports/issue-tracker.ts';
+import type { JiraAdapter, SprintData, TransitionTarget, WorklogInput } from './index.ts';
 
 const MOCK_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'mock');
 
@@ -11,6 +13,7 @@ export function mockAdapter(file = path.join(MOCK_DIR, 'sprint.json'), contextFi
   const moves = new Map<string, TransitionTarget>(); // key -> statusCategory set by transition(); in memory only, applied on the next getSprint
   return {
     name: 'mock',
+    agentAccess: () => ({ via: 'context-files' }),
     async getSprint(): Promise<SprintData> {
       const data = JSON.parse(fs.readFileSync(file, 'utf8')) as SprintData;
       for (const it of data.issues || []) {
@@ -31,10 +34,11 @@ export function mockAdapter(file = path.join(MOCK_DIR, 'sprint.json'), contextFi
     async transition(key: string, to: TransitionTarget) {
       moves.set(key, to);
     },
-    // Fixed sample per key (mock/context.json); any other key has no context.
-    async getContext(key: string): Promise<AdapterContext> {
-      const all = JSON.parse(fs.readFileSync(contextFile, 'utf8')) as Record<string, AdapterContext>;
-      return all[key] || { description: '', comments: [], pages: [] };
+    // Fixed sample per key (mock/context.json): the Jira part only; pages come from the configured DocSource.
+    async getIssueContext(key: string): Promise<IssueContext> {
+      const all = JSON.parse(fs.readFileSync(contextFile, 'utf8')) as Record<string, { description?: string | null; comments?: ContextComment[] }>;
+      const c = all[key];
+      return c ? { description: c.description ?? null, comments: c.comments || [] } : { description: '', comments: [] };
     },
   };
 }

@@ -1,4 +1,4 @@
-# Jira qua script (`JIRA_ADAPTER=script`)
+# Jira qua script (`TRACKER=script`)
 
 Ngày: 2026-12-01 · Thiết kế: [superpowers/specs/2026-12-01-jira-script-adapter-design.md](superpowers/specs/2026-12-01-jira-script-adapter-design.md)
 
@@ -13,12 +13,16 @@ Chế độ này chạy như `rest`: không có hàng đợi (`queued`) và khô
 Thêm vào `monitor/.env` hoặc `monitor/profiles/<profile>.env`:
 
 ```
-JIRA_ADAPTER=script
+TRACKER=script
 JIRA_SCRIPT_SPRINT=node C:\jira\get-sprint.js
 JIRA_SCRIPT_WORKLOG=python C:\jira\log-work.py
 JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 # Tuỳ chọn: lấy ngữ cảnh task (mục 4). Không khai báo thì board không lấy ngữ cảnh
 # JIRA_SCRIPT_CONTEXT=node C:\jira\get-context.js
+# Tuỳ chọn: nguồn tài liệu cho các link trong description/comment (mục 5).
+# Mặc định: confluence-rest khi TRACKER=rest; script khi có DOCS_SCRIPT_PAGE; ngược lại none.
+# DOCS=script
+# DOCS_SCRIPT_PAGE=node C:\jira\get-page.js
 # Tuỳ chọn: thời gian tối đa cho một lần gọi (giây), mặc định 60
 # JIRA_SCRIPT_TIMEOUT_SECONDS=60
 ```
@@ -84,7 +88,9 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 
 ## 4. Ngữ cảnh task: `JIRA_SCRIPT_CONTEXT` (tuỳ chọn)
 
-Board lấy một lần nội dung của mỗi thẻ (description, comment và các trang Confluence được link trong đó), lưu thành file markdown trong `~/.work-monitor/context/<KEY>/`, rồi đưa cho agent đọc thay vì tự gọi Jira/Confluence. Với thẻ task, board gọi script cho task cha và từng sub-task pha, mỗi lần một key. Biến này **không bắt buộc**: không khai báo thì board không lấy ngữ cảnh và không báo lỗi.
+Board lấy một lần nội dung của mỗi thẻ, lưu thành file markdown trong `~/.work-monitor/context/<KEY>/`, rồi đưa cho agent đọc thay vì tự gọi Jira. Với thẻ task, board gọi script cho task cha và từng sub-task pha, mỗi lần một key. Biến này **không bắt buộc**: không khai báo thì board không lấy ngữ cảnh và không báo lỗi.
+
+Script chỉ trả **phần issue**. Board tự tìm mọi link `http(s)` trong description và comment, rồi hỏi nguồn tài liệu (mục 5) để lấy từng trang.
 
 Đầu vào: `{ "key": "ABC-101" }`
 
@@ -94,18 +100,35 @@ Board lấy một lần nội dung của mỗi thẻ (description, comment và c
 {
   "key": "ABC-101",
   "description": "markdown hoặc text, giữ mọi URL",
-  "comments": [{ "author": "Tên", "created": "2026-11-30T09:12:00+07:00", "body": "markdown hoặc text" }],
-  "pages": [{ "title": "Đặc tả màn hình X", "url": "https://.../wiki/...", "content": "markdown hoặc text" }]
+  "comments": [{ "author": "Tên", "created": "2026-11-30T09:12:00+07:00", "body": "markdown hoặc text" }]
 }
 ```
 
-- Script tự tìm link Confluence trong description và comment, rồi lấy nội dung từng trang. Board không tự đoán URL.
-- `description` là chuỗi hoặc `null`. `comments` và `pages` là mảng, có thể rỗng.
-- Trang không đọc được (không có quyền, bị xoá…) vẫn nằm trong `pages`, với `content: null` và `error: "<lý do>"`. Board hiện trang đó với ⚠ kèm lý do.
-- Giới hạn: mỗi trang tối đa 500 000 ký tự (phần thừa bị cắt, board ghi chú lại); tối đa 30 trang mỗi task (trang thừa bị bỏ và ghi chú trong `jira.md`).
-- Stdout không phải JSON, hoặc thiếu `comments`/`pages`, hoặc `description` sai kiểu, thì board báo `Script context trả về sai định dạng`. Bản đã lưu trước đó vẫn được giữ.
-- Board chỉ đọc. Script không được ghi gì lên Jira hay Confluence.
+- `description` là chuỗi hoặc `null`. `comments` là mảng, có thể rỗng.
+- **Không còn `pages`.** Script còn trả `pages` thì board báo `Script context: "pages" đã chuyển sang DOCS_SCRIPT_PAGE (docs/08 mục 4)` và giữ bản đã lưu. Chuyển phần lấy trang sang mục 5.
+- Stdout không phải JSON, thiếu `comments`, hoặc `description` sai kiểu, thì board báo `Script context trả về sai định dạng`. Bản đã lưu trước đó vẫn được giữ.
+- Board chỉ đọc. Script không được ghi gì lên Jira.
 - Lấy ngữ cảnh chạy nền, từng task một, sau mỗi lần đọc sprint. Lỗi của một task không chặn các task khác và không tự thử lại; bấm **↻ Tài liệu** trên thẻ để lấy lại.
+
+## 5. Trang tài liệu: `DOCS_SCRIPT_PAGE` (tuỳ chọn)
+
+Khi `DOCS=script`, board gọi lệnh này để đọc một trang tài liệu (thường là Confluence) được link trong description hoặc comment. Script quyết định URL nào đọc được; board đưa mọi link `http(s)` và bỏ qua trang script báo lỗi.
+
+Đầu vào: `{ "url": "https://.../wiki/..." }`
+
+Đầu ra (stdout):
+
+```json
+{ "title": "Đặc tả màn hình X", "markdown": "nội dung trang" }
+```
+
+- `title` là chuỗi hoặc `null`; `null` thì board lấy URL làm tên. `markdown` là chuỗi, có thể rỗng.
+- Trang không đọc được (không có quyền, bị xoá…): exit khác `0`, dòng cuối stderr là lý do. Board vẫn lưu trang đó dưới URL của nó, với ⚠ kèm lý do. Không tự thử lại.
+- Stdout không phải JSON, hoặc `title`/`markdown` sai kiểu, thì board báo `Script trang trả về sai định dạng`.
+- Mỗi URL được gọi **một lần** cho mỗi task (gộp cả sub-task). Timeout dùng chung `JIRA_SCRIPT_TIMEOUT_SECONDS`.
+- Giới hạn: mỗi trang tối đa 500 000 ký tự (phần thừa bị cắt, board ghi chú lại); tối đa 30 trang mỗi task (trang thừa bị bỏ và ghi chú trong `jira.md`).
+
+Với Confluence Cloud, dùng `DOCS=confluence-rest` thay cho script; khi đó `CONFLUENCE_BASE_URL` / `CONFLUENCE_EMAIL` / `CONFLUENCE_TOKEN` mặc định lấy theo `JIRA_*`.
 
 ## Ví dụ: `get-sprint.js` (chỉ minh hoạ I/O)
 
@@ -133,6 +156,7 @@ process.exit(1);
 
 - `npm run doctor` (hoặc `doctor:<profile>`) chạy thử lệnh `JIRA_SCRIPT_SPRINT`. Lỗi hiện ở dòng Jira kèm gợi ý.
 - Chạy thử lệnh trong terminal trước: `echo {} | <lệnh JIRA_SCRIPT_SPRINT>` rồi kiểm tra stdout có JSON đúng shape.
-- Với ngữ cảnh: `echo {"key":"ABC-101"} | <lệnh JIRA_SCRIPT_CONTEXT>` rồi kiểm tra stdout có `comments` và `pages` là mảng.
+- Với ngữ cảnh: `echo {"key":"ABC-101"} | <lệnh JIRA_SCRIPT_CONTEXT>` rồi kiểm tra stdout có `description` và `comments`, không có `pages`.
+- Với trang tài liệu: `echo {"url":"https://..."} | <lệnh DOCS_SCRIPT_PAGE>` rồi kiểm tra stdout có `title` và `markdown`.
 
 > ⚠️ Chưa thử với Jira công ty. Contract này được kiểm tra bằng script fixture trong `monitor/test/jira-script.test.js`.

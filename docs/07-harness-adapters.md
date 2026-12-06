@@ -35,10 +35,11 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 
 | Trường | Bắt buộc | Ý nghĩa |
 |---|---|---|
-| `name` | ✅ | Tên dùng trong `RUNNER_HARNESS`, ⚙ Agents, `agents.json` |
+| `name` | ✅ | Tên dùng trong `RUNNER_HARNESS`, `TRACKER_AGENT_HARNESS`, ⚙ Agents, `agents.json` |
 | `bin` | ✅ | Tên lệnh CLI; doctor chạy `<bin> --version` |
-| `command(run, platform)` | ✅ | Trả `{ cmd, args, env?, verbatim? }` |
-| `permissions` | | `{ scoped, inspect? }`. `scoped: true` = quyền theo từng nút (`allow.verify`, `allow.docs`) được áp qua dòng lệnh. `scoped: false` = harness tự quyết, board chỉ cảnh báo và đọc khai báo (mục [Harness board không giới hạn được quyền](#harness-board-không-giới-hạn-được-quyền)). `inspect` = cách đọc config đó (chỉ đọc) |
+| `command(run, platform)` | ✅ | Trả `{ cmd, args, env?, verbatim? }`, hoặc `{ unsupported: "<lý do>" }` khi adapter không cấp được một grant |
+| `permissions` | | `{ scoped, inspect? }`. `scoped: true` = quyền theo từng nút (`grants`: shell / mcp) được áp qua dòng lệnh. `scoped: false` = harness tự quyết, board chỉ cảnh báo và đọc khai báo (mục [Harness board không giới hạn được quyền](#harness-board-không-giới-hạn-được-quyền)). `inspect` = cách đọc config đó (chỉ đọc) |
+| `capabilities` | ✅ | `{ mcp: 'by-name' \| 'own-config' \| 'none' }`. `by-name` = adapter dịch grant mcp sang tên tool của harness (claude); `own-config` = config của harness quyết định, grant được nhận và bỏ qua (codex, opencode); `none` = không cấp được MCP, grant mcp trả `{ unsupported }` (gemini) |
 | `sessions` | | `true` = runner tạo UUID và truyền `session: { id, resume }`; `'harness'` = harness tự cấp id, runner đọc id đó từ output sau lượt chạy (qua `sessionId`) rồi lần sau truyền `{ id, resume: true }` |
 | `sessionId(output)` | | với `sessions: 'harness'`: id phiên đọc từ output (chuỗi `ses…`), hoặc `null` |
 | `sessionNotFound(text, id)` | | `true` khi resume thất bại vì phiên không còn → runner chạy lại một lần với phiên mới |
@@ -55,15 +56,25 @@ Giao thức skill → board (`status.jsonl`, mục "Report status" trong SKILL.m
 | `query` | Câu lệnh hằng số; prompt thật luôn đi qua **stdin** | `-p <query>` |
 | `model` | Model của agent (đã kiểm tra ký tự) hoặc `null` | `--model` |
 | `session` | `{ id, resume }` hoặc `null` (chỉ khi `sessions: true`) | `--session-id` / `--resume` |
-| `allow.verify` | Được chạy `npm run verify` | `Bash(npm run verify)` |
-| `allow.docs` | Được dùng tool **đọc** Jira / Confluence (MCP Atlassian) | 7 tool `mcp__atlassian__*` |
-| `allow.git` | Được đọc git (`status`, `diff`, `log`, `show`) và `ls` — mọi lượt chạy | `Bash(git diff *)`… |
-| `allow.dev` | Được chạy script npm, type check, test, lint, format — lượt code | `Bash(npm run *)`, `Bash(npx vitest *)`… |
+| `grants` | Quyền trung tính: `{ kind: 'shell', command: 'verify' \| 'git-read' \| 'dev' }`, `{ kind: 'mcp', server, access: 'read' \| 'write' }`, `{ kind: 'skill-dir', path }` | xem bảng grant bên dưới |
+| `nativeTools` | Tên tool **gốc của harness**, do người dùng tự ghi (`RUNNER_EXTRA_TOOLS` / `TRACKER_AGENT_NATIVE_TOOLS`) | `--allowedTools ...` |
 | (luôn) | Danh sách chặn: `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish` | `--disallowedTools` |
-| `tools` | Tên tool **gốc của harness**, do người dùng tự ghi (`JIRA_SYNC_TOOLS`) | `--allowedTools ...` |
 | `repo` | `false` khi thư mục chạy không phải git repo (lượt đồng bộ Jira) | — (Codex thêm `--skip-git-repo-check`) |
-| `dirs` | Thư mục thêm mà lượt chạy được đọc (`JIRA_SYNC_SKILL_DIR`); `[]` khi không có | `--add-dir` (Gemini: `--include-directories`, headless chưa kiểm chứng) |
-| `sync` | `true` cho lượt đồng bộ Jira: chỉ có `tools` và `dirs`, không có quyền `allow`, không session | Bỏ danh sách chặn `--disallowedTools` |
+| `sync` | `true` cho lượt đồng bộ Jira: chỉ có `grants` / `nativeTools`, không session | Bỏ danh sách chặn `--disallowedTools` |
+
+Grant của Claude (danh sách tool theo từng MCP server nằm trong `claude.js`):
+
+| Grant | Claude |
+|---|---|
+| `shell.verify` | `Bash(npm run verify)` |
+| `shell.git-read` | `Bash(git status)`, `Bash(git diff *)`, `Bash(git log *)`… (mọi lượt chạy) |
+| `shell.dev` | `Bash(npm run *)`, `Bash(npx vitest *)`… (lượt code) |
+| `mcp` server `atlassian`, `access: read` | 7 tool đọc `mcp__atlassian__*` |
+| `mcp` server `atlassian`, `access: write` | 7 tool ghi (gồm `executeWrite`; không có `executeDestructive`) |
+| `mcp` server khác | `{ unsupported: 'claude has no tool list for MCP server <tên>' }` |
+| `skill-dir` | `--add-dir <path>` (Gemini: `--include-directories`, headless chưa kiểm chứng) |
+
+Grant mcp mà adapter không cấp được → `command()` trả `{ unsupported }`; runner báo `Harness <tên> không dùng được: <lý do>` và **không spawn**. Gemini luôn từ chối grant mcp (`capabilities.mcp: none`); Codex / OpenCode nhận rồi bỏ qua vì config của chúng quyết định.
 
 Hai trường riêng của OpenCode: `run.agent` (tên agent / profile bên harness, đã kiểm tra ký tự) → `--agent <tên>`; `run.opencodeAuto` (`RUNNER_OPENCODE_AUTO=1`, mặc định tắt) → `--auto`. Adapter khác bỏ qua hai trường này.
 
@@ -116,14 +127,14 @@ Không cần sửa `runner/`, `agents.js`, `doctor.js`, `server.js` hay `legacy/
 
 ## 6. Trạng thái các harness
 
-| Harness | Chạy headless | Model | Phiên (resume) | `allow.docs` | Hết quota | Hook gõ tay |
+| Harness | Chạy headless | Model | Phiên (resume) | MCP đọc (`mcp: by-name`) | Hết quota | Hook gõ tay |
 |---|---|---|---|---|---|---|
 | `claude` | ✅ đã chạy thật | ✅ `--model` | ✅ | ✅ | ✅ câu chữ đã thấy | ✅ `claude-hook.js` |
 | `gemini` | ✅ đã chạy thật (công ty) | ⚠️ `-m` chưa kiểm chứng | — | — chưa dịch tên tool MCP | ⚠️ 429 / quota, chưa kiểm chứng | ⚠️ theo docs, chưa chạy thật |
 | `codex` | ⚠️ đúng theo docs nhưng chưa chạy thật: `codex exec --sandbox workspace-write -` (`-` = toàn bộ prompt từ stdin) | ⚠️ `-m` | — (id phiên do Codex tự sinh, chưa nối) | — | ⚠️ "usage limit", chưa kiểm chứng | ⚠️ theo docs, chưa chạy thật |
 | `opencode` | ✅ đã chạy thật (2.4.2/2.4.3): `opencode run --archived --format json`, prompt qua stdin; `--auto` khi `RUNNER_OPENCODE_AUTO=1` (kiểm lại 2026-12-02) | ✅ `-m` (có `#variant`); `--agent coder` đã chạy thật (2026-12-02) | ✅ runner đọc `sessionID` từ output JSON (2.4.3), lưu `sessions.json`, lần sau resume bằng `-s ses_…` (kiểm lại 2026-12-02) | — (theo config OpenCode) | ✅ câu chữ đã thấy: `Free usage limit reached`, exit 1 | ✅ plugin đã cài: `prompt`, `permission.asked` (waiting) và `session.step.ended` với `finish: "stop"` (stop) chạy thật (2026-12-02, 2.4.3) |
 
-`—` = adapter chưa khai báo; runner bỏ qua tính năng đó thay vì lỗi. Harness không có `allow.docs` thì agent `analyze` / design / plan **không đọc được Jira headless** — dán nội dung cần thiết vào ô ghi chú khi bấm chạy.
+`—` = adapter chưa khai báo; runner bỏ qua tính năng đó thay vì lỗi. Grant `mcp` mà adapter không cấp được thì lượt chạy **dừng trước khi spawn** (`{ unsupported }`), không chạy thiếu quyền; agent `analyze` / design / plan của harness đó không đọc được Jira headless — dán nội dung cần thiết vào ô ghi chú khi bấm chạy.
 
 **Lưu ý khi tích hợp (rà lại 2026-11-29; OpenCode 2026-12-02):**
 - **Codex — đồng bộ Jira:** lượt đồng bộ chạy trong thư mục file sprint, không phải git repo → adapter thêm `--skip-git-repo-check` (theo docs Codex). Sandbox `workspace-write` có chặn mạng hay không thì docs không nói; nếu skill Jira cần trình duyệt / mạng mà bị chặn thì `sync.log` sẽ cho thấy — **chưa kiểm chứng**.
@@ -179,7 +190,7 @@ Lưu ý: trong chế độ headless, `ask` bị từ chối tự động (đã q
 
 1. **`run.promptFile`**: runner ghi prompt ra file trong `.agent-work/<KEY>/runs/`, adapter chọn stdin hay đính kèm file. **Không cần cho OpenCode 2.4.2**: stdin đã chạy (đã quan sát). Không bao giờ đưa SKILL.md vào args: cmd.exe giới hạn khoảng 8 KB và có nguy cơ chèn lệnh.
 2. **`sessions: 'runner' | 'harness'`** + **`sessionId(output)`**: với harness tự cấp id (Codex, Gemini, OpenCode), runner lưu id **sau** lượt chạy thay vì tạo trước. ✅ **Đã làm cho OpenCode**; Codex / Gemini chưa nối.
-3. **`run.workDir`**: thư mục của lượt chạy để adapter ghi file quyền riêng (Gemini Policy Engine, OpenCode `permissions`). `allow.verify` / `allow.docs` giữ nguyên ý nghĩa; cách CLI nạp file **chưa kiểm chứng**.
+3. **`run.workDir`**: thư mục của lượt chạy để adapter ghi file quyền riêng (Gemini Policy Engine, OpenCode `permissions`). Grant `shell` / `mcp` / `skill-dir` giữ nguyên ý nghĩa; cách CLI nạp file **chưa kiểm chứng**.
 4. ✅ **Hook dùng chung**: Codex và Gemini nhận stdin JSON cùng dạng với Claude → bảng đổi tên sự kiện nằm trong adapter (`hook.events`), một script `hooks/harness-hook.js <tên>` dùng cho cả ba, `install-hooks.js` đọc vị trí file cấu hình từ adapter. OpenCode cần plugin riêng (chưa làm).
 
 Nguồn: [Codex non-interactive](https://learn.chatgpt.com/docs/non-interactive-mode) · [Codex hooks](https://learn.chatgpt.com/docs/hooks) · [Gemini CLI reference](https://geminicli.com/docs/cli/cli-reference/) · [Gemini headless](https://geminicli.com/docs/cli/headless/) · [Gemini hooks reference](https://geminicli.com/docs/hooks/reference/) · [OpenCode CLI](https://opencode.ai/docs/cli/) · [OpenCode permissions](https://opencode.ai/docs/permissions/) · [OpenCode server plugins](https://opencode.ai/docs/build/plugins/server/)

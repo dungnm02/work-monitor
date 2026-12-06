@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 
 /** @typedef {{ name: string, level: 'ok' | 'warn' | 'fail', detail: string, fix: string }} Check */
 /** @typedef {{ name?: string, getSprint: () => Promise<{ sprint?: { name: string } | null, issues?: unknown[] }> }} JiraAdapterLike */
-/** @typedef {{ repo: string, base: string, skillsDir: string, harness: string, reviewHarness: string, editor: string }} RunnerConfig */
+/** @typedef {{ repo: string, base: string, skillsDir: string, harness: string, reviewHarness: string }} RunnerConfig */
 /**
  * Everything the checks read from the outside world; tests replace these.
  * @typedef {object} Deps
@@ -31,6 +31,7 @@ const NEEDS_TS_RUN = 'chạy qua npm run doctor';
 const { HARNESSES, harnessNames, getHarness } = require('./lib/harnesses');
 const { declPath, readDeclarations, declSummary } = require('./lib/harness-decl');
 const { webBuildStatus, webBuildInputs } = require('./lib/web-build');
+const { renameError } = require('./lib/config-renames');
 
 /** @returns {Deps} */
 function defaultDeps() {
@@ -95,7 +96,7 @@ function webBuildCheck(deps) {
  */
 async function jiraCheck(env, deps) {
   if (!process.features.typescript) return { name: 'Jira', level: 'warn', detail: NEEDS_TS_RUN, fix: '' };
-  const name = env.JIRA_ADAPTER || 'mock';
+  const name = env.TRACKER || 'mock';
   /** @type {JiraAdapterLike} */
   let adapter;
   try {
@@ -134,7 +135,7 @@ async function jiraCheck(env, deps) {
  */
 function harnessCheck(name, h, deps) {
   const names = harnessNames();
-  if (!names.includes(h)) return { name, level: 'fail', detail: `chỉ hỗ trợ ${names.join(' | ')}`, fix: `Đặt harness thành ${names.join(' hoặc ')} (RUNNER_HARNESS, RUNNER_REVIEW_HARNESS hoặc JIRA_SYNC_HARNESS)` };
+  if (!names.includes(h)) return { name, level: 'fail', detail: `chỉ hỗ trợ ${names.join(' | ')}`, fix: `Đặt harness thành ${names.join(' hoặc ')} (RUNNER_HARNESS, RUNNER_REVIEW_HARNESS hoặc TRACKER_AGENT_HARNESS)` };
   const r = deps.run(`${getHarness(h).bin} --version`);
   return r.ok
     ? { name, level: 'ok', detail: (r.out.split('\n')[0] || '').trim(), fix: '' }
@@ -170,10 +171,11 @@ function runnerChecks(env, deps) {
 
   for (const h of [...new Set([cfg.harness, cfg.reviewHarness])]) checks.push(harnessCheck(`Harness ${h}`, h, deps));
 
-  const editor = String(cfg.editor || 'code').trim().split(/\s+/)[0] ?? '';
+  const editorCfg = require('./server/src/config.ts').editorConfigFromEnv(env);
+  const editor = editorCfg.kind === 'command' ? String(editorCfg.command || 'code').trim().split(/\s+/)[0] ?? '' : editorCfg.kind === 'nvim' ? 'nvim' : 'code';
   checks.push(deps.run(`${editor} --version`).ok
     ? { name: 'Editor', level: 'ok', detail: editor, fix: '' }
-    : { name: 'Editor', level: 'warn', detail: `\`${editor}\` không chạy được`, fix: 'Đặt RUNNER_EDITOR trong monitor/.env (nút 📝 Editor)' });
+    : { name: 'Editor', level: 'warn', detail: `\`${editor}\` không chạy được`, fix: 'Đặt EDITOR_COMMAND / EDITOR_TERMINAL trong monitor/.env (nút 📝 Editor)' });
   return checks;
 }
 
@@ -186,7 +188,7 @@ function inUseHarnesses(env) {
   return /** @type {string[]} */ ([
     env.RUNNER_HARNESS || 'claude',
     env.RUNNER_REVIEW_HARNESS,
-    ['agent', 'mcp'].includes(env.JIRA_ADAPTER ?? '') ? (env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude') : null,
+    env.TRACKER === 'agent' ? env.TRACKER_AGENT_HARNESS : null,
   ].filter(Boolean));
 }
 
@@ -245,11 +247,17 @@ async function runChecks(env, deps) {
   const d = { ...defaultDeps(), ...deps };
   const checks = [nodeCheck(d), depsCheck(d), webBuildCheck(d)];
   checks.push({ name: 'Profile', level: 'ok', detail: env.WORK_MONITOR_PROFILE || 'không có (chỉ monitor/.env)', fix: '' });
+  const renamed = renameError(env);
+  checks.push(renamed
+    ? { name: 'Cấu hình', level: 'fail', detail: renamed, fix: 'Đổi tên biến trong monitor/.env và monitor/profiles/*.env' }
+    : { name: 'Cấu hình', level: 'ok', detail: 'tên biến hiện hành', fix: '' });
+  // Every other check would read the same old names: stop here instead of crashing or reporting the same error twice.
+  if (renamed) return checks;
   checks.push(await jiraCheck(env, d));
   checks.push(...runnerChecks(env, d));
   // The sync run (agent adapter) uses its own harness, which may differ from the runner's.
-  if (['agent', 'mcp'].includes(env.JIRA_ADAPTER ?? '')) {
-    const h = env.JIRA_SYNC_HARNESS || env.RUNNER_HARNESS || 'claude';
+  if (env.TRACKER === 'agent' && env.TRACKER_AGENT_HARNESS) {
+    const h = env.TRACKER_AGENT_HARNESS;
     checks.push(harnessCheck(`Harness đồng bộ ${h}`, h, d));
   }
   checks.push(...hookChecks(env, d));

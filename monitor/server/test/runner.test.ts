@@ -4,13 +4,23 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { slugify, suggestAction, reviewTarget, harnessCommand, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, gitAsync, editorCommand, editorEnv, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
-import type { CommandFor, RunnerConfig } from '../src/runner/index.ts';
+import { slugify, suggestAction, reviewTarget, harnessCommand as commandForAgents, createRunner, buildPrompt, usageLimit, ACTIONS as RUNNER_ACTIONS, UUID_RE, worktrees, worktreeDiff, worktreeDiffAsync, ensureWorktree, copyLocalFiles, runnerConfigFromEnv } from '../src/runner/index.ts';
+import type { CommandAction, CommandFor, HarnessCommand, RunnerConfig } from '../src/runner/index.ts';
+import type { AgentTrackerAccess } from '../src/ports/issue-tracker.ts';
+import type { SpawnSpec } from '../src/ports/agent-cli.ts';
 import type { Action } from '../src/runner/actions.ts';
 import type { Session } from '../src/runner/sessions.ts';
 import { HARNESSES, QUERY } from '../../lib/harnesses/index.js';
+import { createAgentClis } from '../src/services/agent-cli/index.ts';
+import { commandEditor } from '../src/services/editor/command.ts';
 import { writeContext } from '../src/context/task-context.ts';
-import { ensureRepo, commitAll } from '../src/docs/doc-history.ts';
+import { gitCli } from '../src/services/vcs/git-cli.ts';
+
+const VCS = gitCli();
+const EDITOR = commandEditor('echo');
+const { ensure: ensureRepo, commitAll } = VCS.history;
+const AGENTS = createAgentClis();
+const harnessCommand = (harness: string, action: CommandAction, platform: NodeJS.Platform = process.platform, session: Session | null = null): HarnessCommand => commandForAgents(AGENTS, harness, action, platform, session);
 
 const SKILLS = path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills');
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -54,17 +64,22 @@ interface SetupOptions {
   harness?: string;
   commandFor?: CommandFor;
   config?: Partial<RunnerConfig>;
+  trackerAccess?: AgentTrackerAccess;
 }
 
-function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {} }: SetupOptions = {}) {
+function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {}, trackerAccess }: SetupOptions = {}) {
   const { root, repo } = tempRepo();
   const events: RunEvent[] = [];
   let resolveEnd: (ev: RunEvent) => void = () => {};
   const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: 'https://site.atlassian.net', ...extra } as RunnerConfig,
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness, reviewHarness: 'claude', skillsDir: SKILLS, ...extra } as RunnerConfig,
+    agents: AGENTS,
+    vcs: VCS,
+    editor: EDITOR,
     appendEvent: (ev) => { events.push(ev); if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor,
+    ...(trackerAccess ? { trackerAccess } : {}),
   });
   return { root, repo, events, ended, runner };
 }
@@ -227,7 +242,7 @@ test('peer review: runs in the main repo with no worktree; the input names mode 
   const info = await runner.start({ key: 'ABC-110', title: 'x', action: 'review', target: 'design', mode: 'peer' });
   await ended;
   assert.equal(info.dir, repo);
-  assert.equal(worktrees(repo).has('ABC-110'), false);
+  assert.equal(worktrees(VCS, repo).has('ABC-110'), false);
   assert.equal(fs.existsSync(path.join(root, 'wt', 'ABC-110')), false);
   const work = path.join(repo, '.agent-work', 'ABC-110');
   assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-110 mode=peer target=design/);
@@ -273,36 +288,46 @@ const flagValues = (args: string[], name: string): string[] => {
   return end < 0 ? rest : rest.slice(0, end);
 };
 
+// A supported command (the adapter accepted every grant); tests that expect a refusal check the union directly.
+const spec = (c: HarnessCommand): SpawnSpec => {
+  if ('unsupported' in c) throw new Error(c.unsupported);
+  return c;
+};
+
 test('harness commands: constants only, gemini quoted for cmd.exe on Windows', () => {
-  const impl = flagValues(harnessCommand('claude', ACTIONS.implement, 'linux').args, '--allowedTools');
+  const trackerAccess: AgentTrackerAccess = { via: 'tools', tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }], site: 'site.atlassian.net' };
+  const impl = flagValues(spec(harnessCommand('claude', ACTIONS.implement, 'linux')).args, '--allowedTools');
   for (const t of ['Bash(npm run verify)', 'Bash(git diff *)', 'Bash(npx vitest *)', 'Bash(npm run *)']) assert.ok(impl.includes(t), t);
-  const analyze = flagValues(harnessCommand('claude', ACTIONS.analyze, 'linux').args, '--allowedTools');
+  const analyze = flagValues(spec(harnessCommand('claude', { ...ACTIONS.analyze, trackerAccess }, 'linux')).args, '--allowedTools');
   assert.ok(analyze.includes('mcp__atlassian__getJiraIssue') && analyze.includes('mcp__atlassian__searchJiraIssuesUsingJql'));
+  assert.ok(!analyze.includes('mcp__atlassian__executeWrite'), 'doc actions only get the read tools');
   assert.ok(analyze.includes('Bash(git log *)'), 'every run reads git');
   assert.ok(!analyze.includes('Bash(npm run *)') && !analyze.includes('Bash(npm run verify)'), 'doc runs get no dev tools');
-  assert.ok(flagValues(harnessCommand('claude', ACTIONS.review, 'linux').args, '--allowedTools').includes('Bash(npm run verify)'), 'review may verify');
-  const deny = flagValues(harnessCommand('claude', ACTIONS.implement, 'linux').args, '--disallowedTools');
+  assert.ok(flagValues(spec(harnessCommand('claude', ACTIONS.review, 'linux')).args, '--allowedTools').includes('Bash(npm run verify)'), 'review may verify');
+  const deny = flagValues(spec(harnessCommand('claude', ACTIONS.implement, 'linux')).args, '--disallowedTools');
   for (const t of ['Bash(git push *)', 'Bash(rm *)', 'Bash(curl *)', 'Bash(npm install *)', 'Bash(npm publish *)']) assert.ok(deny.includes(t), t);
-  assert.ok(!harnessCommand('claude', { sync: true, tools: [] }, 'linux').args.includes('--disallowedTools'), 'sync runs keep their own tool list');
-  const extra = harnessCommand('claude', { ...ACTIONS.analyze, extraTools: ['WebFetch'], dirs: ['/skills/x'] }, 'linux').args;
+  assert.ok(!spec(harnessCommand('claude', { sync: true, grants: [] }, 'linux')).args.includes('--disallowedTools'), 'sync runs keep their own grant list');
+  const extra = spec(harnessCommand('claude', { ...ACTIONS.analyze, extraTools: ['WebFetch'], skillDirs: ['/skills/x'] }, 'linux')).args;
   assert.ok(flagValues(extra, '--allowedTools').includes('WebFetch'), 'RUNNER_EXTRA_TOOLS');
   assert.deepEqual(flagValues(extra, '--add-dir'), ['/skills/x']);
   const withDocs = Object.keys(ACTIONS).filter((k) => ACTIONS[k]?.docs);
   assert.deepEqual(withDocs, ['analyze', 'options', 'design', 'plan', 'review'],'design / plan agents read Jira comments too (WM-23)');
-  assert.ok(!harnessCommand('claude', ACTIONS.implement, 'linux').args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
-  const g = harnessCommand('gemini', ACTIONS.analyze, 'win32');
+  assert.ok(!spec(harnessCommand('claude', ACTIONS.implement, 'linux')).args.some((a) => a.startsWith('mcp__')), 'code agents get no Atlassian tools');
+  const g = spec(harnessCommand('gemini', ACTIONS.analyze, 'win32'));
   assert.equal(g.verbatim, true);
   assert.equal(g.env?.GEMINI_CLI_TRUST_WORKSPACE, 'true');
   assert.equal(g.args[3], '"gemini --approval-mode auto_edit -p "Follow the instructions given on stdin exactly.""');
-  assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, 'linux').args, ['--approval-mode', 'auto_edit', '-p', 'Follow the instructions given on stdin exactly.']);
+  assert.deepEqual(spec(harnessCommand('gemini', ACTIONS.analyze, 'linux')).args, ['--approval-mode', 'auto_edit', '-p', 'Follow the instructions given on stdin exactly.']);
   assert.throws(() => harnessCommand('cursor', ACTIONS.analyze), /không hỗ trợ/);
+  // A tracker that asks for MCP on a harness with capabilities.mcp: none -> unsupported, the runner must not spawn.
+  assert.deepEqual(harnessCommand('gemini', { ...ACTIONS.analyze, trackerAccess }, 'linux'), { unsupported: 'gemini cannot grant MCP server atlassian' });
 });
 
 test('per-agent model flag: claude before the variadic --allowedTools, gemini after the approval mode', () => {
-  const c = harnessCommand('claude', { ...ACTIONS.implement, model: 'sonnet' }, 'linux');
+  const c = spec(harnessCommand('claude', { ...ACTIONS.implement, model: 'sonnet' }, 'linux'));
   assert.deepEqual(c.args.slice(6, 8), ['--model', 'sonnet']);
   assert.ok(c.args.indexOf('--model') < c.args.indexOf('--allowedTools'));
-  assert.deepEqual(harnessCommand('gemini', { ...ACTIONS.analyze, model: 'sonnet' }, 'linux').args, ['--approval-mode', 'auto_edit', '-m', 'sonnet', '-p', 'Follow the instructions given on stdin exactly.']);
+  assert.deepEqual(spec(harnessCommand('gemini', { ...ACTIONS.analyze, model: 'sonnet' }, 'linux')).args, ['--approval-mode', 'auto_edit', '-m', 'sonnet', '-p', 'Follow the instructions given on stdin exactly.']);
 });
 
 test('agents file: a disabled skill refuses to start; harness and model come from the file', async () => {
@@ -314,7 +339,10 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
   let resolveEnd: (ev: RunEvent) => void = () => {};
   const ended = new Promise<RunEvent>((r) => { resolveEnd = r; });
   const runner = createRunner({
-    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, jiraBase: null, agentsFile } as RunnerConfig,
+    config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'claude', reviewHarness: 'claude', skillsDir: SKILLS, agentsFile } as RunnerConfig,
+    agents: AGENTS,
+    vcs: VCS,
+    editor: EDITOR,
     appendEvent: (ev) => { if (ev.event === 'run-end') resolveEnd(ev); },
     commandFor: (h, action) => { seen.push({ h, model: action.model }); return fakeCommand(); },
   });
@@ -325,19 +353,34 @@ test('agents file: a disabled skill refuses to start; harness and model come fro
   assert.deepEqual(seen, [{ h: 'gemini', model: 'sonnet' }]);
 });
 
-test('prompt carries the Jira site + issue URL only for doc-reading actions with a valid base', () => {
-  const p = (action: Action, jiraBase: string | null) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', jiraBase });
-  const analyze = p(ACTIONS.analyze, 'https://site.atlassian.net/');
-  assert.match(analyze, /^Jira site \(use as cloudId\): site\.atlassian\.net$/m);
-  assert.match(analyze, /^Jira issue: https:\/\/site\.atlassian\.net\/browse\/ABC-1$/m);
-  assert.doesNotMatch(p(ACTIONS.analyze, null), /Jira site|Jira issue/);
-  assert.doesNotMatch(p(ACTIONS.implement, 'https://site.atlassian.net'), /Jira site/);
-  assert.match(p(ACTIONS.plan, 'https://site.atlassian.net'), /^Jira issue: /m,'plan agents get the issue link too (WM-23)');
-  assert.doesNotMatch(p(ACTIONS.analyze, 'not a url'), /Jira site|Jira issue/);
+test('runner refuses to spawn when the adapter cannot grant what the run asks for', async () => {
+  const { events, ended, runner } = setup({ commandFor: () => ({ unsupported: 'gemini cannot grant MCP server atlassian' }) });
+  const info = await runner.start({ key: 'ABC-122', title: 'x', action: 'analyze' });
+  const end = await ended;
+  assert.equal(end.exitCode, -1);
+  assert.match(String(end.error), /^Harness gemini không dùng được: gemini cannot grant MCP server atlassian$/);
+  assert.equal(events.filter((e) => e.event === 'run-start').length, 1);
+  assert.equal(runner.isRunning('ABC-122'), false);
+  assert.equal(fs.existsSync(path.join(info.dir, '.agent-work', 'ABC-122', 'status.jsonl')), false);
+});
+
+test('prompt: one tracker line per access kind, only for doc-reading actions', () => {
+  const p = (action: Action, extra: Record<string, unknown> = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', ...extra });
+  const files = p(ACTIONS.analyze, { trackerAccess: { via: 'context-files' } });
+  assert.match(files, /^The task's tracker context is in \.agent-work\/ABC-1\/context\/\. No tracker tools are available in this run\.$/m);
+  const tools = p(ACTIONS.analyze, { trackerAccess: { via: 'tools', tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }], site: 'site.atlassian.net' } });
+  assert.match(tools, /^If \.agent-work\/ABC-1\/context\/ is missing or does not answer something, use the tracker tools granted to this run\. Tracker site: site\.atlassian\.net\. Issue: ABC-1\.$/m);
+  const noSite = p(ACTIONS.analyze, { trackerAccess: { via: 'tools', tools: [], site: null } });
+  assert.match(noSite, /^If .*use the tracker tools granted to this run\. Issue: ABC-1\.$/m);
+  const none = p(ACTIONS.analyze, { trackerAccess: { via: 'none' } });
+  assert.match(none, /^No tracker tools are available in this run\. Write anything missing as an open question\.$/m);
+  assert.doesNotMatch(p(ACTIONS.analyze), /tracker/, 'no access object -> no claim');
+  assert.doesNotMatch(p(ACTIONS.implement, { trackerAccess: { via: 'tools', tools: [], site: null } }), /tracker tools/);
+  assert.doesNotMatch(p(ACTIONS.plan, { trackerAccess: { via: 'none' } }), /Jira site|Jira issue/);
 });
 
 test('prompt: skill is referenced by path, inlined only when the adapter needs it', () => {
-  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main', jiraBase: null };
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main' };
   const pointer = buildPrompt(base);
   assert.ok(pointer.includes(`Follow the skill instructions in ${path.join('/s', 'SKILL.md')}. Read it first.`));
   assert.doesNotMatch(pointer, /SKILL BODY/);
@@ -347,7 +390,7 @@ test('prompt: skill is referenced by path, inlined only when the adapter needs i
 });
 
 test('prompt: a resumed session gets only the headless line and the note', () => {
-  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main', jiraBase: 'https://site.atlassian.net', contextAt: '2026-12-01T01:00:00.000Z', resume: true };
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main', contextAt: '2026-12-01T01:00:00.000Z', resume: true };
   const headless = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
   assert.equal(buildPrompt(base), headless);
   const withNote = buildPrompt({ ...base, note: 'Chỉ sửa UI' });
@@ -356,7 +399,7 @@ test('prompt: a resumed session gets only the headless line and the note', () =>
 });
 
 test('prompt: a resume for an adapter without sessionNotFound keeps the task key and skill pointer, never the skill text', () => {
-  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: 'Chỉ sửa UI', base: 'main', jiraBase: null, resume: true, resumeKey: true };
+  const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: 'Chỉ sửa UI', base: 'main', resume: true, resumeKey: true };
   const p = buildPrompt(base);
   assert.match(p, /^Task key: ABC-1$/m);
   assert.ok(p.includes(`Follow the skill instructions in ${path.join('/s', 'SKILL.md')}. Read it first.`));
@@ -367,13 +410,13 @@ test('prompt: a resume for an adapter without sessionNotFound keeps the task key
 
 test('prompt: primary inputs, fallback and the based-on line copied from Current versions', () => {
   const versions = ['analysis.md@aaaaaaa', 'design.md@bbbbbbb'];
-  const p = (action: Action, extra: { versions?: string[] } = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, ...extra });
+  const p = (action: Action, extra: { versions?: string[] } = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 'T', base: 'main', ...extra });
   const plan = p(ACTIONS.plan, { versions });
   assert.match(plan, /^Primary inputs: design\.md, analysis\.md \(in \.agent-work\/ABC-1\/\)\.$/m);
   assert.match(plan, /^Fallback: context\/; open it only when a primary input is missing or does not answer something\.$/m);
   assert.match(plan, /^Current versions: analysis\.md@aaaaaaa, design\.md@bbbbbbb$/m);
   assert.ok(plan.includes('Write <!-- based-on: analysis.md@aaaaaaa, design.md@bbbbbbb --> as the first line of every doc you write.'));
-  assert.match(p(ACTIONS.analyze), /^Fallback: the Jira \/ Confluence tools \(MCP\)/m);
+  assert.match(p(ACTIONS.analyze), /^No fallback: the primary inputs are enough\.$/m);
   assert.match(p(ACTIONS.implement), /^Fallback: design\.md/m);
   assert.match(p(ACTIONS['test-checklist']), /^Skill input: ABC-1 mode=checklist$/m);
   assert.doesNotMatch(p(ACTIONS['test-checklist']), /Primary inputs|Current versions|based-on/, 'not in the §2.3 table');
@@ -382,7 +425,7 @@ test('prompt: primary inputs, fallback and the based-on line copied from Current
 
 test('prompt: a resumed session gets the delta lines too, never the skill text', () => {
   const deltas = ['This is a re-review. Old findings in review-design.md.', 'analysis.md has changed; see changes/analysis.md.diff.'];
-  const p = buildPrompt({ skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.design, key: 'ABC-1', title: 'T', base: 'main', jiraBase: null, resume: true, versions: ['analysis.md@aaaaaaa'], deltas });
+  const p = buildPrompt({ skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.design, key: 'ABC-1', title: 'T', base: 'main', resume: true, versions: ['analysis.md@aaaaaaa'], deltas });
   assert.match(p, /^This is a re-review\. Old findings in review-design\.md\.$/m);
   assert.match(p, /^analysis\.md has changed; see changes\/analysis\.md\.diff\.$/m);
   assert.match(p, /^Current versions: analysis\.md@aaaaaaa$/m, 'the resumed writer refreshes its based-on line');
@@ -400,7 +443,7 @@ test('run creates a task worktree + branch, passes the skill via stdin, emits st
   const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-101', 'prompt.txt'), 'utf8');
   assert.match(prompt, /Skill input: ABC-101 mode=analyze/);
   assert.match(prompt, /BA doc: https:\/\/wiki\/x/);
-  assert.match(prompt, /Jira site \(use as cloudId\): site\.atlassian\.net/, 'start threads config.jiraBase');
+  assert.match(prompt, /^No tracker tools are available in this run\. Write anything missing as an open question\.$/m, 'no tracker access -> the none line');
   assert.match(prompt, /Follow the skill instructions in .*requirement-analyzer[\\/]SKILL\.md\. Read it first\./, 'skill is referenced, not inlined');
   assert.doesNotMatch(prompt, /name: requirement-analyzer/, 'SKILL.md content is not inlined');
   assert.deepEqual(events.map((e) => e.event), ['run-start', 'run-end']);
@@ -718,14 +761,14 @@ test('rejects bad keys, unknown actions and concurrent runs; failed agent ends w
 });
 
 test('usageLimit matches Claude / Gemini limit text, not plain errors', () => {
-  assert.deepEqual(usageLimit("You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)"), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
-  assert.deepEqual(usageLimit('log\nYou’ve hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)\n'), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
-  assert.deepEqual(usageLimit('You’ve hit your weekly limit'), { resets: null });
+  assert.deepEqual(usageLimit("You've hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)", AGENTS.get('claude')), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
+  assert.deepEqual(usageLimit('log\nYou’ve hit your 5-hour limit · resets 2:30am (Asia/Ho_Chi_Minh)\n', AGENTS.get('claude')), { resets: '2:30am (Asia/Ho_Chi_Minh)' });
+  assert.deepEqual(usageLimit('You’ve hit your weekly limit', AGENTS.get('claude')), { resets: null });
   for (const s of ['429 Too Many Requests', 'RESOURCE_EXHAUSTED', 'Quota exceeded']) {
-    assert.deepEqual(usageLimit(s, 'gemini'), { resets: null }, s);
-    assert.equal(usageLimit(s, 'claude'), null, `claude: ${s} is not a limit`);
+    assert.deepEqual(usageLimit(s, AGENTS.get('gemini')), { resets: null }, s);
+    assert.equal(usageLimit(s, AGENTS.get('claude')), null, `claude: ${s} is not a limit`);
   }
-  assert.equal(usageLimit('TypeError: x is undefined', 'gemini'), null);
+  assert.equal(usageLimit('TypeError: x is undefined', AGENTS.get('gemini')), null);
 });
 
 test('a real status line wins over limit text', async () => {
@@ -769,16 +812,14 @@ test('config: Claude Code by default, review reuses the main harness unless set'
   const work = runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini' })!;
   assert.deepEqual([work.harness, work.reviewHarness], ['gemini', 'gemini']);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', RUNNER_HARNESS: 'gemini', RUNNER_REVIEW_HARNESS: 'claude' })!.reviewHarness, 'claude');
-  assert.equal(home.jiraBase, null);
-  assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', JIRA_BASE_URL: 'https://x.atlassian.net' })!.jiraBase, 'https://x.atlassian.net');
 });
 
 test('claude session flags go before the variadic flags; gemini ignores the session', () => {
   const base = ['-p', 'Follow the instructions given on stdin exactly.', '--permission-mode', 'acceptEdits', '--output-format', 'json'];
-  const tools = harnessCommand('claude', ACTIONS.analyze, 'linux').args.slice(6);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false }).args, [...base, '--session-id', ID, ...tools]);
-  assert.deepEqual(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true }).args, [...base, '--resume', ID, ...tools]);
-  assert.deepEqual(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null).args.slice(0, 6), base);
+  const tools = spec(harnessCommand('claude', ACTIONS.analyze, 'linux')).args.slice(6);
+  assert.deepEqual(spec(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: false })).args, [...base, '--session-id', ID, ...tools]);
+  assert.deepEqual(spec(harnessCommand('claude', ACTIONS.analyze, 'linux', { id: ID, resume: true })).args, [...base, '--resume', ID, ...tools]);
+  assert.deepEqual(spec(harnessCommand('claude', ACTIONS['test-checklist'], 'linux', null)).args.slice(0, 6), base);
   for (const p of ['win32', 'linux'] as const) assert.deepEqual(harnessCommand('gemini', ACTIONS.analyze, p, { id: ID, resume: true }), harnessCommand('gemini', ACTIONS.analyze, p));
 });
 
@@ -932,11 +973,11 @@ test('session: cancel during the fallback child ends the run once, canceled', as
 
 test('opencode: --auto, --agent and -s flags; session id parsed from the JSON events', () => {
   const base = ['run', '--archived', '--format', 'json'];
-  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux').args, [...base, QUERY], 'no auto, agent or session by default');
-  assert.deepEqual(harnessCommand('opencode', { ...ACTIONS.analyze, opencodeAuto: true }, 'linux').args, [...base, '--auto', QUERY]);
-  assert.deepEqual(harnessCommand('opencode', { ...ACTIONS.analyze, agent: 'build' }, 'linux').args, [...base, '--agent', 'build', QUERY]);
-  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: true }).args, [...base, '-s', SES_ID, QUERY]);
-  assert.deepEqual(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: false }).args, [...base, QUERY], 'a new harness session gets no -s');
+  assert.deepEqual(spec(harnessCommand('opencode', ACTIONS.analyze, 'linux')).args, [...base, QUERY], 'no auto, agent or session by default');
+  assert.deepEqual(spec(harnessCommand('opencode', { ...ACTIONS.analyze, opencodeAuto: true }, 'linux')).args, [...base, '--auto', QUERY]);
+  assert.deepEqual(spec(harnessCommand('opencode', { ...ACTIONS.analyze, agent: 'build' }, 'linux')).args, [...base, '--agent', 'build', QUERY]);
+  assert.deepEqual(spec(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: true })).args, [...base, '-s', SES_ID, QUERY]);
+  assert.deepEqual(spec(harnessCommand('opencode', ACTIONS.analyze, 'linux', { id: SES_ID, resume: false })).args, [...base, QUERY], 'a new harness session gets no -s');
   assert.equal(HARNESSES.opencode?.sessionId?.('{"type":"step_start","sessionID":"ses_abc123def"}'), 'ses_abc123def');
   assert.equal(HARNESSES.opencode?.sessionId?.('TypeError: boom'), null);
 });
@@ -1047,36 +1088,21 @@ test('worktreeDiff: against the merge-base, --stat first, untracked text shown a
   fs.writeFileSync(path.join(repo, 'later.js'), 'x\n');
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'later');
-  const d = worktreeDiff(wt, 'main');
+  const d = worktreeDiff(VCS, wt, 'main');
   assert.match(d, /^app\.js \| 2 \+-/);
   assert.match(d, /\+const a = 1;$/, 'no extra + line for the final newline');
   assert.match(d, /^\+console\.log\(2\)$/m);
   assert.match(d, /^@@ -0,0 \+1,1 @@\n\+const a = 1;$/m, 'untracked files get a real hunk header');
   assert.match(d, /img\.bin[\s\S]*binary or large file, not shown/);
   assert.doesNotMatch(d, /later\.js/);
-  assert.equal(worktrees(repo).get('ABC-9'), path.resolve(wt));
-  assert.equal(worktrees(repo).has('ABC-1'), false);
-});
-
-test('editorEnv: drops git / VS Code / Electron vars the editor would inherit, keeps the rest', () => {
-  const env = editorEnv({ PATH: 'p', HOME: 'h', GIT_DIR: 'x', git_askpass: 'y', VSCODE_GIT_IPC_HANDLE: 'z', ELECTRON_RUN_AS_NODE: '1', GITHUB_TOKEN: 't' });
-  assert.deepEqual(env, { PATH: 'p', HOME: 'h', GITHUB_TOKEN: 't' });
-});
-
-test('editorCommand: env words + folder as one arg; cmd.exe quoting on Windows; refuses " and % there (WM-9)', () => {
-  assert.deepEqual(editorCommand('code --profile review', '/w/ABC-1', 'linux'), { cmd: 'code', args: ['--profile', 'review', '/w/ABC-1'] });
-  assert.deepEqual(editorCommand('', '/w/ABC-1', 'linux'), { cmd: 'code', args: ['/w/ABC-1'] });
-  const w = editorCommand('code', 'C:\my work\ABC-1', 'win32');
-  assert.equal(w.verbatim, true);
-  assert.deepEqual(w.args.slice(0, 3), ['/d', '/s', '/c']);
-  assert.equal(w.args[3], '"code "C:\my work\ABC-1""');
-  assert.throws(() => editorCommand('code', 'C:\a%PATH%\ABC-1', 'win32'));
+  assert.equal(worktrees(VCS, repo).get('ABC-9'), path.resolve(wt));
+  assert.equal(worktrees(VCS, repo).has('ABC-1'), false);
 });
 
 test('ensureWorktree: a sibling task branch (feature/ABC-12-other) is not reused for ABC-1', () => {
   const { root, repo } = tempRepo();
   git(repo, 'branch', 'feature/ABC-12-other', 'main');
-  const r = ensureWorktree({ repo, base: 'main', root: path.join(root, 'wt'), key: 'ABC-1', title: 'Login' });
+  const r = ensureWorktree(VCS, { repo, base: 'main', root: path.join(root, 'wt'), key: 'ABC-1', title: 'Login' });
   assert.notEqual(r.branch, 'feature/ABC-12-other');
   assert.match(r.branch ?? '', /^feature\/ABC-1(-|$)/);
   assert.equal(git(r.dir, 'rev-parse', '--abbrev-ref', 'HEAD'), r.branch);
@@ -1091,19 +1117,19 @@ test('copyLocalFiles: untracked rules and skills are copied, stay out of git sta
   const dir = path.join(root, 'wt', 'ABC-1');
   git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
   const list = ['AGENTS.md', '.agents/skills'];
-  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, dir, list), []);
   assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), 'rules v1\n');
   assert.equal(fs.readFileSync(path.join(dir, '.agents', 'skills', 'x', 'SKILL.md'), 'utf8'), 'skill v1\n');
   assert.equal(git(dir, 'status', '--porcelain'), '', 'copies are excluded from git');
   // Second copy: no duplicate exclude line.
-  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, dir, list), []);
   const exclude = path.resolve(dir, git(dir, 'rev-parse', '--git-path', 'info/exclude'));
   const lines = fs.readFileSync(exclude, 'utf8').split('\n');
   assert.equal(lines.filter((l) => l === '/AGENTS.md').length, 1);
   assert.equal(lines.filter((l) => l === '/.agents/skills').length, 1);
   // Edit the source, copy again: the worktree copy is refreshed.
   fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'rules v2\n');
-  assert.deepEqual(copyLocalFiles(repo, dir, list), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, dir, list), []);
   assert.equal(fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8'), 'rules v2\n');
 });
 
@@ -1114,7 +1140,7 @@ test('copyLocalFiles: a tracked file is never overwritten', () => {
   // The checkout may be CRLF (git autocrlf): compare with what git wrote, not a hard-coded ending.
   const checkedOut = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
   fs.writeFileSync(path.join(repo, 'app.js'), 'changed in main\n');
-  const warn = copyLocalFiles(repo, dir, ['app.js']);
+  const warn = copyLocalFiles(VCS, repo, dir, ['app.js']);
   assert.equal(warn.length, 1);
   assert.match(warn[0] ?? '', /tracked/);
   assert.equal(fs.readFileSync(path.join(dir, 'app.js'), 'utf8'), checkedOut);
@@ -1125,12 +1151,12 @@ test('copyLocalFiles: unsafe paths are refused, missing files reported, nothing 
   const dir = path.join(root, 'wt', 'ABC-1');
   git(repo, 'worktree', 'add', '-q', '-b', 'feature/ABC-1', dir, 'main');
   fs.writeFileSync(path.join(root, 'x'), 'outside\n');
-  const warn = copyLocalFiles(repo, dir, ['../x', '/abs', '.git/config']);
+  const warn = copyLocalFiles(VCS, repo, dir, ['../x', '/abs', '.git/config']);
   assert.equal(warn.length, 3);
   assert.ok(warn.every((w) => /must be a path inside the repo/.test(w)), warn.join('\n'));
   assert.equal(fs.existsSync(path.join(root, 'wt', 'x')), false);
   assert.equal(fs.existsSync(path.join(dir, 'config')), false);
-  const missing = copyLocalFiles(repo, dir, ['nope.md']);
+  const missing = copyLocalFiles(VCS, repo, dir, ['nope.md']);
   assert.match(missing[0] ?? '', /not found/);
   assert.equal(fs.existsSync(path.join(dir, 'nope.md')), false);
 });
@@ -1138,7 +1164,7 @@ test('copyLocalFiles: unsafe paths are refused, missing files reported, nothing 
 test('copyLocalFiles: no-op when the task runs in the main repo', () => {
   const { repo } = tempRepo();
   fs.writeFileSync(path.join(repo, 'AGENTS.md'), 'rules\n');
-  assert.deepEqual(copyLocalFiles(repo, repo, ['AGENTS.md']), []);
+  assert.deepEqual(copyLocalFiles(VCS, repo, repo, ['AGENTS.md']), []);
 });
 
 test('config: RUNNER_LOCAL_FILES is split on any whitespace', () => {
@@ -1198,7 +1224,7 @@ test('worktreeDiffAsync: same output as worktreeDiff for tracked + untracked cha
   fs.writeFileSync(path.join(wt, 'app.js'), 'console.log(2)\n');
   fs.writeFileSync(path.join(wt, 'new.js'), 'const a = 1;\n');
   fs.writeFileSync(path.join(wt, 'img.bin'), Buffer.from([1, 0, 2]));
-  assert.equal(await worktreeDiffAsync(wt, 'main'), worktreeDiff(wt, 'main'));
+  assert.equal(await worktreeDiffAsync(VCS, wt, 'main'), worktreeDiff(VCS, wt, 'main'));
 });
 
 test('worktreeDiff: .agent-work and DIFF_IGNORE globs are hidden from stat, diff and the untracked list', () => {
@@ -1212,13 +1238,13 @@ test('worktreeDiff: .agent-work and DIFF_IGNORE globs are hidden from stat, diff
   fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
   fs.writeFileSync(path.join(wt, 'debug.tmp'), 'tmp\n');
   fs.writeFileSync(path.join(wt, 'src.js'), 'const b = 2;\n');
-  const d = worktreeDiff(wt, 'main', ['dist', '*.tmp']);
+  const d = worktreeDiff(VCS, wt, 'main', ['dist', '*.tmp']);
   assert.doesNotMatch(d, /agent-work|dist|debug\.tmp/);
   assert.match(d, /app\.js \| 2 \+/);
   assert.match(d, /^\+console\.log\(3\)$/m);
   assert.match(d, /^\+const b = 2;$/m, 'a real untracked file stays');
   // Without DIFF_IGNORE only .agent-work is hidden; the globs are opt-in.
-  const plain = worktreeDiff(wt, 'main');
+  const plain = worktreeDiff(VCS, wt, 'main');
   assert.doesNotMatch(plain, /agent-work/);
   assert.match(plain, /dist\/out\.js/);
   assert.match(plain, /debug\.tmp/);
@@ -1235,8 +1261,8 @@ test('worktreeDiffAsync: same DIFF_IGNORE filtering as worktreeDiff', async () =
   fs.writeFileSync(path.join(wt, 'dist', 'out.js'), 'built\n');
   fs.writeFileSync(path.join(wt, 'src.js'), 'const c = 3;\n');
   const opts = { ignore: ['dist'] };
-  assert.equal(await worktreeDiffAsync(wt, 'main', opts), worktreeDiff(wt, 'main', ['dist']));
-  assert.match(await worktreeDiffAsync(wt, 'main', opts), /src\.js/);
+  assert.equal(await worktreeDiffAsync(VCS, wt, 'main', opts), worktreeDiff(VCS, wt, 'main', ['dist']));
+  assert.match(await worktreeDiffAsync(VCS, wt, 'main', opts), /src\.js/);
 });
 
 test('review diff.patch: .agent-work and DIFF_IGNORE files are excluded, real changes stay', async () => {
@@ -1288,6 +1314,9 @@ test('worktreeMap: cached for 5 s (injectable now), refreshed after that', () =>
   let clock = 1000;
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
+    agents: AGENTS,
+    vcs: VCS,
+    editor: EDITOR,
     appendEvent: () => {},
     now: () => clock,
   });
@@ -1304,6 +1333,9 @@ test('diffAsync: same text as diff; null for a task without worktree', async () 
   const wt = path.join(root, 'wt-ABC-9');
   const runner = createRunner({
     config: { repo, base: 'main', worktreeRoot: path.join(root, 'wt'), harness: 'gemini', reviewHarness: 'claude', skillsDir: SKILLS } as RunnerConfig,
+    agents: AGENTS,
+    vcs: VCS,
+    editor: EDITOR,
     appendEvent: () => {},
   });
   assert.equal(await runner.diffAsync('ABC-9'), null);
@@ -1313,7 +1345,7 @@ test('diffAsync: same text as diff; null for a task without worktree', async () 
   assert.equal(await runner.diffAsync('../etc'), null);
 });
 
-test('gitAsync: a git call past its timeout rejects with a readable message (Vietnamese "quá")', { skip: process.platform === 'win32' }, async () => {
+test('vcs.diffAsync: a git call past its timeout rejects with a readable message (Vietnamese "quá")', { skip: process.platform === 'win32' }, async () => {
   const { root, repo } = tempRepo();
   const bin = path.join(root, 'fakebin');
   fs.mkdirSync(bin);
@@ -1323,7 +1355,7 @@ test('gitAsync: a git call past its timeout rejects with a readable message (Vie
   process.env.PATH = bin + path.delimiter + oldPath;
   try {
     const started = Date.now();
-    await assert.rejects(gitAsync(repo, ['status'], { timeoutMs: 300 }), (e: Error) => /quá/.test(e.message));
+    await assert.rejects(VCS.diffAsync(repo, { base: 'main', exclude: [], timeoutMs: 300 }), (e: Error) => /quá/.test(e.message));
     assert.ok(Date.now() - started < 4000, 'did not wait for the hung git');
   } finally {
     process.env.PATH = oldPath;
@@ -1333,7 +1365,7 @@ test('gitAsync: a git call past its timeout rejects with a readable message (Vie
 test('context: the cached task context is copied into the worktree and the prompt names it', async () => {
   const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
   writeContext(ctxRoot, 'ABC-101', { description: 'Mô tả cached', comments: [], pages: [] }, new Date('2026-12-01T01:00:00Z'));
-  const { events, ended, runner } = setup({ config: { contextRoot: ctxRoot } });
+  const { events, ended, runner } = setup({ config: { contextRoot: ctxRoot }, trackerAccess: { via: 'context-files' } });
   const info = await runner.start({ key: 'ABC-101', title: 'Màn hình', action: 'analyze' });
   const end = await ended;
   assert.equal(end.exitCode, 0);
@@ -1341,7 +1373,7 @@ test('context: the cached task context is copied into the worktree and the promp
   assert.match(fs.readFileSync(path.join(work, 'context', 'jira.md'), 'utf8'), /Mô tả cached/);
   assert.ok(fs.existsSync(path.join(work, 'context', 'index.json')));
   const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
-  assert.match(prompt, /Jira description, comments, sub-task descriptions\/comments and linked Confluence pages \(fetched 2026-12-01T01:00:00\.000Z\) are in \.agent-work\/ABC-101\/context\/\. Read them instead of calling Jira\/Confluence tools; call the tools only for something missing there\./);
+  assert.match(prompt, /Jira description, comments, sub-task descriptions\/comments and linked Confluence pages \(fetched 2026-12-01T01:00:00\.000Z\) are in \.agent-work\/ABC-101\/context\/\. Read them there\./);
   assert.equal(events.filter((e) => e.event === 'run-end').length, 1);
 });
 
@@ -1356,9 +1388,10 @@ test('context: no cached folder means no prompt line and no warning', async () =
   assert.doesNotMatch(runner.logTail('ABC-102') ?? '', /# context:/);
 });
 
-test('context: buildPrompt adds the context line only with a fetchedAt; config carries WORK_MONITOR_CONTEXT_DIR', () => {
-  const base = { skillText: 'SKILL', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main', jiraBase: null };
+test('context: buildPrompt adds the context line only with a fetchedAt and context-files access; config carries WORK_MONITOR_CONTEXT_DIR', () => {
+  const base = { skillText: 'SKILL', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main' };
   assert.doesNotMatch(buildPrompt(base), /Jira description, comments/);
-  assert.match(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z' }), /\(fetched 2026-12-01T01:00:00\.000Z\)/);
+  assert.match(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z', trackerAccess: { via: 'context-files' } }), /\(fetched 2026-12-01T01:00:00\.000Z\)/);
+  assert.doesNotMatch(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z', trackerAccess: { via: 'tools', tools: [], site: null } }), /Jira description, comments/);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', WORK_MONITOR_CONTEXT_DIR: '/c' })!.contextRoot, '/c');
 });

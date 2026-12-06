@@ -159,6 +159,9 @@ export const jiraRoutes: Route[] = [
       if (monitor.adapter.sync) {
         const started = monitor.adapter.sync();
         monitor.broadcast(true);
+        // Not started and not running: the sync was refused (e.g. the harness cannot grant the Jira tools).
+        const st = monitor.adapter.syncState?.();
+        if (!started && st && !st.syncing) return send(res, 200, { ok: false, reason: st.syncError || 'Không bắt đầu được đồng bộ' });
         return send(res, 200, { ok: true, syncing: true, started });
       }
       await monitor.pollJira();

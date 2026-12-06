@@ -18,7 +18,7 @@ const okDeps = (over = {}) => ({
 const find = (checks, name) => checks.find((c) => c.name === name);
 
 test('rest adapter that throws on build -> Jira fail', async () => {
-  const checks = await runChecks({ JIRA_ADAPTER: 'rest' }, okDeps({
+  const checks = await runChecks({ TRACKER: 'rest' }, okDeps({
     adapterFromEnv: () => { throw new Error('Thiếu biến môi trường JIRA_TOKEN'); },
   }));
   const jira = find(checks, 'Jira');
@@ -28,7 +28,7 @@ test('rest adapter that throws on build -> Jira fail', async () => {
 
 test('script adapter whose sprint command fails -> Jira fail, fix names JIRA_SCRIPT_SPRINT', async () => {
   // Real adapterFromEnv: no JIRA_SCRIPT_SPRINT set, so getSprint rejects.
-  const checks = await runChecks({ JIRA_ADAPTER: 'script' }, okDeps({
+  const checks = await runChecks({ TRACKER: 'script' }, okDeps({
     adapterFromEnv: require('../server/src/jira/index.ts').adapterFromEnv,
   }));
   const jira = find(checks, 'Jira');
@@ -79,8 +79,15 @@ test('claude --version fails -> Harness claude fail', async () => {
   assert.equal(find(checks, 'Harness claude').level, 'fail');
 });
 
+test('unknown RUNNER_REVIEW_HARNESS -> Harness fail naming the supported names', async () => {
+  const checks = await runChecks({ RUNNER_REPO: '/repo', RUNNER_REVIEW_HARNESS: 'nope' }, okDeps());
+  const h = find(checks, 'Harness nope');
+  assert.equal(h.level, 'fail');
+  assert.match(h.detail, /claude \| gemini \| codex \| opencode/);
+});
+
 test('everything fine with a rest adapter -> no fail', async () => {
-  const checks = await runChecks({ JIRA_ADAPTER: 'rest', RUNNER_REPO: '/repo', WORK_MONITOR_PROFILE: 'home' }, okDeps());
+  const checks = await runChecks({ TRACKER: 'rest', RUNNER_REPO: '/repo', WORK_MONITOR_PROFILE: 'home' }, okDeps());
   assert.equal(checks.some((c) => c.level === 'fail'), false);
   assert.equal(find(checks, 'Jira').level, 'ok');
 });
@@ -91,7 +98,7 @@ test('Node v20 -> Node fail', async () => {
 });
 
 test('agent adapter with no sprint file yet -> Jira warn with the sync fix', async () => {
-  const checks = await runChecks({ JIRA_ADAPTER: 'agent' }, okDeps({
+  const checks = await runChecks({ TRACKER: 'agent' }, okDeps({
     adapterFromEnv: () => ({ name: 'agent', getSprint: async () => { throw new Error('Chưa đồng bộ — bấm "Tải lại sprint"'); } }),
   }));
   const jira = find(checks, 'Jira');
@@ -116,14 +123,23 @@ test('opencode with a declaration -> Quyền opencode detail is the summary', as
 });
 
 test('agent adapter: sync harness must be claude or gemini and answer --version', async () => {
-  const bad = await runChecks({ JIRA_ADAPTER: 'agent', JIRA_SYNC_HARNESS: 'cursor' }, okDeps());
+  const bad = await runChecks({ TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'cursor' }, okDeps());
   assert.equal(find(bad, 'Harness đồng bộ cursor').level, 'fail');
-  const missing = await runChecks({ JIRA_ADAPTER: 'agent' }, okDeps({
+  const missing = await runChecks({ TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'claude' }, okDeps({
     run: (cmd) => (cmd === 'claude --version' ? { ok: false, out: '' } : { ok: true, out: 'ok\n' }),
   }));
   assert.equal(find(missing, 'Harness đồng bộ claude').level, 'fail');
-  const fine = await runChecks({ JIRA_ADAPTER: 'agent', RUNNER_HARNESS: 'gemini' }, okDeps());
+  const fine = await runChecks({ TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'gemini' }, okDeps());
   assert.equal(find(fine, 'Harness đồng bộ gemini').level, 'ok');
+});
+
+test('renamed variables -> one Cấu hình failure and no crash', async () => {
+  const checks = await runChecks({ JIRA_ADAPTER: 'rest', RUNNER_EDITOR: 'smerge' }, okDeps());
+  const cfg = find(checks, 'Cấu hình');
+  assert.equal(cfg.level, 'fail');
+  assert.match(cfg.detail, /JIRA_ADAPTER → TRACKER/);
+  assert.match(cfg.detail, /RUNNER_EDITOR → EDITOR_KIND=command \+ EDITOR_COMMAND/);
+  assert.equal(find(checks, 'Jira'), undefined, 'later checks are skipped until the names are fixed');
 });
 
 test('Node v22.11 -> Node fail, detail names the 22.12 minimum', async () => {
@@ -175,7 +191,7 @@ test('Web build check sits right after Dependencies and is ok for a fresh build'
   assert.equal(checks[i + 1].level, 'ok');
 });
 
-test('mcp adapter: the sync harness is checked like the agent one', async () => {
-  const fine = await runChecks({ JIRA_ADAPTER: 'mcp', RUNNER_HARNESS: 'gemini' }, okDeps());
+test('mcp path: TRACKER=agent + TRACKER_AGENT_TOOLS checks the sync harness', async () => {
+  const fine = await runChecks({ TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'gemini', TRACKER_AGENT_TOOLS: 'mcp:atlassian' }, okDeps());
   assert.equal(find(fine, 'Harness đồng bộ gemini').level, 'ok');
 });

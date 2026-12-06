@@ -1,0 +1,335 @@
+// git-cli: the only place that spawns git (docs/11-external-services.md 4.4).
+// Two flavours moved here verbatim: the runner's git (worktrees, diffs, remote branches) and the task
+// history repo's git (GIT_CEILING_DIRECTORIES, so it never commits into the FE repo around it).
+import { execFile, execFileSync, type ExecFileSyncOptions } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { DiffOutput, DiffQuery, Vcs, Version, WorktreeRef } from '../../ports/vcs.ts';
+
+const MAX_BUFFER = 64 * 1024 * 1024;
+const ASYNC_TIMEOUT_MS = 30000;
+const FETCH_TIMEOUT_MS = 60000; // shortcut: fixed 60 s; the fetch runs in start() and blocks the board, make it config if a slow remote needs more
+const REMOTE_TIMEOUT_MS = 15000;
+const REMOTE_MAX_BUFFER = 8 * 1024 * 1024;
+
+// ---- runner git: worktrees, diffs, remote branches ----
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: MAX_BUFFER }).trim();
+}
+
+// Async git for request paths: a hung git rejects after timeoutMs (readable message) instead of blocking the server.
+function gitAsync(cwd: string, args: string[], { timeoutMs = ASYNC_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+      if (err && err.killed) return reject(new Error(`git ${args[0]} quá ${Math.round(timeoutMs / 1000)} s — dừng`));
+      if (err) return reject(new Error(`git ${args[0]} lỗi: ${String((err as { stderr?: string }).stderr || err.message).trim()}`));
+      resolve(stdout.trim());
+    });
+    child.stdin?.end();
+  });
+}
+
+function currentBranch(dir: string): string | null {
+  try {
+    return git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']) || null;
+  } catch {
+    return null;
+  }
+}
+
+function worktreeRefs(repo: string): WorktreeRef[] {
+  const out: WorktreeRef[] = [];
+  for (const block of git(repo, ['worktree', 'list', '--porcelain']).split(/\n\n/)) {
+    const dir = /^worktree (.+)$/m.exec(block)?.[1];
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
+    if (dir && branch) out.push({ dir: path.resolve(dir), branch });
+  }
+  return out;
+}
+
+function branchExists(repo: string, branch: string): boolean {
+  return git(repo, ['branch', '--list', branch, '--format=%(refname:short)']).split('\n').includes(branch);
+}
+
+// Peer code review reads the PR as pushed to origin, not the local checkout: fetch it, then diff it against base.
+// Two fetches must not interleave: the second would overwrite FETCH_HEAD before the first reads it.
+let prChain: Promise<void> = Promise.resolve();
+
+function diffSync(dir: string, { base, exclude }: DiffQuery): DiffOutput {
+  return {
+    stat: git(dir, ['diff', '--merge-base', base, '--stat', '--', ...exclude]),
+    patch: git(dir, ['diff', '--merge-base', base, '--', ...exclude]),
+    untracked: git(dir, ['ls-files', '--others', '--exclude-standard', '--', ...exclude]).split('\n').filter(Boolean),
+  };
+}
+
+async function diffAsync(dir: string, { base, exclude, timeoutMs }: DiffQuery & { timeoutMs?: number }): Promise<DiffOutput> {
+  const g = (args: string[]) => gitAsync(dir, args, { timeoutMs });
+  const [stat, patch, untracked] = await Promise.all([
+    g(['diff', '--merge-base', base, '--stat', '--', ...exclude]),
+    g(['diff', '--merge-base', base, '--', ...exclude]),
+    g(['ls-files', '--others', '--exclude-standard', '--', ...exclude]),
+  ]);
+  return { stat, patch, untracked: untracked.split('\n').filter(Boolean) };
+}
+
+// ---- task history repo: .agent-work/KEY/.git ----
+
+const SHA_RE = /^[0-9a-f]{7,40}$/;
+// .git.broken-*: a repaired .git is renamed inside the task dir; never commit its old object store.
+// sessions.json holds harness session ids; status.jsonl is runner bookkeeping: neither is a version.
+const HISTORY_IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl'];
+
+// The task dir sits inside the FE repo's worktree: never let git walk up and commit there instead.
+const docGit = (dir: string, args: string[], opts: ExecFileSyncOptions = {}): string | Buffer => execFileSync('git', args, {
+  cwd: dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: MAX_BUFFER,
+  env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(path.resolve(dir)) }, ...opts,
+});
+const docText = (dir: string, args: string[]): string => String(docGit(dir, args, { encoding: 'utf8' }));
+
+// Inputs that reach git as a revision or a pathspec: a bad value must fail before any git call.
+function assertSha(sha: unknown): asserts sha is string {
+  if (typeof sha !== 'string' || !SHA_RE.test(sha)) throw new Error(`sha không hợp lệ: ${sha}`);
+}
+function assertFile(file: unknown): void {
+  const s = typeof file === 'string' ? file : '';
+  const parts = s.split(/[\\/]/);
+  if (!s || s.includes('\0') || /^[\\/]/.test(s) || /^[A-Za-z]:/.test(s) || parts.includes('..')) {
+    throw new Error(`Đường dẫn file không hợp lệ: ${file}`);
+  }
+}
+
+// A .git this task owns is a real directory whose own git dir is that directory. A .git file or link
+// resolves to another repo (possibly the FE repo's), so it is replaced and that repo is never touched.
+// Lock / ownership errors are not corruption: they throw and keep the history.
+function corrupt(dir: string, stat: fs.Stats): boolean {
+  if (!stat.isDirectory()) return true;
+  try {
+    const gitDir = docText(dir, ['--git-dir', '.git', 'rev-parse', '--absolute-git-dir']).trim();
+    return fs.realpathSync.native(gitDir) !== fs.realpathSync.native(path.join(dir, '.git'));
+  } catch (e) {
+    const { stderr, message } = (e ?? {}) as { stderr?: unknown; message?: unknown };
+    const text = String(stderr || message || '');
+    if (/not a git repository|invalid gitfile format/i.test(text)) return true;
+    throw e;
+  }
+}
+
+// The task repo's .gitignore: keep lines a human added, add the runner's own folders.
+function ensureIgnore(dir: string): void {
+  const file = path.join(dir, '.gitignore');
+  let text = '';
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch { /* first run: no file yet */ }
+  const lines = text.split(/\r?\n/);
+  const missing = HISTORY_IGNORE.filter((line) => !lines.includes(line));
+  if (!missing.length) return;
+  fs.writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+}
+
+// lstat, not existsSync: a dangling link named .git still has to be replaced.
+function lstatOrNull(file: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(file);
+  } catch {
+    return null;
+  }
+}
+
+function ensureRepo(dir: string): boolean | { recreated: true } {
+  fs.mkdirSync(dir, { recursive: true });
+  const gitDir = path.join(dir, '.git');
+  const stat = lstatOrNull(gitDir);
+  let created = false;
+  let recreated = false;
+  if (!stat) {
+    created = true;
+  } else if (corrupt(dir, stat)) {
+    fs.renameSync(gitDir, `${gitDir}.broken-${Date.now()}`);
+    created = true;
+    recreated = true;
+  }
+  if (created) docText(dir, ['init', '-q']);
+  ensureIgnore(dir);
+  docText(dir, ['config', 'user.name', 'work-monitor']);
+  docText(dir, ['config', 'user.email', 'work-monitor']);
+  return recreated ? { recreated: true } : created;
+}
+
+// Commits every change; null when the tree was already clean (no empty commits).
+function commitAll(dir: string, message: string): string | null {
+  if (!docText(dir, ['status', '--porcelain']).trim()) return null;
+  // Repos made before these files were ignored still track them: drop them from the index once.
+  docText(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', 'sessions.json', 'status.jsonl']);
+  docText(dir, ['add', '-A']);
+  docText(dir, ['commit', '-q', '-m', message]);
+  return docText(dir, ['rev-parse', 'HEAD']).trim();
+}
+
+// True when the sha names a commit in this repo (a well-formed sha can still be unknown).
+function hasCommit(dir: string, sha: string): boolean {
+  try {
+    docGit(dir, ['cat-file', '-e', `${sha}^{commit}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Versions of a file, newest first. n is 1-based from the oldest commit that touched the file,
+// so n stays stable when older versions are paginated away.
+// One git call for the list and the total: a commit landing between two calls would skew n.
+function versions(dir: string, file: string, { skip = 0, limit = 20 }: { skip?: number; limit?: number } = {}): Version[] {
+  assertFile(file);
+  const start = Math.max(0, Math.trunc(skip) || 0);
+  const count = Math.max(0, Math.trunc(limit) || 0);
+  let log: string;
+  try {
+    log = docText(dir, ['log', '--format=%H%x00%cI%x00%s', '--', `:(literal)${file}`]);
+  } catch {
+    return []; // no commits yet
+  }
+  const all = log.split('\n').filter(Boolean);
+  const total = all.length;
+  if (!count || start >= total) return [];
+  return all.slice(start, start + count).map((line, i) => {
+    const [sha = '', at = '', message = ''] = line.split('\0');
+    return { sha, n: total - start - i, at, message };
+  });
+}
+
+// Raw bytes of a file at one commit; null when the commit or file does not exist.
+function show(dir: string, rev: string, file: string): Buffer | null {
+  assertSha(rev);
+  assertFile(file);
+  try {
+    return docGit(dir, ['show', `${rev}:${file}`]) as Buffer;
+  } catch {
+    return null;
+  }
+}
+
+// Unified patch of one file between two commits; null when either commit is not in this repo.
+function diff(dir: string, from: string, to: string, file: string): string | null {
+  assertSha(from);
+  assertSha(to);
+  assertFile(file);
+  if (!hasCommit(dir, from) || !hasCommit(dir, to)) return null;
+  return docText(dir, ['diff', from, to, '--', `:(literal)${file}`]);
+}
+
+// Newest commit whose subject contains the text (literal, not a regex); null when none.
+function findCommit(dir: string, grep?: string | null): string | null {
+  const needle = String(grep ?? '');
+  if (!needle) return null; // '' would match every commit
+  let log: string;
+  try {
+    log = docText(dir, ['log', '--format=%H%x00%s']);
+  } catch {
+    return null;
+  }
+  for (const line of log.split('\n')) {
+    const [sha = '', message = ''] = line.split('\0');
+    if (sha && message.includes(needle)) return sha;
+  }
+  return null;
+}
+
+// Newest commit that touched the file; null when the file has no history.
+function headOf(dir: string, file: string): string | null {
+  assertFile(file);
+  try {
+    return docText(dir, ['log', '-n', '1', '--format=%H', '--', `:(literal)${file}`]).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+// HEAD sha; null when the repo has no commit yet (git rev-parse -q exits 1). Other errors throw.
+function head(dir: string): string | null {
+  try {
+    return docText(dir, ['rev-parse', '--verify', '-q', 'HEAD']).trim() || null;
+  } catch (e) {
+    if ((e as { status?: number }).status === 1) return null;
+    throw e;
+  }
+}
+
+function subjects(dir: string): string[] {
+  return docText(dir, ['log', '--format=%s']).split('\n');
+}
+
+// Moves the history with the worktree: .git plus every tracked file, no ignored or untracked files.
+function archive(dir: string, dest: string): void {
+  const gitDir = path.join(dir, '.git');
+  if (!fs.existsSync(gitDir)) throw new Error(`Không phải repo git: ${dir}`);
+  const target = path.resolve(dest);
+  fs.mkdirSync(target, { recursive: true });
+  fs.cpSync(gitDir, path.join(target, '.git'), { recursive: true });
+  // From the index, so a tracked file deleted from disk does not abort the archive; prefix must be absolute with a trailing slash.
+  docText(dir, ['checkout-index', '-a', '-f', `--prefix=${target.replace(/\\/g, '/')}/`]);
+}
+
+export function gitCli(): Vcs {
+  return {
+    currentBranch,
+    branches(repo, pattern) {
+      return git(repo, ['branch', '--list', pattern, '--format=%(refname:short)']).split('\n').filter(Boolean);
+    },
+    worktrees: worktreeRefs,
+    ensureWorktree({ repo, base, root, key, branch }) {
+      if (currentBranch(repo) === branch) return { dir: repo, created: false };
+      const found = worktreeRefs(repo).find((w) => w.branch === branch);
+      if (found) return { dir: found.dir, created: false };
+      const dir = path.join(root, key);
+      fs.mkdirSync(root, { recursive: true });
+      if (branchExists(repo, branch)) git(repo, ['worktree', 'add', dir, branch]);
+      else git(repo, ['worktree', 'add', '-b', branch, dir, base]);
+      return { dir, created: true };
+    },
+    diff: diffSync,
+    diffAsync,
+    branchDiff(repo, base, branch, exclude) {
+      const job = prChain.then(async () => {
+        try {
+          await gitAsync(repo, ['fetch', 'origin', branch], { timeoutMs: FETCH_TIMEOUT_MS });
+        } catch (e) {
+          throw new Error(`Không fetch được nhánh ${branch} từ origin: ${(e as Error).message}`);
+        }
+        return gitAsync(repo, ['diff', `${base}...FETCH_HEAD`, '--', ...exclude]);
+      });
+      // Keep the chain alive past a failure but drop the diff text: a fulfilled job would hold it until the next fetch.
+      prChain = job.then(() => {}, () => {});
+      return job;
+    },
+    remoteBranches(repo, { timeoutMs = REMOTE_TIMEOUT_MS } = {}) {
+      return new Promise((resolve, reject) => {
+        execFile('git', ['ls-remote', '--heads', 'origin'], { cwd: repo, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: REMOTE_MAX_BUFFER }, (err, stdout, stderr) => {
+          if (err && err.killed) return reject(new Error(`git ls-remote quá ${Math.round(timeoutMs / 1000)} s — dừng`));
+          if (err) return reject(new Error(`git ls-remote lỗi: ${String(stderr || err.message).trim()}`));
+          const branches = String(stdout || '')
+            .split('\n')
+            .map((line) => /^[0-9a-f]+\trefs\/heads\/(.+)$/.exec(line.trim()))
+            .filter((m): m is RegExpExecArray => m !== null)
+            .map((m) => m[1] ?? '');
+          resolve(branches);
+        });
+      });
+    },
+    isTracked: (dir, file) => git(dir, ['ls-files', '--', file]) !== '',
+    isIgnored(dir, file) {
+      // check-ignore exits 0 when ignored, 1 when not (and on error: treated as not ignored).
+      try {
+        execFileSync('git', ['check-ignore', '-q', '--', file], { cwd: dir, stdio: 'ignore' });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    // info/exclude is shared by all worktrees of the repo, so it lives in the common git dir.
+    excludeFile: (dir) => path.resolve(dir, git(dir, ['rev-parse', '--git-path', 'info/exclude'])),
+    history: { ensure: ensureRepo, commitAll, head, subjects, versions, show, diff, findCommit, headOf, archive },
+  };
+}

@@ -26,9 +26,8 @@ Tài liệu này dành cho việc dựng work-monitor trên một máy mới, v�
 | Đặt trong profile (`monitor/profiles/*.env`, commit được) | Đặt trong `monitor/.env` (git-ignored) |
 |---|---|
 | `WORK_MONITOR_PROFILE` — tên profile, chỉ để hiển thị | Secret: `JIRA_EMAIL`, `JIRA_TOKEN` |
-| `JIRA_ADAPTER` — `rest`, `mock`, `agent` (công ty: agent đọc Jira qua skill), `mcp` (agent headless đọc/ghi Jira qua Atlassian MCP, cần `JIRA_BASE_URL` + `JIRA_BOARD_ID`, không cần token) hoặc `script` (lệnh tự viết, xem [08-jira-scripts](08-jira-scripts.md)) |
-| `RUNNER_HARNESS` — `claude` hoặc `gemini` | Thông tin site / board: `JIRA_BASE_URL`, `JIRA_BOARD_ID` |
-| | Tùy chỉnh chung: `WIP_LIMIT`, `RUNNER_EDITOR`, regex review... |
+| `TRACKER` — `rest`, `mock`, `agent` (công ty: agent đọc Jira qua skill), hoặc `script` (lệnh tự viết, xem [08-jira-scripts](08-jira-scripts.md)). MCP là `agent` + `TRACKER_AGENT_TOOLS=mcp:<server>` (cần `JIRA_BASE_URL` + `JIRA_BOARD_ID`, không cần token) | Thông tin site / board: `JIRA_BASE_URL`, `JIRA_BOARD_ID` |
+| `RUNNER_HARNESS` — `claude` hoặc `gemini` | Tùy chỉnh chung: `WIP_LIMIT`, `EDITOR_KIND` / `EDITOR_COMMAND`, regex review... |
 
 Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn máy trong `profiles/`.
 
@@ -46,18 +45,19 @@ Quy tắc đơn giản: **không bao giờ** để secret hay đường dẫn m�
 > **Chưa kiểm chứng** với skill Jira thật của công ty. Mô tả dưới đây là thiết kế; kiểm tra lại ở lần chạy đầu tiên.
 
 - Board **không gọi Jira**. Jira công ty chỉ truy cập được qua skill chạy trên trình duyệt, nên agent đọc thay board.
-- Bấm **↻ Tải lại sprint** → board chạy agent headless (harness `JIRA_SYNC_HARNESS`, mặc định là `RUNNER_HARNESS`) với skill Jira. Agent ghi sprint vào `~/.work-monitor/sprint.json` theo đúng format `SPRINT_SHAPE` trong [monitor/server/src/jira/agent.ts](../monitor/server/src/jira/agent.ts).
+- Bấm **↻ Tải lại sprint** → board chạy agent headless (harness `TRACKER_AGENT_HARNESS`, **bắt buộc** khi `TRACKER=agent`, không lấy theo `RUNNER_HARNESS`) với skill Jira. Agent ghi sprint vào `TRACKER_AGENT_FILE` (mặc định `~/.work-monitor/sprint.json`) theo đúng format `SPRINT_SHAPE` trong [monitor/server/src/jira/agent.ts](../monitor/server/src/jira/agent.ts).
 - Board đọc lại file đó mỗi 10 giây. Chưa có file → banner báo "Chưa đồng bộ".
 - Log giờ (nút ⏱ Giờ): board ghi vào hàng chờ `worklog-outbox.jsonl` (cùng thư mục với file sprint) và báo "Đã xếp hàng". Lần đồng bộ tới, agent gửi lên Jira và ghi kết quả vào `worklog-done.jsonl` (`ok` hoặc lý do lỗi). Nút "Tải lại sprint" hiện số log đang chờ, ví dụ `(2)`.
 - Đổi trạng thái sub-task (sau khi bạn xác nhận đề xuất trên thẻ) cũng đi qua hàng chờ này: dòng có `"type":"transition"`. Lần đồng bộ tới, agent chuyển sub-task sang In Progress hoặc Done rồi ghi kết quả vào `worklog-done.jsonl` giống log giờ.
 - Log của lần đồng bộ: `sync.log` (cùng thư mục). Banner đỏ hiện khi agent lỗi (exit khác 0) hoặc chạy quá 10 phút.
 - **Không tự đồng bộ định kỳ** — mỗi lần chạy tốn token. Chỉ chạy khi bạn bấm nút.
-- Agent chạy headless, không ai trả lời câu hỏi. Nếu nó bị chặn quyền (ví dụ không được chạy lệnh shell hay gọi tool), thêm quyền vào `JIRA_SYNC_TOOLS` trong `monitor/.env`, cách nhau bằng dấu cách. Skill công ty cần quyền nào thì **chưa biết**; xem `sync.log` để tìm.
-- Skill nằm ngoài thư mục đồng bộ (ví dụ thư mục skill global) thì đặt `JIRA_SYNC_SKILL_DIR` = đường dẫn thư mục skill; Gemini nhận `--include-directories`, Claude nhận `--add-dir` (chạy headless chưa kiểm chứng).
+- Agent chạy headless, không ai trả lời câu hỏi. Nếu nó bị chặn quyền (ví dụ không được chạy lệnh shell hay gọi tool), thêm quyền vào `TRACKER_AGENT_NATIVE_TOOLS` trong `monitor/.env`, cách nhau bằng dấu cách. Skill công ty cần quyền nào thì **chưa biết**; xem `sync.log` để tìm.
+- Skill nằm ngoài thư mục đồng bộ (ví dụ thư mục skill global) thì đặt `TRACKER_AGENT_SKILL_DIR` = đường dẫn thư mục skill; Gemini nhận `--include-directories`, Claude nhận `--add-dir` (chạy headless chưa kiểm chứng).
+- Đi qua MCP thay vì skill: đặt `TRACKER_AGENT_TOOLS=mcp:<tên server>`, ví dụ `mcp:atlassian`. Agent chỉ được cấp tool của server đó; không cần `JIRA_TOKEN`.
 
 ### Gemini: cấp quyền bằng policy file
 
-`--allowed-tools` (thứ `JIRA_SYNC_TOOLS` truyền cho Gemini) đã deprecated; bản Gemini mới có thể bỏ qua nó. Chạy headless, lệnh nào Gemini cần hỏi duyệt (`ask_user`) đều bị coi là **từ chối**. Cách chắc chắn: tạo policy file cấp user `%USERPROFILE%\.gemini\policies\work-monitor.toml` (Linux / macOS: `~/.gemini/policies/`):
+`--allowed-tools` (thứ `TRACKER_AGENT_NATIVE_TOOLS` truyền cho Gemini) đã deprecated; bản Gemini mới có thể bỏ qua nó. Chạy headless, lệnh nào Gemini cần hỏi duyệt (`ask_user`) đều bị coi là **từ chối**. Cách chắc chắn: tạo policy file cấp user `%USERPROFILE%\.gemini\policies\work-monitor.toml` (Linux / macOS: `~/.gemini/policies/`):
 
 ```toml
 # Headless runs only (board sync / runner). Interactive sessions keep asking.
@@ -79,7 +79,7 @@ interactive = false
 - `interactive = false` áp cho **mọi** lượt Gemini headless (cả agent làm task của Runner), không chỉ lượt đồng bộ. Phiên Gemini tương tác vẫn hỏi như cũ.
 - Lệnh có redirect (`>`, `<`…) vẫn bị hỏi dù khớp rule; thêm `allowRedirection = true` vào rule nếu cần.
 - Policy đặt trong `.gemini/policies` của workspace hiện **không có tác dụng** (Gemini đang tắt tầng này) — phải đặt ở thư mục user.
-- Nguồn: [Gemini CLI Policy engine](https://geminicli.com/docs/reference/policy-engine/). Đã thấy ở máy công ty: `run_shell_command(python)` trong `JIRA_SYNC_TOOLS` không cho `py -3` chạy; policy file **chưa kiểm chứng** trên máy thật.
+- Nguồn: [Gemini CLI Policy engine](https://geminicli.com/docs/reference/policy-engine/). Đã thấy ở máy công ty: `run_shell_command(python)` trong `TRACKER_AGENT_NATIVE_TOOLS` không cho `py -3` chạy; policy file **chưa kiểm chứng** trên máy thật.
 
 ## Chọn harness / model cho từng agent
 

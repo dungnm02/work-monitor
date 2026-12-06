@@ -1,8 +1,11 @@
-// Task context cache: the Jira description, comments and linked Confluence pages of a task, stored as markdown.
+// Task context cache: the Jira description, comments and linked documentation pages of a task, stored as markdown.
 // Storage: <root>/<KEY>/{jira.md, <slug>.md..., index.json}. Design: docs/superpowers/specs/2026-12-01-task-context-cache-design.md
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { DocSource } from '../ports/doc-source.ts';
+import type { IssueContext } from '../ports/issue-tracker.ts';
+import { httpUrls } from './links.ts';
 
 // Same shape as KEY_RE in runner/actions.ts; repeated here because the runner requires this module (a cycle would hide the export).
 const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
@@ -30,7 +33,7 @@ export interface ContextSubtask {
   error?: string | null;
 }
 
-// What an adapter's getContext returns (and what the board stores per task).
+// What the board stores per task (gatherContext builds it from the tracker and the doc source).
 export interface ContextData {
   description?: string | null;
   comments?: ContextComment[];
@@ -105,7 +108,7 @@ function subtaskSection(s: ContextSubtask): string {
   return `${head}\n\n### Description\n\n${s.description || '(không có mô tả)'}\n\n### Comments\n\n${commentList(s.comments || [], '####')}`;
 }
 
-// Data from an adapter's getContext -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
+// Context data -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
 export function renderContext({ key, description, comments = [], pages = [], subtasks = [] }: ContextData & { key: string }): ContextFile[] {
   const kept = pages.slice(0, MAX_PAGES);
   const jiraSections = [
@@ -195,32 +198,43 @@ export function readContextFile(root: string, key: string, file: string): Buffer
   }
 }
 
-// Everything the cache holds for a task: its own getContext, then each sub-task (serial, in the given order).
+export interface ContextSources {
+  tracker: { getIssueContext(key: string): Promise<IssueContext> };
+  docs: DocSource;
+}
+
+// Every distinct http(s) link in the issue part (description then comments), in order of appearance.
+function linksOf(ctx: IssueContext): string[] {
+  return [...new Set([...httpUrls(ctx.description), ...(ctx.comments || []).flatMap((c) => httpUrls(c.body))])];
+}
+
+// Everything the cache holds for a task: its own Jira part, then each sub-task (serial, in the given order).
 // The parent failing rejects the whole fetch; a sub-task failing is recorded on its entry and the rest is kept.
-// Pages: parent first, then each sub-task, deduped by url (first wins); a page without url is always kept.
+// Pages: every link the DocSource can read, parent first then sub-tasks, fetched once, deduped by url.
 export async function gatherContext(
-  getContext: (key: string) => Promise<ContextData>,
+  { tracker, docs }: ContextSources,
   key: string,
   subtasks: { key: string; label: string }[] = [],
 ): Promise<GatheredContext> {
-  const parent = await getContext(key);
-  const subs: (ContextSubtask & { pages: ContextPage[] })[] = [];
+  const parent = await tracker.getIssueContext(key);
+  const subs: (ContextSubtask & { links: string[] })[] = [];
   for (const s of subtasks) {
     try {
-      const r = await getContext(s.key);
-      subs.push({ key: s.key, label: s.label, description: r.description || '', comments: r.comments || [], error: null, pages: r.pages || [] });
+      const r = await tracker.getIssueContext(s.key);
+      subs.push({ key: s.key, label: s.label, description: r.description || '', comments: r.comments || [], error: null, links: linksOf(r) });
     } catch (e) {
-      subs.push({ key: s.key, label: s.label, description: null, comments: [], error: (e as Error).message || String(e), pages: [] });
+      subs.push({ key: s.key, label: s.label, description: null, comments: [], error: (e as Error).message || String(e), links: [] });
     }
   }
-  const seen = new Set<string>();
   const pages: ContextPage[] = [];
-  for (const p of [...(parent.pages || []), ...subs.flatMap((s) => s.pages)]) {
-    if (p.url) {
-      if (seen.has(p.url)) continue;
-      seen.add(p.url);
+  for (const url of [...new Set([...linksOf(parent), ...subs.flatMap((s) => s.links)])]) {
+    if (!docs.canRead(url)) continue;
+    try {
+      const page = await docs.getPage(url);
+      pages.push({ title: page.title, url, content: page.markdown });
+    } catch (e) {
+      pages.push({ title: url, url, content: null, error: (e as Error).message || String(e) });
     }
-    pages.push(p);
   }
   return {
     description: parent.description,

@@ -9,7 +9,7 @@ Bấm nút trên thẻ → board chạy agent CLI ở chế độ headless cho �
 | Thư mục làm việc | **git worktree riêng cho mỗi task** (xem dưới) |
 | Harness | **Claude Code** mặc định (ở nhà). Laptop công ty: `RUNNER_HARNESS=gemini`. Chỉnh riêng từng agent trong **⚙ Agents** (mục 2b) |
 | Review chéo | `review`. Mặc định **cùng harness, phiên headless mới**; đặt `RUNNER_REVIEW_HARNESS` nếu muốn agent khác hẳn |
-| Quyền headless | Theo nhóm (Claude, xem mục 3 "Quyền của agent"): mọi hành động đọc được git (`status`, `diff`, `log`, `show`) và `ls`; `implement` thêm `npm run *`, `npx tsc / vitest / eslint / prettier`; `review` được `npm run verify`; `analyze` / `options` / `design` / `plan` / `review` đọc Jira / Confluence qua MCP Atlassian (chỉ đọc). Luôn chặn `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish`. Prompt của các hành động đọc tài liệu ghi sẵn site Jira (host của `JIRA_BASE_URL`, dùng làm cloudId) + link issue |
+| Quyền headless | Theo nhóm (Claude, xem mục 3 "Quyền của agent"): mọi hành động đọc được git (`status`, `diff`, `log`, `show`) và `ls`; `implement` thêm `npm run *`, `npx tsc / vitest / eslint / prettier`; `review` được `npm run verify`; `analyze` / `options` / `design` / `plan` / `review` đọc tracker theo `agentAccess()` của tracker (context file, hoặc tool được cấp — ví dụ MCP Atlassian chỉ đọc). Luôn chặn `git push`, `git reset --hard`, `rm`, `curl`, `wget`, `npm install`, `npm publish`. Prompt của các hành động đọc tài liệu chỉ nhắc tracker khi lần chạy thật sự có quyền đó |
 
 ## 1. Vì sao worktree, không `git switch`
 
@@ -135,7 +135,7 @@ Board **tự ghi sự kiện** cho mỗi lượt chạy → không phụ thuộc
 
 - Server chỉ nghe `127.0.0.1`.
 - **Chống CSRF**: mọi POST phải có header `Origin` đúng của board **và** token ngẫu nhiên sinh lúc khởi động, nhúng trong trang. Trang web lạ không gọi được `/api/run`.
-- **Diff / Editor**: server chỉ đọc worktree của đúng mã task (tra từ `git worktree list`). `RUNNER_EDITOR` chỉ lấy từ `.env`, không bao giờ từ request; thư mục là một tham số riêng. Windows chạy qua `cmd.exe` (editor thường là shim `.cmd`), nên đường dẫn có `"` hoặc `%` bị từ chối. Đã thử: `node <script>` nhận đúng đường dẫn; Zed / Sublime Merge trên Windows **chưa kiểm chứng**.
+- **Diff / Editor**: server chỉ đọc worktree của đúng mã task (tra từ `git worktree list`). `EDITOR_KIND` / `EDITOR_COMMAND` / `EDITOR_TERMINAL` chỉ lấy từ `.env`, không bao giờ từ request; thư mục là một tham số riêng. Windows chạy qua `cmd.exe` (editor thường là shim `.cmd`), nên đường dẫn có `"` hoặc `%` bị từ chối. Đã thử: `node <script>` nhận đúng đường dẫn; Zed / Sublime Merge trên Windows **chưa kiểm chứng**.
 - Mã task phải khớp `^[A-Z][A-Z0-9]+-\d+$`, hành động phải nằm trong danh sách cho phép, git chạy bằng `execFile` (không qua shell).
 - **⚙ Agents / ✎ Sửa skill**: tên agent phải là một thư mục skill có thật (không đi được ra ngoài `RUNNER_SKILLS_DIR`); harness là một trong các adapter ở `monitor/lib/harnesses/` (docs/07); model qua regex trước khi vào dòng lệnh; file ghi bằng tmp + rename.
 
@@ -151,7 +151,8 @@ RUNNER_HARNESS=claude            # công ty: gemini
 # RUNNER_EXTRA_TOOLS=Bash(npm test *),WebFetch   # quyền thêm cho agent Claude, cách nhau bằng dấu phẩy (xem mục 3)
 # DIFF_IGNORE=dist,coverage        # glob (git pathspec) ẩn khỏi mọi diff; .agent-work luôn bị ẩn
 # RUNNER_AGENTS_FILE=...           # cài đặt ⚙ Agents; mặc định ~/.work-monitor/agents.json
-# RUNNER_EDITOR=code --profile review   # nút 📝 Editor; mặc định: code (smerge, zed… chưa kiểm chứng trên Windows)
+# EDITOR_KIND=vscode             # nút 📝 Editor: vscode | nvim | command
+# EDITOR_COMMAND=code --profile review  # chỉ khi EDITOR_KIND=command (smerge, zed… chưa kiểm chứng trên Windows)
 # RUNNER_SILENT_MIN=10            # im lặng (không có output) bằng số phút này thì cảnh báo; không tự dừng
 # RUNNER_TIMEOUT_MIN=60           # quá số phút này thì dừng cả cây process, thẻ về ⛔ Quá thời gian
 ```

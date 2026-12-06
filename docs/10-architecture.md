@@ -3,7 +3,7 @@
 Tài liệu này là bản đồ để hiểu toàn bộ hệ thống trong một lần đọc. Chi tiết từng phần nằm ở các tài liệu riêng, được dẫn ở cuối mỗi mục:
 [04 Board](04-monitor.md) · [05 Runner](05-agent-runner.md) · [06 Setup](06-setup.md) · [07 Harness adapter](07-harness-adapters.md) · [08 Jira script](08-jira-scripts.md) · [09 Context và phiên bản](09-context-and-versioning.md).
 
-Trạng thái theo code ở commit `2c2639e` (2026-12-06).
+Trạng thái: sau S7 của [11](11-external-services.md) (2026-12-06).
 
 ## 1. Hệ thống làm gì
 
@@ -86,16 +86,18 @@ TypeScript chạy thẳng bằng type stripping của Node (không có bước b
 
 | Thư mục / file | Trách nhiệm |
 |---|---|
-| `main.ts` | Khởi động: `loadConfig()` → `createMonitor()` → `createApp()`, nghe cổng, bật poll Jira và watch `events.jsonl`, broadcast SSE mỗi 60 giây |
-| `config.ts` | Đọc mọi biến môi trường **một lần** thành `Config`: `jiraConfigFromEnv`, `runnerConfigFromEnv`… |
+| `main.ts` | Khởi động: `loadConfig()` (lỗi cấu hình thì in một dòng rồi thoát 1) → `createServices()` → `createMonitor()` → `createApp()`, nghe cổng, bật poll Jira và watch `events.jsonl`, broadcast SSE mỗi 60 giây |
+| `config.ts` | Đọc mọi biến môi trường **một lần** thành `Config`: `jiraConfigFromEnv`, `docsConfigFromEnv`, `codeHostKindFromEnv`, `editorConfigFromEnv`, `runnerConfigFromEnv`; từ chối tên biến cũ qua `lib/config-renames.js` |
+| `ports/` | Contract của 6 dịch vụ ngoài: `issue-tracker.ts`, `doc-source.ts`, `agent-cli.ts`, `vcs.ts`, `code-host.ts`, `editor.ts` (+ `errors.ts`). Chỉ type, không I/O |
+| `services/` | Adapter cho `DocSource`, `Vcs`, `CodeHost`, `Editor`, `AgentCli` và **composition root** `index.ts`; `IssueTracker` vẫn nằm ở `jira/` |
 | `monitor.ts` | Trái tim: giữ sprint gần nhất, đọc events, gọi `board/` để dựng thẻ, gắn thông tin runner/context/docs, trả `BoardState` (`state()`), báo SSE khi có thay đổi |
 | `http/` | `app.ts` (server), `security.ts` (Host, Origin, token), `router.ts`, `sse.ts`, `static.ts` (phục vụ `web/dist` và `/legacy`), `body.ts` (đọc body và kiểm tra bằng zod) |
-| `routes/` | Route theo nhóm, xem mục 5.4 |
+| `routes/` | Route theo nhóm, xem mục 5.5 |
 | `board/` | Logic thuần, không I/O: `board.ts` (cột, WIP, phase, ưu tiên), `time.ts` (ngày làm, badge thời gian, capacity), `markdown.ts` (chỉ cho `/legacy`) |
-| `jira/` | Bốn Jira adapter: `mock`, `rest`, `script`, `agent` (`agent` có hai chế độ: skill và mcp) |
-| `runner/` | `index.ts` (vòng đời một lượt chạy), `actions.ts` (danh sách hành động được phép), `prompt.ts`, `worktree.ts`, `git.ts`, `sessions.ts`, `history.ts`, `usage.ts`, `editor.ts` |
-| `context/task-context.ts` | Lấy description, comment và trang Confluence của task qua `adapter.getContext`, lưu thành markdown ở `~/.work-monitor/context/<KEY>/`, chạy nền từng task một |
-| `docs/` | `agent-docs.ts` (liệt kê `.md` trong `.agent-work/<KEY>/`, đánh dấu lỗi thời), `doc-history.ts` (repo git riêng cho từng task để xem phiên bản) |
+| `jira/` | Bốn `IssueTracker` adapter: `mock`, `rest`, `script`, `agent` (`agent` có hai chế độ: skill và MCP qua `TRACKER_AGENT_TOOLS`) |
+| `runner/` | `index.ts` (vòng đời một lượt chạy), `actions.ts` (danh sách hành động được phép), `prompt.ts`, `worktree.ts`, `sessions.ts`, `history.ts`, `usage.ts` |
+| `context/task-context.ts` | Ghép ngữ cảnh task ở lõi: `tracker.getIssueContext` lấy description/comment, rồi `DocSource` lấy các trang link tới; lưu markdown ở `~/.work-monitor/context/<KEY>/`, chạy nền từng task một |
+| `docs/` | `agent-docs.ts` (liệt kê `.md` trong `.agent-work/<KEY>/`, đánh dấu lỗi thời), `doc-history.ts` (repo git riêng cho từng task để xem phiên bản; đọc/ghi qua `Vcs.history`) |
 | `agents/` | `agents.ts` (cài đặt harness/model/bật-tắt theo skill, ở `agents.json`), `skill-form.ts` (form sửa SKILL.md), `pr-branch.ts` |
 
 ### 3.2 Thư viện chung — `monitor/lib` (JS thuần)
@@ -109,6 +111,7 @@ Phần này nằm trên đường chạy của hook, nên chạy bằng `node` t
 | `events.js` | Đọc và ghi `events.jsonl` |
 | `hook-event.js` | Chuyển sự kiện hook riêng của harness thành sự kiện trung tính (`prompt` / `waiting` / `stop`) |
 | `harness-decl.js` | Đọc khai báo quyền của harness board không giới hạn được (`harnesses.json`) |
+| `config-renames.js` | Bảng biến cấu hình cũ → mới; server và doctor cùng dùng để từ chối tên cũ |
 | `task-key.js` | Lấy mã task từ tên nhánh |
 | `web-build.js` | Kiểm tra bản build web có cũ hơn mã nguồn không |
 
@@ -208,66 +211,62 @@ Hook chỉ ghi thêm một dòng rồi thoát ngay, vì agent CLI phải chờ h
 
 ### 4.4 Đồng bộ Jira
 
-| `JIRA_ADAPTER` | Đọc sprint | Log giờ / chuyển trạng thái | Ngữ cảnh task (`getContext`) |
+| `TRACKER` | Đọc sprint | Log giờ / chuyển trạng thái | Ngữ cảnh task (`agentAccess`) |
 |---|---|---|---|
-| `mock` | `mock/sprint.json` | trong bộ nhớ | có (giả lập) |
-| `rest` | Jira Cloud REST, token cá nhân | ghi ngay | có |
-| `script` | lệnh `JIRA_SCRIPT_SPRINT` | ghi ngay qua lệnh | chỉ khi có `JIRA_SCRIPT_CONTEXT` |
-| `agent` | agent headless chạy skill Jira (browser) và ghi `sprint.json` | xếp vào outbox, gửi ở lần đồng bộ sau | **không** |
-| `mcp` | như `agent`, nhưng agent đi qua Atlassian MCP | như `agent` | **không** |
+| `mock` | `mock/sprint.json` | trong bộ nhớ | `context-files` (giả lập) |
+| `rest` | Jira Cloud REST, token cá nhân | ghi ngay | `context-files` |
+| `script` | lệnh `JIRA_SCRIPT_SPRINT` | ghi ngay qua lệnh | `context-files` khi có `JIRA_SCRIPT_CONTEXT`, ngược lại `none` |
+| `agent` (skill) | agent headless chạy skill Jira (browser) và ghi `TRACKER_AGENT_FILE` | xếp vào outbox, gửi ở lần đồng bộ sau | `none` |
+| `agent` + `TRACKER_AGENT_TOOLS=mcp:<server>` | như `agent`, nhưng agent đi qua MCP server đó | như `agent` | `tools` (grant MCP chỉ đọc) |
+
+`TRACKER_AGENT_HARNESS` là bắt buộc khi `TRACKER=agent`; không còn rơi về `RUNNER_HARNESS`.
 
 ```mermaid
 flowchart LR
   B["↻ Tải lại sprint"] --> AG["jira/agent.ts sync()"]
-  AG -->|"harnessCommand(sync: true)"| CLI["Agent CLI headless"]
+  AG -->|"AgentCli.command({purpose: tracker-sync})"| CLI["Agent CLI headless"]
   CLI -->|"skill / MCP"| JIRA[Jira]
-  CLI -->|ghi| F[("sprint.json")]
+  CLI -->|ghi| F[("TRACKER_AGENT_FILE")]
   F --> AG --> MON["monitor.ts"]
   OB[("outbox: worklog, transition")] --> CLI
 ```
 
 ## 5. Các contract
 
-### 5.1 Jira adapter — `server/src/jira/index.ts`
+### 5.1 `IssueTracker` — `server/src/ports/issue-tracker.ts`
 
 ```ts
-interface JiraAdapter {
-  name: string;
+interface IssueTracker {
+  readonly kind: 'rest' | 'script' | 'agent' | 'mock';
+  readonly capabilities: { write: 'direct' | 'queued'; issueContext: boolean; sync: boolean };
   getSprint(): Promise<{ sprint: Sprint | null; issues: RawIssue[] }>;
-  logWork(key: string, w: { minutes; started?; comment?; remainingMinutes? }): Promise<void>;
+  logWork(key: string, w: WorklogInput): Promise<void>;
   transition(key: string, to: 'indeterminate' | 'done'): Promise<void>;
-  getContext?(key: string): Promise<{ description; comments; pages }>; // tuỳ chọn
-  // Riêng adapter agent / mcp:
+  getIssueContext?(key: string): Promise<{ description: string | null; comments: Comment[] }>;
   sync?(): boolean;
-  syncState?(): { syncing; lastSync; syncError; pending };
-  pendingTransitions?(): Map<string, string>;
+  syncState?(): { syncing: boolean; lastSync: string | null; syncError: string | null; pending: number };
+  pendingTransitions?(): Map<string | undefined, string | undefined>;
+  agentAccess(): AgentTrackerAccess; // context-files | tools | none
 }
 ```
 
-- `adapterFromConfig(cfg)` chọn adapter theo `cfg.kind`.
+- Adapter: `jira/{rest,script,agent,mock}.ts`; `jira/index.ts` vẫn là factory `adapterFromConfig(cfg)`, composition root gọi nó. Object adapter hiện trả `JiraAdapter` (`name` thay `kind`, `sync(): boolean`); port `IssueTracker` chưa được gắn đầy đủ — xem mục 7.
+- `getIssueContext` chỉ trả phần Jira (description, comment); trang link do `DocSource` lấy (mục 4.4 và docs/11 mục 4.2).
+- `agentAccess()` quyết định grant và câu prompt của runner: `context-files` = đọc `context/`; `tools` = grant MCP chỉ đọc; `none` = không có tool tracker.
 - `RawIssue` (trong `board/board.ts`) là hình dạng trung tính: `key, summary, subtask, statusCategory, parentKey, url, description, oe, remaining, logged, loggedTotal, due, start`. Thời gian tính bằng giây, ngày dạng `YYYY-MM-DD`.
 - Contract dạng lệnh cho `script`: [08](08-jira-scripts.md).
 
-### 5.2 Harness adapter — `lib/harnesses/<tên>.js`
+### 5.2 `AgentCli` — `server/src/ports/agent-cli.ts`
 
 | Trường | Ý nghĩa |
 |---|---|
-| `name`, `bin` | Tên dùng trong config; lệnh CLI |
-| `command(run, platform)` | Yêu cầu trung tính `run` → `{ cmd, args, env?, verbatim? }` |
-| `permissions` | `{ scoped, inspect? }`: board có áp được quyền theo từng hành động qua dòng lệnh không |
-| `sessions`, `sessionId`, `sessionNotFound` | Tiếp tục phiên (runner cấp UUID, hoặc harness tự cấp id) |
-| `usageLimit`, `usage`, `logLine` | Đọc output: hết quota, token, dòng log |
-| `inlineSkill` | Prompt mang nguyên văn SKILL.md khi harness không đọc được ngoài worktree |
-| `hook` | File cài hook, bảng ánh xạ sự kiện riêng → `prompt` / `waiting` / `stop` |
+| `name` | Tên dùng trong `RUNNER_HARNESS`, `TRACKER_AGENT_HARNESS`, ⚙ Agents |
+| `capabilities` | `{ enforcesGrants, mcp: 'by-name' \| 'own-config' \| 'none', sessions, readsOutsideCwd }` |
+| `command(req, platform)` | `AgentRunRequest` trung tính → `SpawnSpec` hoặc `{ unsupported }` |
+| `parse` | Đọc output: session id, phiên mất, hết quota, token, dòng log |
+| `hook?` | Sự kiện hook của harness; phần cài đặt nằm ở `lib/harnesses/<tên>.js` |
 
-Yêu cầu trung tính `run`:
-
-| Trường | Ý nghĩa |
-|---|---|
-| `query` | Câu hằng số; prompt thật luôn đi qua stdin |
-| `model`, `agent`, `session` | Đã kiểm tra ký tự, không bao giờ chứa chữ người dùng gõ |
-| `allow.verify` / `allow.docs` / `allow.git` / `allow.dev` | Quyền theo hành động |
-| `tools`, `dirs`, `repo`, `sync` | Tool riêng của harness, thư mục thêm, cờ lượt đồng bộ Jira |
+`AgentRunRequest` mang `grants` trung tính (`shell` / `mcp` / `skill-dir`), `nativeTools`, `purpose: 'skill' | 'tracker-sync'`; prompt luôn đi qua stdin. Adapter harness là `lib/harnesses/<tên>.js` (JS thuần, hook dùng chung); `services/agent-cli/index.ts` gói chúng thành registry và là file duy nhất import `lib/harnesses/`.
 
 | Harness | `scoped` | Phiên | Hook |
 |---|---|---|---|
@@ -278,11 +277,22 @@ Yêu cầu trung tính `run`:
 
 Chi tiết và checklist thêm harness: [07](07-harness-adapters.md).
 
-### 5.3 Skill → board: `status.jsonl`
+### 5.3 Các port còn lại
+
+| Port | Adapter | File | Ghi chú |
+|---|---|---|---|
+| `DocSource` | `confluence-rest`, `script`, `none` | `services/doc-source/` | `canRead(url)` + `getPage(url)`; `CONFLUENCE_*` mặc định lấy theo `JIRA_*` chỉ trong `config.ts` |
+| `Vcs` | `git-cli` | `services/vcs/git-cli.ts` | Mọi lệnh git: worktree, diff, nhánh PR, `history` của `.agent-work/KEY` |
+| `CodeHost` | `gh`, `none` | `services/code-host/` | Chỉ đọc PR / diff; board không push, không mở PR |
+| `Editor` | `vscode`, `nvim`, `command` | `services/editor/` | `open()` trả `SpawnSpec` + env đã lọc |
+
+Chỉ `services/index.ts` được import adapter. Composition root đọc `Config`, tạo 6 adapter và tiêm vào `createMonitor`; lõi chỉ import `ports/*.ts`. Test kiến trúc ở mục 7 chặn import sai.
+
+### 5.4 Skill → board: `status.jsonl`
 
 Mỗi SKILL.md có mục `## Report status (Work Monitor)`. Skill ghi thêm một dòng vào `.agent-work/<KEY>/status.jsonl` (bước hiện tại, trạng thái `done` / `blocked` / `failed` / `waiting-others`, bước tiếp theo, findings). Khi lượt chạy kết thúc, runner đọc dòng này và đưa vào sự kiện `run-end`. Board và form sửa skill dựa vào tên các mục này, nên không được đổi tên mục.
 
-### 5.4 HTTP API — `server/src/routes/`
+### 5.5 HTTP API — `server/src/routes/`
 
 | Nhóm | Route |
 |---|---|
@@ -295,7 +305,7 @@ Mỗi SKILL.md có mục `## Report status (Work Monitor)`. Skill ghi thêm mộ
 
 Body của mọi POST được kiểm tra bằng schema zod trong `shared/src/api.ts`. POST cần header `x-wm-token` và Origin của board.
 
-### 5.5 Sự kiện — `~/.work-monitor/events.jsonl`
+### 5.6 Sự kiện — `~/.work-monitor/events.jsonl`
 
 | `source` | `event` |
 |---|---|
@@ -314,27 +324,35 @@ Mỗi dòng có `ts`, `task`, `cwd`. Định dạng: [04 mục 5](04-monitor.md#
 | `~/.work-monitor/agents.json` | Harness, model, bật/tắt theo skill | ⚙ Agents |
 | `~/.work-monitor/harnesses.json` | Khai báo quyền của harness `scoped: false` | bạn / setup agent (AGENT-SETUP bước 5b) |
 | `~/.work-monitor/context/<KEY>/` | Ngữ cảnh task dạng markdown + `index.json` | context queue |
-| `~/.work-monitor/sprint.json` + outbox | Sprint và việc chờ gửi (adapter agent / mcp) | agent đồng bộ |
+| `TRACKER_AGENT_FILE` (mặc định `~/.work-monitor/sprint.json`) + outbox | Sprint và việc chờ gửi của `TRACKER=agent` | agent đồng bộ |
 | `<repo>-worktrees/<KEY>/` | Worktree của task, nhánh `feature/<KEY>-<slug>` | runner |
 | `…/.agent-work/<KEY>/` | Doc của agent, `status.jsonl`, `runs/*.log`, `sessions.json`, `diff.patch`, `context/`, repo git lịch sử | runner, agent |
 | `.agents/skills/*/SKILL.md` | 9 skill (nguồn duy nhất) | bạn / ✎ Sửa skill |
 
-## 7. Ranh giới adapter: chỗ còn dính nhau
+## 7. Ranh giới adapter: đã tách gì, còn gì mở
 
-Về thiết kế, Jira adapter và harness adapter là hai trục độc lập. Trong code hiện có các chỗ **giả định Atlassian MCP** bất kể `JIRA_ADAPTER` là gì. Đây là lý do agent ở công ty vẫn cố gọi Jira MCP:
+S0–S7 đã tách hai trục Jira / harness. Những chỗ từng giả định Atlassian MCP bất kể tracker là gì nay đã sửa:
 
-| Chỗ | Giả định |
+| Việc | Kết quả |
 |---|---|
-| `lib/harnesses/claude.js:11,41` | `allow.docs` luôn mở 7 tool `mcp__atlassian__*` |
-| `server/src/runner/actions.ts:18` | Input dự phòng của `analyze` là "the Jira / Confluence tools (MCP)" |
-| `server/src/runner/prompt.ts:10` | Prompt ghi "Jira site (use as cloudId)", một khái niệm của MCP |
-| `.agents/skills/requirement-analyzer/SKILL.md:13` | Dự phòng là MCP, và gọi đích danh `listJiraIssueComments` |
-| `jira/agent.ts` (chế độ `agent` / `mcp`) và `script` khi thiếu `JIRA_SCRIPT_CONTEXT` | Không có `getContext`, nên không có `context/`. Prompt không có dòng "đọc context/ thay vì gọi tool", và agent rơi thẳng vào nhánh dự phòng MCP |
+| Quyền và prompt của runner | `tracker.agentAccess()` trả `context-files` / `tools` / `none`; runner cấp đúng grant và chỉ nhắc tracker khi có đường đọc. `allow.docs` đã bỏ |
+| Tool MCP | Tên `mcp__atlassian__*` chỉ còn trong `lib/harnesses/claude.js`; grant là `{ kind: 'mcp', server, access }` |
+| Skill | Không còn gọi đích danh tool MCP; viết "dùng tool tracker được cấp, nếu có" |
+| Confluence | `DocSource` tách khỏi `jira-rest`; lõi ghép `getIssueContext` + `getPage` |
+| Đồng bộ Jira | `jira-agent` nhận `AgentCli` qua tham số, không import `runner/`; `TRACKER_AGENT_HARNESS` bắt buộc |
+| git / GitHub / editor | Một adapter mỗi dịch vụ (`Vcs`, `CodeHost`, `Editor`), lõi không spawn trực tiếp |
+| Cấu hình | Tên biến theo dịch vụ; tên cũ bị `loadConfig` và `doctor` từ chối qua `lib/config-renames.js` |
 
-Hướng tách: runner hỏi Jira config xem "nguồn tài liệu" là gì (`context/` có sẵn, MCP, hay không có gì), rồi mới quyết định `allow.docs` và câu dự phòng trong prompt. Skill thì viết trung tính ("tool Jira có trong lượt chạy này, nếu có").
+Còn mở:
+
+- **`jira/` chưa chuyển vào `services/issue-tracker/`.** Test kiến trúc còn một ngoại lệ `KNOWN` cho `jira/rest.ts` (`/rest/api`). Chuyển thư mục là việc riêng, chưa làm.
+- **Port `IssueTracker` chưa được adapter hiện thực đầy đủ:** object trả `name` thay `kind`, thiếu `capabilities`, `sync()` trả `boolean` thay `SyncHandle`; lõi đang dùng type `JiraAdapter`. Hành vi đúng, nhưng chưa đúng contract port.
+- **Grant MCP chỉ claude dịch được.** Gemini trả `{ unsupported }`; codex / opencode nhận grant rồi bỏ qua vì config của harness quyết định (docs/07 mục 6).
+- **Cờ và JSON của `gh`, cách mở nvim trong terminal trên Windows chưa kiểm chứng** (S5, S6).
+- **Jira công ty qua `agent` + skill thật chưa chạy trên máy thật**; chỉ có MCP / mock / REST đã kiểm.
 
 ## 8. Cấu hình và triển khai
 
-- **Profile:** `npm run start:home` / `start:company` nạp `monitor/profiles/<tên>.env`. Ở nhà: `mock` hoặc `rest` + claude. Ở công ty: `agent` / `script` + gemini / opencode.
+- **Profile:** `npm run start:home` / `start:company` nạp `monitor/profiles/<tên>.env`. Ở nhà: `TRACKER=agent` + `TRACKER_AGENT_TOOLS=mcp:atlassian` + claude. Ở công ty: `TRACKER=agent` (skill) + claude; `TRACKER_AGENT_HARNESS` luôn khai báo riêng, không lấy theo `RUNNER_HARNESS`.
 - **Máy mới:** làm theo [AGENT-SETUP](../monitor/AGENT-SETUP.md) (agent tự làm) hoặc [06](06-setup.md) (làm tay). `npm run doctor` kiểm tra Node, Jira, runner, harness và hook.
 - **Kiểm thử:** `npm test` (node:test cho server và lib, vitest cho web và shared), `npm run e2e` (Playwright), `npm run demo` (board demo ở cổng 4318 với dữ liệu giả).

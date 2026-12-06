@@ -549,7 +549,7 @@ function actionsHtml(c) {
   const r = current && current.runner;
   if (!r || !r.enabled || c.column === 'done') return '';
   const log = c.hasLog ? `<button type="button" data-act="log" data-key="${esc(c.key)}">📜 Log</button>` : '';
-  const wt = c.worktree ? `<button type="button" data-act="diff" data-key="${esc(c.key)}" title="Thay đổi trong worktree so với nhánh gốc">🔀 Diff</button><button type="button" data-act="editor" data-key="${esc(c.key)}" title="Mở worktree bằng RUNNER_EDITOR">📝 Editor</button>` : '';
+  const wt = c.worktree ? `<button type="button" data-act="diff" data-key="${esc(c.key)}" title="Thay đổi trong worktree so với nhánh gốc">🔀 Diff</button><button type="button" data-act="editor" data-key="${esc(c.key)}" title="Mở worktree bằng editor đã cấu hình (EDITOR_KIND / EDITOR_COMMAND)">📝 Editor</button>` : '';
   if (c.running) return `<button type="button" data-act="cancel" data-key="${esc(c.key)}">⏹ Huỷ</button>${log}${wt}`;
   const label = (id) => (r.actions.find((a) => a.id === id) || {}).label || id;
   const skillOf = (id) => (r.actions.find((a) => a.id === id) || {}).skill || '';

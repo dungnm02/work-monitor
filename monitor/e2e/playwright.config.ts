@@ -25,7 +25,9 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,
     env: {
-      JIRA_ADAPTER: 'mock',
+      TRACKER: 'mock',
+      DOCS: 'script',
+      DOCS_SCRIPT_PAGE: `"${process.execPath}" "${path.join(__dirname, '.tmp', 'docs-page.js')}"`,
       WORK_MONITOR_PORT: String(PORT),
       WORK_MONITOR_EVENTS: path.join(__dirname, '.tmp', 'events.jsonl'),
       // Task context cache: never ~/.work-monitor/context from a test run.
@@ -36,7 +38,8 @@ export default defineConfig({
       RUNNER_WORKTREE_ROOT: path.join(__dirname, '.tmp', 'runner', 'repo-worktrees'),
       RUNNER_HARNESS: 'claude',
       RUNNER_AGENTS_FILE: path.join(__dirname, '.tmp', 'agents.json'),
-      RUNNER_EDITOR: 'echo',
+      EDITOR_KIND: 'command',
+      EDITOR_COMMAND: 'echo',
       PATH: `${path.join(__dirname, '.tmp', 'fakebin')}${path.delimiter}${process.env.PATH ?? ''}`,
     },
   },

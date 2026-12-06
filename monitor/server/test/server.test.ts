@@ -4,18 +4,36 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, execFileSync, type ChildProcess } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { freePort } from '../../test/free-port.js';
-import { commitAll, ensureRepo } from '../src/docs/doc-history.ts';
+import { gitCli } from '../src/services/vcs/git-cli.ts';
 import { localDate, logDates } from '../src/board/time.ts';
 import { ACTIONS } from '../src/runner/index.ts';
 
 const SERVER = path.join(import.meta.dirname, '..', '..', 'server.js');
 // Needed once server.js loads TypeScript modules (V2+); harmless before.
 const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
+const { ensure: ensureRepo, commitAll } = gitCli().history;
 // Task context cache: every spawned server writes here, never to ~/.work-monitor.
 const CONTEXT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
+
+// DOCS_SCRIPT_PAGE fixture for the context tests: page 101 has the marker and a mermaid block, 102 cannot be read.
+function docsScript(dir: string): Record<string, string> {
+  const file = path.join(dir, 'docs-page.js');
+  fs.writeFileSync(file, [
+    "let s = '';",
+    "process.stdin.on('data', (d) => (s += d));",
+    "process.stdin.on('end', () => {",
+    "  const { url } = JSON.parse(s);",
+    "  if (url.includes('/pages/102/')) { process.stderr.write('Không có quyền đọc\\n'); process.exit(1); }",
+    "  const ok = url.includes('/pages/101/');",
+    "  const markdown = ok ? 'CONTEXT_PAGE_MARKER\\n\\n```mermaid\\nflowchart TD\\n  A-->B\\n```' : '';",
+    "  process.stdout.write(JSON.stringify({ title: ok ? 'Đặc tả luồng đăng nhập' : url, markdown }));",
+    "});",
+  ].join('\n'));
+  return { DOCS: 'script', DOCS_SCRIPT_PAGE: `"${process.execPath}" "${file}"` };
+}
 
 // A board reply read as JSON (a JSON boundary): the assertions check its fields, so the test does not type each one.
 async function jsonOf(res: Response): Promise<any> {
@@ -54,7 +72,7 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
   const port = await freePort();
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, TRACKER: 'mock', RUNNER_REPO: '', ...docsScript(tmp) };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -70,7 +88,14 @@ test('agent docs: listed in workflow order, served read-only, no path traversal'
     assert.fail(`${key}: context not cached`);
   };
   const card = await cached('ABC-101');
-  assert.deepEqual(card.docs.map((d: any) => d.label), ['Jira', 'Đặc tả luồng đăng nhập', 'Trang bị khoá', 'Ghi chú thiết kế sub-task', 'analysis.md', 'PLAN.md', 'zz-notes.md']);
+  assert.deepEqual(card.docs.map((d: any) => d.label), [
+    'Jira',
+    'Đặc tả luồng đăng nhập',
+    'https://example.atlassian.net/wiki/spaces/ABC/pages/102/Locked',
+    'analysis.md',
+    'PLAN.md',
+    'zz-notes.md',
+  ]);
   assert.deepEqual((await cached('ABC-102')).docs.map((d: any) => d.label), ['Jira'], 'empty cached context: no BA link, no agent docs (no event cwd)');
 
   const doc = async (key: string, file: string) => {
@@ -178,7 +203,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
   fs.writeFileSync(events, JSON.stringify({ ts: '2026-11-29T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
 
   const port = await freePort();
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, TRACKER: 'mock', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -221,7 +246,7 @@ test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', asy
 // WM-20 helpers: spawn a mock-Jira server (never the real Jira), wait for it, read the page token.
 async function startMock(t: TestContext, events: string, extra: Record<string, string> = {}) {
   const port = await freePort();
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, TRACKER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '', ...extra };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -374,12 +399,29 @@ test('runner on: cards carry resumable action ids from sessions.json', async (t)
 
   const port = await freePort();
   // Harness pinned: a shell with RUNNER_HARNESS=gemini (company laptop) must not change the result.
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, TRACKER: 'mock', RUNNER_REPO: repo, RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const state = await waitForServer(`http://127.0.0.1:${port}`, child);
   assert.equal(state.runner.enabled, true);
   assert.deepEqual(state.cards.find((c: any) => c.key === 'ABC-101').resumable, ['analyze']);
+});
+
+test('startup: an unknown RUNNER_HARNESS exits 1 with one line naming the value and the valid names', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const env = {
+    ...process.env,
+    WORK_MONITOR_WEB_DIST: path.join(import.meta.dirname, '..', '..', 'web', 'dist'), // skips the startup build
+    WORK_MONITOR_EVENTS: path.join(tmp, 'events.jsonl'),
+    WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR,
+    TRACKER: 'mock',
+    RUNNER_REPO: tmp,
+    RUNNER_HARNESS: 'nope',
+    RUNNER_REVIEW_HARNESS: '',
+  };
+  const r = spawnSync(process.execPath, [...NODE_FLAGS, SERVER], { env, encoding: 'utf8', timeout: 20000 });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr.trim(), /^RUNNER_HARNESS không hợp lệ: nope \(claude \| gemini \| codex \| opencode\)$/);
 });
 
 test('vendor: only the listed diff2html files are served (WM-25)', async (t) => {
@@ -405,7 +447,7 @@ test('skill editor: GET/POST /api/skill on a temp copy of one skill (never the r
   const file = path.join(skills, 'SKILL.md');
   fs.copyFileSync(path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills', 'plan-writer', 'SKILL.md'), file);
   const events = path.join(tmp, 'events.jsonl');
-  const env = { ...process.env, WORK_MONITOR_PORT: String(await freePort()), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(await freePort()), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, TRACKER: 'mock', RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
   const port = env.WORK_MONITOR_PORT;
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
@@ -608,7 +650,7 @@ test('transition: partial failure is 200 ok:false with per-item results; the age
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
   const jira = await fakeJira(t, { failKey: 'ABC-114' });
-  const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'rest', JIRA_BASE_URL: jira.url, JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'x', JIRA_BOARD_ID: '1' });
+  const { post, card } = await startMock(t, events, { TRACKER: 'rest', JIRA_BASE_URL: jira.url, JIRA_EMAIL: 'a@b.c', JIRA_TOKEN: 'x', JIRA_BOARD_ID: '1' });
   // The server listens before its first REST sprint fetch ends: wait for the card.
   let first;
   for (const deadline = Date.now() + 10000; !(first = await card('ABC-101')) && Date.now() < deadline;) await new Promise((r) => setTimeout(r, 50));
@@ -631,7 +673,7 @@ test('transition: partial failure is 200 ok:false with per-item results; the age
   const dir = path.join(tmp, 'agent');
   fs.mkdirSync(dir);
   fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
-  const agent = await startMock(t, path.join(tmp, 'events-agent.jsonl'), { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
+  const agent = await startMock(t, path.join(tmp, 'events-agent.jsonl'), { TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'claude', TRACKER_AGENT_FILE: path.join(dir, 'sprint.json') });
   fs.writeFileSync(path.join(tmp, 'events-agent.jsonl'), SELFTEST_STOP('ABC-101'));
   const [code2, out2] = await agent.post('/api/transition', { key: 'ABC-101', items: [{ issue: 'ABC-109', to: 'done' }] });
   assert.deepEqual([code2, out2.ok, out2.queued], [200, true, true]);
@@ -667,7 +709,7 @@ test('agent queue: a queued change is shown as queued, not as a proposal; the sa
   fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, SELFTEST_STOP('ABC-101'));
-  const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
+  const { post, card } = await startMock(t, events, { TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'claude', TRACKER_AGENT_FILE: path.join(dir, 'sprint.json') });
   const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
   assert.equal((await card('ABC-101')).proposals.length, 2);
@@ -725,7 +767,7 @@ test('agent queue: the parent task change waits in the outbox like a sub-task, a
   fs.copyFileSync(path.join(import.meta.dirname, '..', '..', 'mock', 'sprint.json'), path.join(dir, 'sprint.json'));
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
-  const { post, card } = await startMock(t, events, { JIRA_ADAPTER: 'agent', JIRA_SPRINT_FILE: path.join(dir, 'sprint.json') });
+  const { post, card } = await startMock(t, events, { TRACKER: 'agent', TRACKER_AGENT_HARNESS: 'claude', TRACKER_AGENT_FILE: path.join(dir, 'sprint.json') });
   const outbox = () => fs.readFileSync(path.join(dir, 'worklog-outbox.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
 
   // ABC-102: parent To Do, Design In Progress -> the parent is proposed In Progress.
@@ -753,7 +795,7 @@ async function startWeb(t: TestContext, dist: string) {
   const events = path.join(tmp, 'events.jsonl');
   fs.writeFileSync(events, '');
   const port = await freePort();
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, WORK_MONITOR_WEB_DIST: dist, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, WORK_MONITOR_WEB_DIST: dist, TRACKER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -877,7 +919,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
   fs.writeFileSync(preload, `const ev = require(${JSON.stringify(eventsModule)});\nconst orig = ev.readEvents;\nev.readEvents = (...a) => { require('fs').appendFileSync(${JSON.stringify(spyLog)}, 'call\\n'); return orig(...a); };\n`);
 
   const port = await freePort();
-  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, JIRA_ADAPTER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
+  const env = { ...process.env, WORK_MONITOR_PORT: String(port), WORK_MONITOR_EVENTS: events, WORK_MONITOR_CONTEXT_DIR: CONTEXT_DIR, TRACKER: 'mock', JIRA_MOCK_FILE: '', RUNNER_REPO: '' };
   const child = spawn(process.execPath, [...NODE_FLAGS, '--require', preload, SERVER], { env, stdio: 'ignore' });
   t.after(() => child.kill());
   const base = `http://127.0.0.1:${port}`;
@@ -894,7 +936,7 @@ test('doc lookup: no readEvents / full state() per request once a state exists (
 
 test('task context: cached docs on the card, /api/doc reads only listed files, refresh needs the token and a known key', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
-  const { base, post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const { base, post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context'), ...docsScript(tmp) });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
   while (Date.now() < deadline && !(c.docs || []).some((d: any) => d.file === 'context/jira.md')) {
@@ -924,29 +966,29 @@ test('task context: cached docs on the card, /api/doc reads only listed files, r
   assert.equal(body.ok, true);
 });
 
-test('task context: a task\'s phase sub-tasks are cached in the same jira.md, and their pages join the card docs', async (t) => {
+test('task context: a task\'s phase sub-tasks are cached in the same jira.md, and linked pages join the card docs', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
-  const { base, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const { base, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context'), ...docsScript(tmp) });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
   while (Date.now() < deadline && !(c.docs || []).some((d: any) => d.file === 'context/jira.md')) {
     await new Promise((r) => setTimeout(r, 50));
     c = await card('ABC-101');
   }
-  assert.ok(c.docs.some((d: any) => d.label === 'Ghi chú thiết kế sub-task' && d.file.startsWith('context/')), 'sub-task page listed');
+  assert.ok(c.docs.some((d: any) => d.label === 'Đặc tả luồng đăng nhập' && d.file.startsWith('context/')), 'linked page listed');
   const res = await fetch(`${base}/api/doc?key=ABC-101&file=${encodeURIComponent('context/jira.md')}`);
   const text = await res.text();
   assert.equal(res.status, 200);
   assert.match(text, /## Sub-task Implement · ABC-109/);
   assert.match(text, /SUBTASK_CONTEXT_MARKER/);
-  assert.equal(c.docs.some((d: any) => d.label === 'Đặc tả luồng đăng nhập (bản sao)'), false, 'a page with a url already listed is not stored twice');
+  assert.equal(c.docs.filter((d: any) => d.label === 'Đặc tả luồng đăng nhập').length, 1, 'one page per URL');
 });
 
-test('task context: an adapter without getContext says so and refuses a refresh', async (t) => {
+test('task context: a tracker without getIssueContext says so and refuses a refresh', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-ctx-'));
   const sprint = path.join(tmp, 'sprint.js');
   fs.writeFileSync(sprint, `process.stdout.write(JSON.stringify({ sprint: null, issues: [] }));`);
-  const { base, post } = await startMock(t, path.join(tmp, 'events.jsonl'), { JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: '' });
+  const { base, post } = await startMock(t, path.join(tmp, 'events.jsonl'), { TRACKER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: '' });
   assert.equal((await jsonOf(await fetch(`${base}/api/state`))).jira.context, false);
   const [status, body] = await post('/api/context/refresh', { key: 'ABC-101' });
   assert.equal(status, 400);
@@ -960,7 +1002,7 @@ test('task context: a failing script is called once across polls, and the card s
   const calls = path.join(tmp, 'calls.txt');
   const ctx = path.join(tmp, 'ctx.js');
   fs.writeFileSync(ctx, `require('fs').appendFileSync(${JSON.stringify(calls)}, 'x\\n'); process.stderr.write('boom\\n'); process.exit(1);`);
-  const { post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { JIRA_ADAPTER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: `"${process.execPath}" "${ctx}"`, WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
+  const { post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), { TRACKER: 'script', JIRA_SCRIPT_SPRINT: `"${process.execPath}" "${sprint}"`, JIRA_SCRIPT_CONTEXT: `"${process.execPath}" "${ctx}"`, WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context') });
   const deadline = Date.now() + 5000;
   let c = await card('ABC-101');
   // The card appears only after the sprint script answered (slow on a busy machine): wait for it too.
