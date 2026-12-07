@@ -14,7 +14,7 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/PLAN.md` first. No `PLAN.md` → st
 - **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. No line when the prompt has none.
 
 ## Rules (all modes)
-1. Only edit files listed under "Files to change / create" in `PLAN.md`.
+1. Only edit files listed in the `## Cây thư mục` section of `PLAN.md`.
 2. Do not add new dependencies.
 3. Reuse existing components / hooks / utils before writing new ones.
 4. Never invent endpoints / fields — use only what the API docs define.
@@ -28,12 +28,41 @@ If `.agent-work/<TASK-KEY>/review-code.md` exists and is newer than your output,
 
 ## Output
 `.agent-work/<TASK-KEY>/implement-report.md`:
+
+### Write for the human (docs/14)
+Write every doc this way; `docs/14-readable-docs.md` is the full spec.
+- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
+- Make each heading state its conclusion. Never write an empty section.
+- Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
+- Word budget outside `## Chi tiết`: S about 300, M about 600, L about 1000. Code, tables and mermaid do not count.
+- Write sentences of about 15 words, active voice; refer to AC-3, Q2, FR-005 instead of repeating text. No emoji. Never bold a whole sentence.
+- Re-run (a previous version exists; the prompt lists `changes/` or `Current versions`): open with `> [!TIP]` for what is new, then `## Thay đổi so với lần trước` — a table `Loại` (`+ mới` / `~ đổi` / `− đóng`), `Nội dung`, `ID` — then one line for the unchanged rest, then `## Chi tiết`.
+- Write headings and prose in Vietnamese. Keep IDs, file names, code and alert keywords unchanged.
+
 ```markdown
-## Files changed
-## npm run verify result — pass / fail (paste the errors if fail)
-## Deviations from PLAN.md (if any) + reason
-## Uncertain points — a human should look closely
+# Implement <TASK-KEY>
+
+<Tóm tắt ≤ 120 từ: verify đạt hay không; điểm cần nhìn kỹ.>
+
+> [!TIP]
+> Verify đạt: <lệnh + kết quả>. Điểm cần nhìn kỹ: <…>.
+
+## File đã đổi
+| File | Thay đổi |
+|---|---|
+| | |
+
+## Finding đã xử lý
+| Finding | Cách xử lý |
+|---|---|
+| | |
+
+## Chi tiết
+### Lệch so với PLAN.md
+### Log verify
 ```
+Khi verify fail: thay `[!TIP]` bằng `> [!WARNING]` kèm lỗi, và dán log vào `### Log verify`. Bỏ `## Finding đã xử lý` khi không có finding.
 
 ## Stop and report to a human when
 - A file outside the plan must change or a dependency must be added → write the proposal, **do not do it**.

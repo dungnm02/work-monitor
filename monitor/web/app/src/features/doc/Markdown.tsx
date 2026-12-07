@@ -1,5 +1,19 @@
-import { type ComponentPropsWithoutRef, memo, type ReactNode, startTransition, useEffect, useMemo, useState } from 'react';
+import {
+  type ComponentPropsWithoutRef,
+  forwardRef,
+  memo,
+  type ReactNode,
+  startTransition,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { defaultTranslations, type MermaidErrorComponentProps, Streamdown } from 'streamdown';
+import { AlertBlockquote } from './Alert';
+import { lowlightPlugin } from './highlight';
 import { mermaidPlugin } from './mermaid-plugin';
 import { outline } from './sections';
 
@@ -78,9 +92,7 @@ const components = {
   p: ({ children }: ComponentPropsWithoutRef<'p'>) => <p className="my-2">{children}</p>,
   ul: ({ children }: ComponentPropsWithoutRef<'ul'>) => <ul className={`${LIST} list-disc`}>{children}</ul>,
   ol: ({ children }: ComponentPropsWithoutRef<'ol'>) => <ol className={`${LIST} list-decimal`}>{children}</ol>,
-  blockquote: ({ children }: ComponentPropsWithoutRef<'blockquote'>) => (
-    <blockquote className="my-3 border-l-4 border-line pl-3 text-muted">{children}</blockquote>
-  ),
+  blockquote: AlertBlockquote,
   hr: () => <hr className="my-5 border-line" />,
   th: ({ children }: ComponentPropsWithoutRef<'th'>) => (
     <th className="sticky top-0 border border-line bg-panel px-3 py-1.5 text-left align-top font-semibold">{children}</th>
@@ -145,7 +157,7 @@ const Section = memo(function Section({ text, ids }: { text: string; ids: string
       mode="static"
       rehypePlugins={[]}
       components={sectionComponents(ids)}
-      plugins={{ mermaid: mermaidPlugin }}
+      plugins={{ mermaid: mermaidPlugin, code: lowlightPlugin }}
       mermaid={{ errorComponent: MermaidError }}
       controls={CONTROLS}
       portal={portalTarget}
@@ -158,47 +170,93 @@ const Section = memo(function Section({ text, ids }: { text: string; ids: string
   );
 });
 
-// Markdown of an agent doc. GFM (tables, task lists, strikethrough) on; raw HTML and unsafe links are never active.
-export function Markdown({ source }: { source: string }) {
-  const { sections, sectionIds } = useMemo(() => {
-    // One heading list for the whole doc keeps duplicate ids stable across sections.
-    const { sections, headings, counts } = outline(source);
-    let from = 0;
-    const sectionIds = counts.map((count) => {
-      const ids = headings.slice(from, from + count).map((heading) => heading.id);
-      from += count;
-      return ids;
-    });
-    return { sections, sectionIds };
-  }, [source]);
-  const firstEnd = sectionsUpTo(sections, 0, FIRST_BYTES);
-  // `progress` belongs to one source: after the source changes, the first batch is shown until new batches arrive.
-  const [progress, setProgress] = useState({ source, end: firstEnd });
-  const end = progress.source === source ? progress.end : firstEnd;
-
-  useEffect(() => {
-    let cancelled = false;
-    let cancelPending: (() => void) | undefined;
-    const step = (from: number) => {
-      if (cancelled || from >= sections.length) return;
-      const to = sectionsUpTo(sections, from, BATCH_BYTES);
-      startTransition(() => setProgress({ source, end: to }));
-      cancelPending = whenIdle(() => step(to));
-    };
-    if (firstEnd < sections.length) cancelPending = whenIdle(() => step(firstEnd));
-    return () => {
-      cancelled = true;
-      cancelPending?.();
-    };
-  }, [sections, source, firstEnd]);
-
-  return (
-    <div className={`doc-md text-sm leading-relaxed ${PROSE_MAX} ${TABLE} [&>:first-child]:mt-0`}>
-      {sections.slice(0, end).map((text, i) => (
-        // Sections only ever append, so the index is a stable key.
-        // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
-        <Section key={i} text={text} ids={sectionIds[i] ?? []} />
-      ))}
-    </div>
-  );
+export interface MarkdownHandle {
+  // The TOC must open the collapsed details before it can scroll to a heading inside them.
+  revealDetails: () => void;
 }
+
+// Markdown of an agent doc. GFM (tables, task lists, strikethrough) on; raw HTML and unsafe links are never active.
+export const Markdown = memo(
+  forwardRef<MarkdownHandle, { source: string }>(function Markdown({ source }, ref) {
+    const { sections, sectionIds, detailsFrom, detailsCount } = useMemo(() => {
+      // One heading list for the whole doc keeps duplicate ids stable across sections.
+      const { sections, headings, counts, detailsFrom, detailsCount } = outline(source);
+      let from = 0;
+      const sectionIds = counts.map((count) => {
+        const ids = headings.slice(from, from + count).map((heading) => heading.id);
+        from += count;
+        return ids;
+      });
+      return { sections, sectionIds, detailsFrom, detailsCount };
+    }, [source]);
+    const detailsId = useId();
+    // `open` belongs to one source: another version starts closed again.
+    const [details, setDetails] = useState({ source, open: false });
+    const open = details.source === source && details.open;
+    const setOpen = (value: boolean) => setDetails({ source, open: value });
+    useImperativeHandle(
+      ref,
+      () => ({
+        revealDetails: () => {
+          if (detailsFrom !== null) flushSync(() => setDetails({ source, open: true }));
+        },
+      }),
+      [detailsFrom, source],
+    );
+
+    // Closed details are the render limit; opening them renders the rest at once, so a TOC click finds its heading in
+    // the same tick.
+    const limit = detailsFrom !== null && !open ? detailsFrom : sections.length;
+    const firstEnd = Math.min(sectionsUpTo(sections, 0, FIRST_BYTES), limit);
+    // `progress` belongs to one source: after the source changes, the first batch is shown until new batches arrive.
+    const [progress, setProgress] = useState({ source, end: firstEnd });
+    const visibleEnd = open ? sections.length : Math.min(progress.source === source ? progress.end : firstEnd, limit);
+    const prefixEnd = detailsFrom !== null ? Math.min(visibleEnd, detailsFrom) : visibleEnd;
+
+    useEffect(() => {
+      if (open) return;
+      let cancelled = false;
+      let cancelPending: (() => void) | undefined;
+      const step = (from: number) => {
+        if (cancelled || from >= limit) return;
+        const to = Math.min(sectionsUpTo(sections, from, BATCH_BYTES), limit);
+        startTransition(() => setProgress({ source, end: to }));
+        cancelPending = whenIdle(() => step(to));
+      };
+      if (firstEnd < limit) cancelPending = whenIdle(() => step(firstEnd));
+      return () => {
+        cancelled = true;
+        cancelPending?.();
+      };
+    }, [sections, source, firstEnd, limit, open]);
+
+    return (
+      <div className={`doc-md text-sm leading-relaxed ${PROSE_MAX} ${TABLE} [&>:first-child]:mt-0`}>
+        {sections.slice(0, prefixEnd).map((text, i) => (
+          // Sections only ever append, so the index is a stable key.
+          // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
+          <Section key={i} text={text} ids={sectionIds[i] ?? []} />
+        ))}
+        {detailsFrom !== null && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={detailsId}
+            onClick={() => setOpen(!open)}
+            className="my-3 min-h-8 rounded-lg bg-chip px-3 text-xs font-semibold text-text hover:bg-line"
+          >
+            {open ? 'Ẩn chi tiết' : detailsCount > 0 ? `Xem chi tiết (${detailsCount} mục)` : 'Xem chi tiết'}
+          </button>
+        )}
+        {detailsFrom !== null && open && (
+          <div id={detailsId}>
+            {sections.slice(detailsFrom).map((text, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: append-only list
+              <Section key={detailsFrom + i} text={text} ids={sectionIds[detailsFrom + i] ?? []} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }),
+);

@@ -41,6 +41,7 @@ Chuỗi bàn giao:
 | `review` plan | `PLAN.md` + `design.md` | — |
 | `review` code | `diff.patch` + `PLAN.md` | — |
 
+- Format nội dung từng file bàn giao: [docs/14](14-readable-docs.md).
 - `ACTIONS` trong runner có thêm `inputs: [...]`; prompt liệt kê đúng các file đó là "đầu vào chính", và nói rõ chỉ mở phần dự phòng khi thiếu thông tin.
 - Không giấu file (vẫn nằm trong worktree): chỉ đổi chỉ dẫn. Đơn giản, và agent vẫn tự cứu được khi analysis thiếu.
 - Các SKILL.md sửa mục Input cho khớp bảng trên (giữ nguyên tiêu đề mục và mục `## Report status (Work Monitor)`).

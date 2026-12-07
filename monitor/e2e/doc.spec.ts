@@ -38,6 +38,24 @@ test('a doc with a mermaid block draws an SVG diagram', async ({ page }) => {
   await expect(page.getByRole('dialog').locator('svg').first()).toBeVisible({ timeout: 15000 });
 });
 
+test('a readable doc shows the four alerts, a reading chip, highlighted code and closed details', async ({ page }) => {
+  await openDoc(page, 'readable.md');
+  const dialog = page.getByRole('dialog');
+
+  await expect(dialog.getByRole('note', { name: 'Cần bạn quyết' })).toBeVisible();
+  await expect(dialog.getByRole('note', { name: 'Rủi ro' })).toBeVisible();
+  await expect(dialog.getByRole('note', { name: 'Giả định' })).toBeVisible();
+  await expect(dialog.getByRole('note', { name: 'Đã xong' })).toBeVisible();
+  await expect(dialog.getByText(/đọc ~\d+ phút/)).toBeVisible();
+  await expect(dialog.locator('.hljs-keyword').first()).toHaveText('const');
+
+  await expect(dialog.getByText('NỘI_DUNG_CHI_TIET_MOT')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Xem chi tiết (2 mục)' }).click();
+  await expect(dialog.getByText('NỘI_DUNG_CHI_TIET_MOT')).toBeVisible();
+  await expect(dialog.getByText('NỘI_DUNG_CHI_TIET_HAI')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Ẩn chi tiết' })).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('a doc opens wide with a table of contents, and stays wide after reload', async ({ page }) => {
   await openDoc(page, 'review-findings.md');
   const dialog = page.getByRole('dialog');

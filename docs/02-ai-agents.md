@@ -98,7 +98,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 | | |
 |---|---|
 | **Mục đích** | Đọc mọi tài liệu và code liên quan, trả về bản phân tích để bạn estimate |
-| **Input → Output** | Link ticket + BA docs, UI docs, design hiện có, repo → **bản phân tích theo format `spec.md` của speckit**: user story (Given/When/Then, mã AC-n), yêu cầu FR-xxx, success criteria SC-xxx, màn hình/component, luồng hiện tại, file bị ảnh hưởng, câu hỏi mở + giả định, độ phức tạp |
+| **Input → Output** | Link ticket + BA docs, UI docs, design hiện có, repo → **`analysis.md` theo format [docs/14](14-readable-docs.md)**: tóm tắt ≤ 120 từ, ≤ 3 câu hỏi BA, bảng phạm vi và size; chi tiết đầy đủ AC-n / FR-xxx / SC-xxx, file bị ảnh hưởng, nguồn đã đọc |
 | **Chạy tự động?** | 🔶 Bán tự động. Tự chạy khi ticket được giao cho bạn, **dừng chờ bạn đọc** bản phân tích |
 | **Quy luật** | 📐 Khung output cố định, nội dung khác nhau mỗi task |
 | **Người can thiệp khi** | Đối chiếu AC với bản gốc · Chọn câu hỏi nào gửi BA · Chốt estimate (A7) |
@@ -127,7 +127,7 @@ Thiết kế từ các bước đã gắn label trong [workflow-breakdown.md](01
 
 **Capabilities**
 - **Đề xuất** 2–3 phương án **kèm trade-off** (công sức, rủi ro, ảnh hưởng code dùng chung) (D2)
-- **Viết** trang design **theo template Confluence của team**; không có template thì dùng mẫu kiểu speckit (technical context, constitution check theo AGENTS.md, decisions, data model, contracts, quickstart) (D3)
+- **Viết** trang design **theo template Confluence của team**; không có template thì theo [docs/14](14-readable-docs.md) (tóm tắt 3 câu, cây component, type, contract API, state, trạng thái UI, luồng chính) (D3)
 - **Tổng hợp** comment của reviewer **thành danh sách điểm cần sửa**
 - **Làm lại** trang design **từ findings của reviewer**, soạn câu trả lời cho comment không sửa
 

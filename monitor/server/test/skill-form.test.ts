@@ -6,6 +6,13 @@ import { applyEdits, buildSkill, parseSkill } from '../src/agents/skill-form.ts'
 
 const SKILLS = path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills');
 const real = () => fs.readdirSync(SKILLS).map((n): [string, string] => [n, fs.readFileSync(path.join(SKILLS, n, 'SKILL.md'), 'utf8')]);
+const humanBlock = (text: string): string => {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const start = lines.indexOf('### Write for the human (docs/14)');
+  if (start < 0) return '';
+  const end = lines.indexOf('', start);
+  return lines.slice(start, end < 0 ? undefined : end).join('\n');
+};
 const TEXT = '---\nname: demo\ndescription: Old one\n---\n\n# demo\n\nPreamble here.\n\n## Input\nSome input.\n\n## Rules\n```md\n## not a heading\n```\nA rule.\n\n## Report status (Work Monitor)\nLocked body.\n';
 
 // Edits that keep every section as the file has it; tests override one field at a time.
@@ -19,6 +26,15 @@ test('round trip: every real SKILL.md rebuilds byte for byte', () => {
   const all = real();
   assert.ok(all.length >= 6, 'found the skill folders');
   for (const [name, text] of all) assert.equal(buildSkill(parseSkill(text)), text, name);
+});
+
+test('every skill carries the same "Write for the human (docs/14)" block', () => {
+  const all = real();
+  const blocks = all.map(([name, text]) => [name, humanBlock(text)] as const);
+  const expected = blocks.find(([name]) => name === 'requirement-analyzer')?.[1] ?? '';
+  assert.match(expected, /^### Write for the human \(docs\/14\)\n/);
+  assert.ok(expected.split('\n').length <= 25, 'block is at most 25 lines');
+  for (const [name, block] of blocks) assert.equal(block, expected, name);
 });
 
 test('round trip: a CRLF copy keeps CRLF', () => {

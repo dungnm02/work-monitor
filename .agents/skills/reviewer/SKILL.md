@@ -55,37 +55,49 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Ap
 ## Output
 `.agent-work/<TASK-KEY>/review-<target>.md`:
 
-Target `design`:
+### Write for the human (docs/14)
+Write every doc this way; `docs/14-readable-docs.md` is the full spec.
+- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
+- Make each heading state its conclusion. Never write an empty section.
+- Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
+- Word budget outside `## Chi tiết`: S about 300, M about 600, L about 1000. Code, tables and mermaid do not count.
+- Write sentences of about 15 words, active voice; refer to AC-3, Q2, FR-005 instead of repeating text. No emoji. Never bold a whole sentence.
+- Re-run (a previous version exists; the prompt lists `changes/` or `Current versions`): open with `> [!TIP]` for what is new, then `## Thay đổi so với lần trước` — a table `Loại` (`+ mới` / `~ đổi` / `− đóng`), `Nội dung`, `ID` — then one line for the unchanged rest, then `## Chi tiết`.
+- Write headings and prose in Vietnamese. Keep IDs, file names, code and alert keywords unchanged.
+
+One layout for every target; headings and prose are Vietnamese:
+
 ```markdown
-## Acceptance criteria (from the original source)
-## Checklist
-| Item | Result | Notes |
-## Drafted comments   (mode peer: written for posting to Confluence)
-| Severity | Location in design | Issue | Suggestion |
+# Review <target> <TASK-KEY>
+
+<Tóm tắt ≤ 120 từ: số finding theo mức; finding chặn merge nếu có.>
+
+> [!WARNING]
+> <finding chặn merge, nếu có>
+
+## Findings: <B> blocker, <M> major, <N> minor, <X> nit
+| Mức | Vị trí (file:dòng) | Vấn đề | Đề xuất |
+|---|---|---|---|
+| | | | |
+
+## Chi tiết
+### Đã kiểm và đạt
+| Mục | Ghi chú |
+|---|---|
+### Re-review (chỉ khi review lại)
+| # | Trạng thái | Bằng chứng |
+|---|---|---|
 ```
+For design / plan, `Vị trí` is the section or line in the reviewed doc. For code it is `file:line`.
 Mode `self`: end the file with "Fix before sending for review: <list of Blocker/Major>".
-
-Target `plan`:
-```markdown
-## Acceptance criteria (from design / analysis)
-## Drafted comments
-| Severity | Location in plan | Issue | Suggestion |
-```
-
-Target `code`:
-```markdown
-## PR summary — 3–5 lines: what this PR does   (mode peer only)
-## Findings
-| # | Severity | File:line | Issue | Suggested fix |
-## Needs a local run? Yes / No — reason
-## Drafted PR comments   (mode peer only)
-```
 Severity: Blocker / Major / Minor / Nit. No issues → write "No comments" (design, plan) or "No findings" (code).
-Only report findings you can tie to a specific line of code; no generic concerns (code).
+Only report code findings you can tie to a specific line; no generic concerns.
+Mode `peer`: write each row so it can be posted as a PR / Confluence comment.
 
-**Re-review:** when the prompt says this is a re-review, `review-<target>.md` holds the old findings and `changes/` holds the diff since that review. Check each old finding against `changes/` and mark it **Resolved** or **Still open** in a `## Re-review` section; then review the changes themselves. Read the full files when the diff is not enough. For `target=code`, `changes/` holds only `PLAN.md` when it changed: read the current `diff.patch` instead. Do not rewrite the earlier sections — refresh only the `based-on` line.
+**Re-review:** when the prompt says this is a re-review, `review-<target>.md` holds the old findings and `changes/` holds the diff since that review. Check each old finding against `changes/` and mark it **Resolved** or **Still open** in `### Re-review` under `## Chi tiết`; then review the changes themselves. Read the full files when the diff is not enough. For `target=code`, `changes/` holds only `PLAN.md` when it changed: read the current `diff.patch` instead. Do not rewrite the earlier sections — refresh only the `based-on` line.
 
-**Re-review of a PR:** when the prompt says `previous-findings.md` exists, read it first. Put `## Re-review` before `## Findings` / `## Drafted comments`: one row per old finding — `#`, `Status` (`Resolved` / `Still open` / `Not applicable`), `Evidence` (`file:line`, or why it is gone). Mark every old finding before writing a new one. A still-open finding keeps its old row; do not repeat it in `## Findings`. When the prompt says `diff.patch` is the full PR diff (force-push, or a forced same-head run), review it as a first review and still mark the old findings in `## Re-review`.
+**Re-review of a PR:** when the prompt says `previous-findings.md` exists, read it first. Put `### Re-review` under `## Chi tiết`: one row per old finding — `#`, `Status` (`Resolved` / `Still open` / `Not applicable`), `Evidence` (`file:line`, or why it is gone). Mark every old finding before writing a new one. A still-open finding keeps its old row; do not repeat it in `## Findings`. When the prompt says `diff.patch` is the full PR diff (force-push, or a forced same-head run), review it as a first review and still mark the old findings in `### Re-review`.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.
@@ -94,7 +106,7 @@ As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.
 {"skill":"reviewer","mode":"<mode>","target":"<target>","status":"<status>","step":"<step>","next":"<next>","output":"<main output file>","findings":{"blocker":<n>,"major":<n>,"minor":<n>,"nit":<n>},"note":"<short reason, only when blocked/failed>"}
 ```
 
-`findings`: count of rows per Severity in your Drafted comments / Findings table — integers, all four keys always present (0 when none, e.g. "No comments"). Required in every mode and target.
+`findings`: count of rows per Severity in your Findings table — integers, all four keys always present (0 when none, e.g. "No comments"). Required in every mode and target.
 
 Use `step` from the table below (omit it when the table shows —). `status`: `needs-human` (a human must review / act) · `done` (finished, nothing to approve) · `blocked` (a "Stop and report" case) · `failed` (error you could not fix) · `waiting-others` (waiting for reviewer / BA / BE).
 
