@@ -18,7 +18,7 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/analysis.md` first.
 
 ### Write for the human (docs/14)
 Write every doc this way; `docs/14-readable-docs.md` is the full spec.
-- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Start with `# <task or conclusion>` and a summary of 2–4 sentences, at most 120 words. The first sentence is the conclusion (what to build or decide), then scope, then size; input gaps go in an alert, not the summary.
 - Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
 - Make each heading state its conclusion. Never write an empty section.
 - Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
@@ -67,7 +67,7 @@ For a task with UI, `design.md` has these sections in order:
 - `## Cây component`: mermaid `flowchart TD`; `classDef new` / `changed` / `reused` differ by border style (thick / dashed / thin), not colour only.
 - `## Cây thư mục`: `tree` block, changed branches only; each line `+ mới`, `~ sửa` or `= dùng lại`.
 - `## Type và hàm chính`: `ts` block with props, DTO and key signatures; an AC note beside each.
-- `## Contract API`: `http` block from Swagger or BE docs. If none, label **nháp** and add `> [!WARNING]`; never guess.
+- `## Contract API`: `http` block from Swagger or BE docs. If none, label **nháp** and add `> [!WARNING]`; never guess. One block per request; it starts with the request line (`GET /path HTTP/1.1`), then headers, a blank line and the body. Responses go in their own `http` block starting `HTTP/1.1 200 OK`. Notes go outside the block, so the board can highlight it.
 - `## State`: table state · where (local / context / store / URL / server cache) · source of truth · when reset.
 - `## Trạng thái UI`: table component × đang tải / rỗng / lỗi / không có quyền / dữ liệu dài.
 - `## Luồng chính`: mermaid `sequenceDiagram`.

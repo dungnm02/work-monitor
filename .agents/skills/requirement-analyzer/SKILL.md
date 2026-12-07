@@ -31,7 +31,7 @@ Rules for the output:
 
 ### Write for the human (docs/14)
 Write every doc this way; `docs/14-readable-docs.md` is the full spec.
-- Start with `# <task or conclusion>` and a summary of at most 120 words: conclusion first, then scope, then size.
+- Start with `# <task or conclusion>` and a summary of 2–4 sentences, at most 120 words. The first sentence is the conclusion (what to build or decide), then scope, then size; input gaps go in an alert, not the summary.
 - Add at most 3 GitHub alert blocks, only these 4 kinds: `[!IMPORTANT]` a decision the human must make (assumption + what breaks if wrong, at most 3), `[!WARNING]` a risk, `[!NOTE]` an assumption, `[!TIP]` a done result.
 - Make each heading state its conclusion. Never write an empty section.
 - Prefer a table, mermaid or code over prose. Put everything else under a final `## Chi tiết` section.
