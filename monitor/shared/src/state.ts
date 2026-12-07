@@ -165,6 +165,8 @@ export const CardSchema = z
     hasPatch: z.boolean().optional(),
     // A review card whose .agent-work/<KEY>/suggested-comments.json exists (docs/13 §5.1b).
     hasComments: z.boolean().optional(),
+    // A review card whose .agent-work/<KEY>/tour.json exists (docs/13 §5.4 A).
+    hasTour: z.boolean().optional(),
     resumable: z.array(z.string()).nullish(),
     suggest: z.string().nullish(),
     // Task context cache (server.js buildState): status of the last fetch for this key.

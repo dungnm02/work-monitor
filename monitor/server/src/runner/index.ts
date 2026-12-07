@@ -4,6 +4,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
+import { TOUR_FILE, TOUR_STATE_FILE } from '../board/tour.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { CodeHost, PullRequest, PullRequestComment } from '../ports/code-host.ts';
 import { SUBMITTED_REVIEW_FILE, SUGGESTED_COMMENTS_FILE, WRONG_FINDINGS_FILE } from '../board/review-comments.ts';
@@ -306,6 +307,10 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     // A fresh progress file per run: a leftover step must never look like this run's progress.
     const progressFile = path.join(work, 'progress.jsonl');
     try { fs.rmSync(progressFile, { force: true }); } catch { /* scratch file: a locked file must not block the run */ }
+    // A PR review rebuilds its tour: a stale one must not sit next to the new diff (docs/13 §5.4 A).
+    if (prHeadSha) for (const file of [TOUR_FILE, TOUR_STATE_FILE]) {
+      try { fs.rmSync(path.join(work, file), { force: true }); } catch { /* a locked stale file must not block the run */ }
+    }
     if (reReview && prHeadSha) prPatch = vcs.diffRange(dir, reReview, prHeadSha, diffExcludes(config.diffIgnore));
     if (prPatch != null) {
       fs.writeFileSync(path.join(work, 'diff.patch'), prPatch);
@@ -636,6 +641,15 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     const file = patchFile(key);
     try { return file ? fs.readFileSync(file, 'utf8') : null; } catch { return null; }
   }
+  // The folder of the last review's diff.patch: its tour.json and tour-state.json live next to it (docs/13 §5.4 A).
+  const patchDir = (key: string): string | null => {
+    const file = patchFile(key);
+    return file ? path.dirname(file) : null;
+  };
+  function hasTour(key: string): boolean {
+    const dir = patchDir(key);
+    return !!dir && fs.existsSync(path.join(dir, TOUR_FILE));
+  }
   // A Done review needs no more rounds: drop its read-only worktree (docs/13 §5.1c). Best effort, logged.
   function removeReviewWorktree(key: string): void {
     if (!KEY_RE.test(key || '')) return;
@@ -685,6 +699,8 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     reviewDir,
     reviewedHead,
     patch,
+    hasTour,
+    patchDir,
     removeReviewWorktree,
     resumable,
     worktreeMap,

@@ -4,6 +4,7 @@ import type { PullRequestComment } from '../ports/code-host.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import { SUGGESTED_COMMENTS_FILE, WRONG_FINDINGS_FILE } from '../board/review-comments.ts';
 import type { Action } from './actions.ts';
+import { TOUR_FILE } from '../board/tour.ts';
 
 // Tracker lines for doc-reading actions; the wording follows how this run may reach the tracker (docs/11 4.3).
 function trackerLines(action: Action, access: AgentTrackerAccess | undefined, key: string): string {
@@ -21,6 +22,9 @@ const HEADLESS = 'You are running headless: no human can answer questions during
 // Written by the agent while it runs, read by the runner, never the skill's final status (docs/10 §5.4).
 const progressLine = (key: string): string =>
   `Progress (Work Monitor): when you start each numbered step of your skill mode, append one JSON line {"step":<n>,"of":<total steps of this mode>,"label":"<what you are doing, max 60 chars, in Vietnamese>"} to .agent-work/${key}/progress.jsonl. Never edit earlier lines. Skip it when the mode has no numbered steps.`;
+
+// The PR tour the reader studies before the diff (docs/13 §5.4 A); the board parses the file in board/tour.ts.
+const tourLine = (key: string): string => `PR tour: also write .agent-work/${key}/${TOUR_FILE} (JSON only) as {"purpose":"<what the PR should do according to the Jira task, and what the code really does; flag code that does more or other than asked>","groups":[{"id":"g1","title":"<short title>","order":1,"why":"<before / after / why>","mermaid":"<optional diagram of a complex flow>","hunks":[{"file":"src/a.ts","newStart":10,"label":"red|yellow|green","reason":"<why this label>"}]}]}. Order the groups for reading: types/data, then logic, then UI, then tests. Label red = the reader must read it (state, async/race, security, API contract, error handling, performance, business logic); yellow = skim; green = trivial (rename, format, import, generated file, lockfile). Every hunk of diff.patch belongs to exactly one group. newStart is the new-file line from the hunk's @@ header.`;
 
 // What a peer code review reads besides the diff (docs/13 §5.1 step 4). null = not a peer review.
 export interface PeerPrompt {
@@ -142,6 +146,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
     peer.fullDiffReason ? `Full PR diff: ${peer.fullDiffReason}` : '',
     peer.pr ? suggestedLine(key) : '',
     peer.wrongFindings ? `Findings the human marked wrong (with reasons) are in .agent-work/${key}/${WRONG_FINDINGS_FILE}: do not raise them again.` : '',
+    peer.pr ? tourLine(key) : '',
   ].filter((l) => l !== '') : [];
   return [
     HEADLESS,
