@@ -183,6 +183,7 @@ sequenceDiagram
 
 - **Hành động là danh sách cố định** trong `runner/actions.ts`: `analyze`, `options`, `design`, `plan`, `implement`, `test-checklist`, `review` (target: design / plan / code; mode: self / peer).
 - **Mỗi hành động có input chính và input dự phòng** (ví dụ `plan` đọc `design.md` và `analysis.md`, dự phòng là `context/`), để agent chỉ đọc đúng cái cần ([09 mục 2.3](09-context-and-versioning.md)).
+- **Peer review đọc đầu vào riêng:** code đọc PR (`diff.patch`, `pr-comments.md`); design đọc trang Confluence qua DocSource (`context/design-page.md`); cả hai kèm `implement-task.md` của task được liên kết ([13 mục 5](13-peer-review.md)).
 - **Phiên:** một phiên cho mỗi cặp (task, hành động) với harness có `sessions`. Review luôn chạy phiên mới để khách quan.
 - **Giới hạn:** im lặng quá `RUNNER_SILENT_MIN` thì chỉ cảnh báo; quá `RUNNER_TIMEOUT_MIN` thì dừng cả cây process.
 

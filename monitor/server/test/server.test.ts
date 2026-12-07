@@ -686,6 +686,31 @@ test('run: a review card with a block description field is refused before start(
   assert.equal(fs.existsSync(path.join(repo, '.agent-work', 'ABC-118')), false, 'no worktree and no log');
 });
 
+test('run: a peer design review sends its Confluence link to the runner; a page it cannot fetch is a 400 reason', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  const sprint = path.join(tmp, 'sprint.json');
+  const issue = (key: string, summary: string, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: { name: 'Sprint design', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
+    issues: [
+      issue('ABC-200', 'Review Bộ lọc'),
+      issue('ABC-203', 'Review design Bộ lọc', { subtask: true, parentKey: 'ABC-200', description: '*What needs to be done:* Review thiết kế.\n*Why it must be done:* Kiểm tra trước khi làm.\n*Related documents:*\n- Design: https://acme.atlassian.net/wiki/spaces/FE/pages/102/Bo-loc' }),
+    ],
+  }));
+  const events = path.join(tmp, 'events.jsonl');
+  const { post, card } = await startMock(t, events, { ...docsScript(tmp), JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') });
+
+  assert.equal((await card('ABC-203')).reviewKind, 'design');
+  // The docs script refuses page 102: its error is the start() reason, and no run starts.
+  const [code, out] = await post('/api/run', { key: 'ABC-203', action: 'review' });
+  assert.equal(code, 400);
+  assert.match(out.reason, /Không có quyền đọc/);
+  assert.equal((await card('ABC-203')).running, false);
+});
+
 test('review cards: hasPatch marks a peer-review patch, /api/diff serves it, a failed fetch is a 400 reason', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');

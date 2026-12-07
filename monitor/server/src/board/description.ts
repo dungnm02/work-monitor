@@ -248,6 +248,12 @@ function isPullRequestUrl(raw: string): boolean {
   }
 }
 
+// First URL in the Design item that canRead accepts: the page a design review fetches (docs/13 §5.2 step 1). Null when none.
+export function designUrl(description: unknown, canRead: (url: string) => boolean): string | null {
+  const design = descriptionSections(description).design;
+  return design ? urlsIn(design).find((url) => canRead(url)) ?? null : null;
+}
+
 // First pull-request URL in the PR section: what a peer code review reads (docs/13 §5.1 step 1). Null when absent.
 export function pullRequestUrl(description: unknown): string | null {
   const pr = descriptionSections(description).pr;
