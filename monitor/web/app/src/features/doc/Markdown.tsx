@@ -154,6 +154,8 @@ function whenIdle(fn: () => void): () => void {
 const Section = memo(function Section({ text, ids }: { text: string; ids: string[] }) {
   return (
     <Streamdown
+      // Streamdown zeroes its first child's top margin, and a section starts at its heading: the gap goes here.
+      className="mt-5"
       mode="static"
       rehypePlugins={[]}
       components={sectionComponents(ids)}

@@ -74,6 +74,8 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
         `/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}${rev ? `&rev=${encodeURIComponent(rev)}` : ''}`,
         signal,
       ),
+    // The based-on line (docs/09) is for the runner; raw HTML would show it as text.
+    select: (text) => text.replace(/^<!--\s*based-on:[^\n]*-->\r?\n/, ''),
   });
   const patch = useQuery({
     queryKey: ['doc-diff', key, file, previous?.sha, selected?.sha],

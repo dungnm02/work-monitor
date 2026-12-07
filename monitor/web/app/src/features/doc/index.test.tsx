@@ -78,6 +78,15 @@ describe('DocDialog', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/doc?key=ABC-101&file=review-findings.md', expect.anything());
   });
 
+  it('hides the first-line based-on marker', async () => {
+    stubApi({ doc: '<!-- based-on: analysis.md@abc123 -->\n# Kết quả\n\nnội dung' });
+
+    renderDoc();
+
+    expect(await screen.findByRole('heading', { name: 'Kết quả' })).toBeInTheDocument();
+    expect(screen.queryByText(/based-on/)).not.toBeInTheDocument();
+  });
+
   it('shows the reading time of the part above ## Chi tiết', async () => {
     stubApi({ doc: `# Kết quả\n\n${Array.from({ length: 476 }, () => 'từ').join(' ')}\n\n## Chi tiết\n\nnội dung` });
 
