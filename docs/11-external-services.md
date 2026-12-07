@@ -237,6 +237,7 @@ interface CodeHost {
   available(): Promise<{ ok: true } | { ok: false; reason: string }>;  // gh có cài và đã đăng nhập không
   pullRequests(q: { reviewRequested?: true; author?: '@me'; head?: string }): Promise<PullRequest[]>;
   pullRequestDiff(number: number): Promise<string>;
+  viewer(): Promise<string>;  // login của người đang đăng nhập gh (review mù, docs/13 §5.4 B); none: unsupported
 }
 interface PullRequest { number: number; title: string; head: string; base: string; url: string; author: string; draft: boolean }
 ```
@@ -244,7 +245,7 @@ interface PullRequest { number: number; title: string; head: string; base: strin
 - **`gh`:**
   - `gh pr list --json number,title,headRefName,baseRefName,url,author,isDraft [--search review-requested:@me]`
   - `gh pr diff <n>`
-  - `gh auth status` cho `available()`.
+  - `gh auth status` cho `available()`; `gh api user --jq .login` cho `viewer()` (cờ chưa kiểm chứng).
   - Cờ và tên trường JSON **chưa kiểm chứng** trên máy này.
 - **`none`:** `pullRequests` dựa trên `vcs.remoteBranches()`, như gợi ý nhánh PR hiện nay, với `capabilities.pullRequests = false`.
 - Dùng cho: gợi ý nhánh khi review peer, diff của PR. Về sau có thể dùng cho thẻ review lấy từ PR GitHub (đang ở mục "Chưa có" trong README). Phần đó không thuộc lần thiết kế này.

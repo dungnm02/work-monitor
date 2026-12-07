@@ -809,7 +809,10 @@ const reply = {
   repo: JSON.stringify({ nameWithOwner: 'acme/app' }),
   view: JSON.stringify({ number: 7, title: 'Bộ lọc', headRefName: 'feature/ABC-201', baseRefName: 'main', url: '${REVIEW_PR_URL}', author: { login: 'alice' }, isDraft: false, headRefOid: process.env.FAKE_GH_HEAD }),
   diff: process.env.FAKE_GH_PATCH,
-  api: JSON.stringify({ html_url: '${REVIEW_PR_URL}#pullrequestreview-9' }),
+  api: args[1] === 'user' ? process.env.FAKE_GH_VIEWER
+    : args.includes('--method') ? JSON.stringify({ html_url: '${REVIEW_PR_URL}#pullrequestreview-9' })
+    : args[1].endsWith('/pulls/7/comments') ? process.env.FAKE_GH_PR_COMMENTS
+    : '[]',
 }[kind];
 process.stdout.write(reply);
 `;
@@ -852,12 +855,15 @@ test('review routes: suggestions are read, a wrong mark replaces itself, submit 
     JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json'),
     RUNNER_WORKTREE_ROOT: worktreeRoot, RUNNER_REVIEW_HARNESS: 'claude', CODE_HOST: 'gh',
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_GH_LOG: log, FAKE_GH_HEAD: REVIEW_SHA, FAKE_GH_PATCH: REVIEW_PATCH,
+    FAKE_GH_VIEWER: 'dung', FAKE_GH_PR_COMMENTS: '[]',
   });
   const get = async (p: string) => { const res = await fetch(base + p); return [res.status, await res.json()] as const; };
   const calls = (): { args: string[]; input: string }[] => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
   assert.equal((await card('ABC-201')).hasComments, true);
   assert.equal((await card('ABC-202')).hasComments, false, 'a task card has no suggestions');
+  assert.deepEqual((await get('/api/review/comments?key=ABC-201'))[1], { ok: true, hidden: true, count: 2, submitted: null }, 'blind until revealed');
+  assert.equal((await post('/api/review/reveal', { key: 'ABC-201' }))[0], 200);
   const [status, read] = await get('/api/review/comments?key=ABC-201');
   assert.equal(status, 200);
   assert.deepEqual([read.event, read.comments.length, read.wrong, read.submitted], ['REQUEST_CHANGES', 2, [], null]);
@@ -886,11 +892,11 @@ test('review routes: suggestions are read, a wrong mark replaces itself, submit 
   assert.deepEqual(dryOut.preview.comments, [{ path: 'src/a.js', line: 2, body: 'Use const' }]);
   assert.equal(dryOut.preview.moved, 1);
   assert.match(dryOut.preview.body, /_Drafted with AI \(claude\), reviewed and edited by the reviewer before posting\._$/);
-  assert.equal(calls().some((c) => c.args[0] === 'api'), false, 'a dry run sends nothing');
+  assert.equal(calls().some((c) => c.args.includes('--method')), false, 'a dry run sends nothing');
 
   const [sent, sentOut] = await post('/api/review/submit', review);
   assert.deepEqual([sent, sentOut.ok, sentOut.url, sentOut.inline, sentOut.moved], [200, true, `${REVIEW_PR_URL}#pullrequestreview-9`, 1, 1]);
-  const posts = calls().filter((c) => c.args[0] === 'api');
+  const posts = calls().filter((c) => c.args.includes('--method'));
   assert.equal(posts.length, 1, 'one click, one POST');
   assert.deepEqual(posts[0]?.args, ['api', 'repos/acme/app/pulls/7/reviews', '--method', 'POST', '--input', '-']);
   assert.deepEqual(JSON.parse(posts[0]?.input ?? '').comments, [{ path: 'src/a.js', line: 2, side: 'RIGHT', body: 'Use const' }]);
@@ -900,14 +906,103 @@ test('review routes: suggestions are read, a wrong mark replaces itself, submit 
   const [again, againOut] = await post('/api/review/submit', review);
   assert.equal(again, 409);
   assert.match(againOut.reason, /đã được gửi/);
-  assert.equal(calls().filter((c) => c.args[0] === 'api').length, 1, 'a second click in the same round sends nothing');
+  assert.equal(calls().filter((c) => c.args.includes('--method')).length, 1, 'a second click in the same round sends nothing');
 
   fs.rmSync(path.join(work, 'submitted-review.json'));
   fs.writeFileSync(path.join(work, 'reviewed-head'), `${'0'.repeat(40)} ${REVIEW_PR_URL}\n`);
   const [moved, movedOut] = await post('/api/review/submit', review);
   assert.equal(moved, 409);
   assert.match(movedOut.reason, /PR có commit mới sau lần review/);
-  assert.equal(calls().filter((c) => c.args[0] === 'api').length, 1, 'a moved head sends nothing');
+  assert.equal(calls().filter((c) => c.args.includes('--method')).length, 1, 'a moved head sends nothing');
+});
+
+// PR comments of the fake gh (GitHub's shape): the viewer's inline comments, another author's, and one from before the run.
+const ghComment = (login: string, line: number, body: string, createdAt: string) => ({ user: { login }, path: 'src/a.js', line, body, created_at: createdAt });
+const BLIND_PR_COMMENTS = JSON.stringify([
+  ghComment('dung', 3, 'Use const, please', '2999-01-01T00:00:00Z'),
+  ghComment('alice', 9, 'Not my comment', '2999-01-01T00:00:00Z'),
+  ghComment('dung', 40, 'Missed this', '2999-01-01T00:00:00Z'),
+  ghComment('dung', 9, 'Posted before the run', '2000-01-01T00:00:00Z'),
+]);
+
+// A PR review round of ABC-201 with two suggestions, not yet revealed. The fake gh is on PATH and answers the PR calls.
+async function startReviewRound(t: TestContext, env: Record<string, string> = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  const bin = path.join(tmp, 'bin');
+  fs.mkdirSync(bin);
+  const script = path.join(tmp, 'fake-gh.js');
+  fs.writeFileSync(script, FAKE_GH_JS);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nexec node "${script}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh.cmd'), `@node "${script}" %*\r\n@exit /b %ERRORLEVEL%\r\n`);
+  const worktreeRoot = path.join(tmp, 'worktrees');
+  const work = path.join(worktreeRoot, 'review-ABC-201', '.agent-work', 'ABC-201');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'reviewed-head'), `${REVIEW_SHA} ${REVIEW_PR_URL}\n`);
+  fs.writeFileSync(path.join(work, 'suggested-comments.json'), JSON.stringify({
+    event: 'COMMENT',
+    summary: 'Two things.',
+    comments: [
+      { id: 'c1', path: 'src/a.js', line: 2, severity: 'Major', body: 'Use const' },
+      { id: 'c2', path: 'src/a.js', line: 9, severity: 'Minor', body: 'Outside the diff' },
+    ],
+  }));
+  const sprint = path.join(tmp, 'sprint.json');
+  const issue = (key: string, summary: string, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: { name: 'Sprint review', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
+    issues: [
+      issue('ABC-200', 'Review Bộ lọc'),
+      issue('ABC-201', 'Review implementation Bộ lọc', { subtask: true, parentKey: 'ABC-200', description: '*What needs to be done:* Review bộ lọc.\n*Why it must be done:* Kiểm tra trước khi merge.\n*PR:* https://github.com/acme/app/pull/7' }),
+      issue('ABC-202', 'Bộ lọc đơn hàng'),
+    ],
+  }));
+  const events = path.join(tmp, 'events.jsonl');
+  const mock = await startMock(t, events, {
+    JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json'),
+    RUNNER_WORKTREE_ROOT: worktreeRoot, RUNNER_REVIEW_HARNESS: 'claude', CODE_HOST: 'gh',
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_GH_LOG: path.join(tmp, 'gh-calls.jsonl'), FAKE_GH_HEAD: REVIEW_SHA, FAKE_GH_PATCH: REVIEW_PATCH,
+    FAKE_GH_VIEWER: 'dung', FAKE_GH_PR_COMMENTS: BLIND_PR_COMMENTS,
+    ...env,
+  });
+  const get = async (p: string) => { const res = await fetch(mock.base + p); return [res.status, await res.json()] as const; };
+  return { ...mock, get, events };
+}
+
+test('review blind: hidden until a reveal; a reveal compares with the viewer\'s PR comments; a skip is logged without a comparison', async (t) => {
+  const round = await startReviewRound(t);
+  assert.deepEqual((await round.get('/api/review/comments?key=ABC-201'))[1], { ok: true, hidden: true, count: 2, submitted: null });
+  assert.equal((await round.post('/api/review/reveal', { key: 'ABC-202' }))[0], 404, 'a task card has no findings to reveal');
+  assert.equal((await round.post('/api/review/reveal', { key: 'ABC-201', skip: 'yes' }))[0], 400);
+
+  const [revealCode, revealed] = await round.post('/api/review/reveal', { key: 'ABC-201' });
+  assert.deepEqual([revealCode, revealed.skipped, revealed.compareError], [200, false, null]);
+  assert.deepEqual(revealed.compare, {
+    both: [{ id: 'c1', human: { path: 'src/a.js', line: 3, body: 'Use const, please' } }],
+    aiOnly: ['c2'],
+    humanOnly: [{ path: 'src/a.js', line: 40, body: 'Missed this' }],
+  });
+  const [, open] = await round.get('/api/review/comments?key=ABC-201');
+  assert.deepEqual([open.hidden, open.comments.length, open.compare], [false, 2, revealed.compare]);
+
+  const [skipCode, skipped] = await round.post('/api/review/reveal', { key: 'ABC-201', skip: true });
+  assert.deepEqual([skipCode, skipped.skipped, skipped.compare], [200, true, null]);
+  assert.equal((await round.get('/api/review/comments?key=ABC-201'))[1].compare, null, 'a skipped round has no comparison');
+
+  const logged = fs.readFileSync(round.events, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.event === 'blind-review');
+  assert.deepEqual(logged.map((e) => [e.task, e.skipped]), [['ABC-201', false], ['ABC-201', true]]);
+  assert.deepEqual((await (await fetch(`${round.base}/api/state`)).json()).blindReview, { blind: 1, total: 2 });
+});
+
+test('review blind: a code host that cannot compare still reveals, the reason comes back as compareError', async (t) => {
+  const round = await startReviewRound(t, { CODE_HOST: 'none' });
+  const [code, out] = await round.post('/api/review/reveal', { key: 'ABC-201' });
+  assert.equal(code, 200);
+  assert.equal(out.compare, null);
+  assert.match(out.compareError, /CODE_HOST=gh/);
+  assert.equal((await round.get('/api/review/comments?key=ABC-201'))[1].hidden, false);
 });
 
 test('transition: partial failure is 200 ok:false with per-item results; the agent adapter queues (WM-26)', async (t) => {
@@ -1425,6 +1520,7 @@ test('review tour: hasTour, GET answers 404 / 422 / 200, POST keeps the marks of
   const body = await got.json();
   assert.equal(body.tour.groups[0].id, 'g1');
   assert.deepEqual(body.state, { understood: [], raised: [] });
+  assert.deepEqual((await card('ABC-201')).risk, { red: 1, hunks: 1, minutes: 4 }, 'the risk queue numbers of the card');
 
   const [okCode, ok] = await post('/api/review/tour', { key: 'ABC-201', understood: { group: 'g1', value: true } });
   assert.equal(okCode, 200);

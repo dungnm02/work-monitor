@@ -92,6 +92,12 @@ export const ReviewSubmitBody = z.object({
   comments: z.array(z.unknown(), { error: INVALID_BODY }),
   dryRun: z.boolean({ error: INVALID_BODY }).optional(),
 }, { error: INVALID_BODY });
+
+// Opens the AI findings of a PR review; skip ends the blind review without a comparison (docs/13 §5.4 B).
+export const RevealBody = z.object({
+  key: z.string({ error: KEY_REASON }),
+  skip: z.boolean({ error: INVALID_BODY }).optional(),
+}, { error: INVALID_BODY });
 const TOUR_REASON = 'Cập nhật tour không hợp lệ: cần understood hoặc raise';
 const TourFlag = z.object({ value: z.boolean({ error: TOUR_REASON }) }, { error: TOUR_REASON });
 

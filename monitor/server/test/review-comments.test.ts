@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReviewPayload, commentableLines, MAX_REVIEW_COMMENTS, parseSuggestedComments } from '../src/board/review-comments.ts';
+import { blindCounts, buildReviewPayload, commentableLines, compareFindings, MAX_REVIEW_COMMENTS, parseSuggestedComments, type SuggestedComment } from '../src/board/review-comments.ts';
 
 test('parser: bad entries are dropped, APPROVE becomes COMMENT, ids and severities default', () => {
   const text = JSON.stringify({
@@ -96,4 +96,51 @@ test('buildReviewPayload: lines outside the diff move into the body, the credit 
 
 test('buildReviewPayload: APPROVE is refused', () => {
   assert.throws(() => buildReviewPayload({ event: 'APPROVE', summary: '', comments: [], patch: PATCH, harness: 'claude' }), /Sự kiện review không được phép/);
+});
+
+test('compareFindings: a suggestion pairs with the viewer\'s comment on the same file within 3 lines, each comment once', () => {
+  const suggested: SuggestedComment[] = [
+    { id: 'c1', path: 'src/a.js', line: 10, body: 'a', severity: 'Major' },
+    { id: 'c2', path: 'src/a.js', line: 30, body: 'b', severity: 'Minor' },
+    { id: 'c3', path: 'src/b.js', line: 5, body: 'c', severity: 'Nit' },
+  ];
+  const pr = [
+    { author: 'dung', path: 'src/a.js', line: 12, body: 'mine', createdAt: '2026-12-07T10:00:00Z' },
+    { author: 'dung', path: 'src/a.js', line: 11, body: 'twice', createdAt: '2026-12-07T10:01:00Z' },
+    { author: 'dung', path: 'src/b.js', line: 5, body: 'same line', createdAt: '2026-12-07T10:02:00Z' },
+    { author: 'dung', path: 'src/c.js', line: 7, body: 'only me', createdAt: '2026-12-07T10:03:00Z' },
+  ];
+  assert.deepEqual(compareFindings(suggested, pr, 'dung', null), {
+    both: [
+      { id: 'c1', human: { path: 'src/a.js', line: 12, body: 'mine' } },
+      { id: 'c3', human: { path: 'src/b.js', line: 5, body: 'same line' } },
+    ],
+    aiOnly: ['c2'],
+    humanOnly: [
+      { path: 'src/a.js', line: 11, body: 'twice' },
+      { path: 'src/c.js', line: 7, body: 'only me' },
+    ],
+  });
+});
+
+test('compareFindings: other authors, general comments and comments before the reviewed run do not count', () => {
+  const suggested: SuggestedComment[] = [{ id: 'c1', path: 'src/a.js', line: 10, body: 'a', severity: 'Major' }];
+  const pr = [
+    { author: 'alice', path: 'src/a.js', line: 10, body: 'not me', createdAt: '2026-12-07T10:00:00Z' },
+    { author: 'dung', path: null, line: null, body: 'overall', createdAt: '2026-12-07T10:00:00Z' },
+    { author: 'dung', path: 'src/a.js', line: 10, body: 'before the run', createdAt: '2026-12-06T09:00:00Z' },
+  ];
+  assert.deepEqual(compareFindings(suggested, pr, 'dung', '2026-12-07T09:00:00Z'), { both: [], aiOnly: ['c1'], humanOnly: [] });
+  assert.deepEqual(compareFindings(suggested, pr, 'dung', null).both.map((b) => b.human.body), ['before the run'], 'null sinceIso counts every comment');
+});
+
+test('blindCounts: reveals that did not skip are blind, every reveal is total; other events are ignored', () => {
+  const events = [
+    { event: 'blind-review', skipped: false },
+    { event: 'blind-review', skipped: true },
+    { event: 'blind-review' },
+    { event: 'transition' },
+  ];
+  assert.deepEqual(blindCounts(events), { blind: 2, total: 3 });
+  assert.deepEqual(blindCounts([]), { blind: 0, total: 0 });
 });

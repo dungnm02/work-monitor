@@ -4,10 +4,10 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
-import { TOUR_FILE, TOUR_STATE_FILE } from '../board/tour.ts';
+import { parseTour, TOUR_FILE, TOUR_STATE_FILE, type Tour } from '../board/tour.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { CodeHost, PullRequest, PullRequestComment } from '../ports/code-host.ts';
-import { SUBMITTED_REVIEW_FILE, SUGGESTED_COMMENTS_FILE, WRONG_FINDINGS_FILE } from '../board/review-comments.ts';
+import { BLIND_REVIEW_FILE, COMPARE_FILE, SUBMITTED_REVIEW_FILE, SUGGESTED_COMMENTS_FILE, WRONG_FINDINGS_FILE } from '../board/review-comments.ts';
 import type { DocSource } from '../ports/doc-source.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Editor } from '../ports/editor.ts';
@@ -111,11 +111,12 @@ const REVIEWED_HEAD = 'reviewed-head';
 const HEAD_SHA_RE = /^[0-9a-f]{40}$/;
 const reviewedHeadFile = (work: string): string => path.join(work, REVIEWED_HEAD);
 
-// The file holds "<sha> <PR url>": a head left by another PR linked to this card never counts.
-function readReviewedFile(work: string): { sha: string; url: string } | null {
+// The file holds "<sha> <PR url>": a head left by another PR linked to this card never counts. `at` is when the run wrote it.
+function readReviewedFile(work: string): { sha: string; url: string; at: string } | null {
   try {
-    const [sha, url] = fs.readFileSync(reviewedHeadFile(work), 'utf8').trim().split(/\s+/);
-    return sha && url && HEAD_SHA_RE.test(sha) ? { sha, url } : null;
+    const file = reviewedHeadFile(work);
+    const [sha, url] = fs.readFileSync(file, 'utf8').trim().split(/\s+/);
+    return sha && url && HEAD_SHA_RE.test(sha) ? { sha, url, at: fs.statSync(file).mtime.toISOString() } : null;
   } catch {
     return null;
   }
@@ -304,7 +305,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     // A new round starts without the last round's suggestions or submission; wrong-findings.json is kept on purpose.
-    if (prHeadSha) for (const name of [SUGGESTED_COMMENTS_FILE, SUBMITTED_REVIEW_FILE]) fs.rmSync(path.join(work, name), { force: true });
+    if (prHeadSha) for (const name of [SUGGESTED_COMMENTS_FILE, SUBMITTED_REVIEW_FILE, BLIND_REVIEW_FILE, COMPARE_FILE]) fs.rmSync(path.join(work, name), { force: true });
     // A fresh progress file per run: a leftover step must never look like this run's progress.
     const progressFile = path.join(work, 'progress.jsonl');
     try { fs.rmSync(progressFile, { force: true }); } catch { /* scratch file: a locked file must not block the run */ }
@@ -635,7 +636,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     return !!dir && fs.existsSync(path.join(dir, SUGGESTED_COMMENTS_FILE));
   }
   // The head the last successful PR review read, for the submit route to check against the PR's current head.
-  function reviewedHead(key: string): { sha: string; url: string } | null {
+  function reviewedHead(key: string): { sha: string; url: string; at: string } | null {
     const dir = reviewDir(key);
     return dir ? readReviewedFile(dir) : null;
   }
@@ -648,6 +649,28 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     const file = patchFile(key);
     return file ? path.dirname(file) : null;
   };
+  // The PR tour and the hunks its reader raised, for the card's risk queue (docs/13 §5.4 R8). A tour that does not parse has none.
+  function tourOf(key: string): { tour: Tour; raised: string[] } | null {
+    const dir = patchDir(key);
+    if (!dir) return null;
+    let tour: Tour | null;
+    try {
+      tour = parseTour(fs.readFileSync(path.join(dir, TOUR_FILE), 'utf8'), patch(key));
+    } catch {
+      return null; // no tour.json: the card has no risk numbers
+    }
+    if (!tour) return null;
+    return { tour, raised: raisedOf(path.join(dir, TOUR_STATE_FILE)) };
+  }
+  // The raised hunk ids of tour-state.json; a missing or broken file raised nothing.
+  function raisedOf(file: string): string[] {
+    try {
+      const raised = JSON.parse(fs.readFileSync(file, 'utf8')).raised;
+      return Array.isArray(raised) ? raised.filter((h: unknown): h is string => typeof h === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
   function hasTour(key: string): boolean {
     const dir = patchDir(key);
     return !!dir && fs.existsSync(path.join(dir, TOUR_FILE));
@@ -702,6 +725,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     reviewedHead,
     patch,
     hasTour,
+    tourOf,
     patchDir,
     removeReviewWorktree,
     resumable,

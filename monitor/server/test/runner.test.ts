@@ -360,6 +360,7 @@ function fakePrHost(state: { head: string; sha: string; patch: string; comments:
     pullRequest: async () => ({ number: 95, title: 'Dark mode', head: state.head, base: 'main', url: state.url ?? 'https://github.com/acme/app/pull/95', author: 'alice', draft: false, headSha: state.sha }),
     pullRequestDiff: async () => state.patch,
     pullRequestComments: async () => state.comments,
+    viewer: async () => 'dung',
     submitReview: async () => ({ url: null }),
   };
 }

@@ -167,6 +167,8 @@ export const CardSchema = z
     hasComments: z.boolean().optional(),
     // A review card whose .agent-work/<KEY>/tour.json exists (docs/13 §5.4 A).
     hasTour: z.boolean().optional(),
+    // A review card with a tour: its risk queue numbers (docs/13 §5.4 R8); minutes is a rough estimate.
+    risk: z.object({ red: z.number(), hunks: z.number(), minutes: z.number() }).optional(),
     resumable: z.array(z.string()).nullish(),
     suggest: z.string().nullish(),
     // Task context cache (server.js buildState): status of the last fetch for this key.
@@ -299,6 +301,8 @@ export const BoardStateSchema = z
     capacity: CapacitySchema.optional(),
     jira: JiraInfoSchema.optional(),
     runner: RunnerInfoSchema.optional(),
+    // Blind reviews (docs/13 §5.4 B): blind = reveals that did not skip, total = all reveals on the events log.
+    blindReview: z.object({ blind: z.number(), total: z.number() }).optional(),
     generatedAt: z.string().optional(),
   })
   .passthrough();

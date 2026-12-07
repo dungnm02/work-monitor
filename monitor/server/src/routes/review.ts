@@ -1,9 +1,14 @@
 // The comments of a PR review (docs/13 §5.1b): read the agent's suggestions, mark one wrong, and send the review on a click.
 import fs from 'node:fs';
 import path from 'node:path';
-import { KEY_REASON, ReviewSubmitBody, ReviewWrongBody } from '../../../shared/src/api.ts';
+import { KEY_REASON, RevealBody, ReviewSubmitBody, ReviewWrongBody } from '../../../shared/src/api.ts';
+import { appendEvent } from '../../../lib/events.js';
 import {
+  BLIND_REVIEW_EVENT,
+  BLIND_REVIEW_FILE,
   buildReviewPayload,
+  COMPARE_FILE,
+  compareFindings,
   isReviewEvent,
   MAX_REVIEW_COMMENTS,
   parseSuggestedComments,
@@ -11,10 +16,12 @@ import {
   SUGGESTED_COMMENTS_FILE,
   toInlineComment,
   WRONG_FINDINGS_FILE,
+  type Comparison,
   type InlineComment,
   type SuggestedReview,
 } from '../board/review-comments.ts';
 import { getRoute, messageOf, postRoute, send, type Ctx, type Route } from '../http/router.ts';
+import type { CodeHost } from '../ports/code-host.ts';
 import { ServiceError } from '../ports/errors.ts';
 
 const NO_RUNNER = 'Runner chưa bật';
@@ -74,19 +81,42 @@ function toInlineComments(list: unknown[]): InlineComment[] | null {
   return comments.includes(null) ? null : (comments as InlineComment[]);
 }
 
+// Whether the user opened the findings: no blind.json yet means still blind (docs/13 §5.4 B).
+function isRevealed(dir: string): boolean {
+  return (readJsonFile(dir, BLIND_REVIEW_FILE, null) as { revealed?: unknown } | null)?.revealed === true;
+}
+
+// The comparison with the viewer's comments on the PR. A code-host failure gives no comparison, not an error (docs/13 §5.4 B).
+async function compareOrReason(codeHost: CodeHost, head: { url: string; at: string } | null, suggested: SuggestedReview['comments']): Promise<{ compare: Comparison | null; compareError: string | null }> {
+  if (!head) return { compare: null, compareError: NO_REVIEW_YET };
+  try {
+    const pr = await codeHost.pullRequest(head.url);
+    const prComments = await codeHost.pullRequestComments(pr.number);
+    const viewer = await codeHost.viewer();
+    return { compare: compareFindings(suggested, prComments, viewer, head.at), compareError: null };
+  } catch (e) {
+    if (e instanceof ServiceError) return { compare: null, compareError: e.message };
+    throw e;
+  }
+}
+
 export const reviewRoutes: Route[] = [
   getRoute('/api/review/comments', (ctx) => {
     const dir = reviewDirOf(ctx, ctx.url.searchParams.get('key') || '');
     try {
       const review = dir ? loadSuggestions(dir) : null;
       if (!dir || !review) return send(ctx.res, 404, { ok: false, reason: NO_SUGGESTIONS });
+      const submitted = readJsonFile(dir, SUBMITTED_REVIEW_FILE, null);
+      if (!isRevealed(dir)) return send(ctx.res, 200, { ok: true, hidden: true, count: review.comments.length, submitted });
       return send(ctx.res, 200, {
         ok: true,
+        hidden: false,
         event: review.event,
         summary: review.summary,
         comments: review.comments,
         wrong: readWrongFindings(dir),
-        submitted: readJsonFile(dir, SUBMITTED_REVIEW_FILE, null),
+        submitted,
+        compare: readJsonFile(dir, COMPARE_FILE, null),
       });
     } catch (e) {
       return send(ctx.res, 422, { ok: false, reason: messageOf(e) });
@@ -117,6 +147,31 @@ export const reviewRoutes: Route[] = [
     ];
     fs.writeFileSync(path.join(dir, WRONG_FINDINGS_FILE), JSON.stringify(next, null, 2));
     return send(res, 200, { ok: true, wrong: next });
+  }),
+
+  // "Mở kết quả AI" or "Bỏ qua review mù": the findings open for good, and the skip is logged (docs/13 §5.4 B).
+  postRoute('/api/review/reveal', RevealBody, async ({ res, monitor, config }, body) => {
+    const agent = monitor.agentRunner();
+    if (!agent) return send(res, 400, { ok: false, reason: NO_RUNNER });
+    const dir = agent.runner.reviewDir(body.key);
+    if (!dir) return send(res, 400, { ok: false, reason: KEY_REASON });
+    let review: SuggestedReview | null;
+    try {
+      review = loadSuggestions(dir);
+    } catch (e) {
+      return send(res, 422, { ok: false, reason: messageOf(e) });
+    }
+    if (!review) return send(res, 404, { ok: false, reason: NO_SUGGESTIONS });
+    const skipped = body.skip === true;
+    fs.writeFileSync(path.join(dir, BLIND_REVIEW_FILE), JSON.stringify({ revealed: true, skipped, at: new Date().toISOString() }, null, 2));
+    appendEvent({ source: 'board', event: BLIND_REVIEW_EVENT, task: body.key, skipped }, config.eventsPath);
+    const { compare, compareError } = skipped
+      ? { compare: null, compareError: null }
+      : await compareOrReason(monitor.codeHost, agent.runner.reviewedHead(body.key), review.comments);
+    // A comparison from an earlier reveal of this round must not outlive the new one.
+    fs.rmSync(path.join(dir, COMPARE_FILE), { force: true });
+    if (compare) fs.writeFileSync(path.join(dir, COMPARE_FILE), JSON.stringify(compare, null, 2));
+    return send(res, 200, { ok: true, skipped, compare, compareError });
   }),
 
   // Posts one review (docs/13 §5.1b). Only this explicit POST sends anything; dryRun returns the exact payload instead.

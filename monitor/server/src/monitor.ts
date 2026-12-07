@@ -4,6 +4,8 @@ import { declPath, declSummary, readDeclarations } from '../../lib/harness-decl.
 import { appendEvent, readEvents } from '../../lib/events.js';
 import { buildBoard, phaseFor, stallInfo, typicalDuration, type BoardEvent, type Card, type RawIssue } from './board/board.ts';
 import { descriptionSections, designUrl } from './board/description.ts';
+import { blindCounts } from './board/review-comments.ts';
+import { tourRisk } from './board/tour.ts';
 import { calibration, capacity, daysOffFor, failedOutboxIds as restoredOutboxIds, localDate, timeBadge, weekOf } from './board/time.ts';
 import type { Config } from './config.ts';
 import { agentDocs } from './docs/agent-docs.ts';
@@ -168,6 +170,8 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
         c.hasPatch = c.type === 'review' && runner.hasPatch(c.key);
         c.hasComments = c.type === 'review' && runner.hasComments(c.key);
         c.hasTour = c.type === 'review' && runner.hasTour(c.key);
+        const tour = c.type === 'review' ? runner.tourOf(c.key) : null;
+        if (tour) c.risk = tourRisk(tour.tour, tour.raised);
         // A Done review needs no more rounds: drop its read-only worktree (docs/13 §5.1c). Best effort, logged.
         // Never while its agent still runs: the run's cwd is that worktree.
         if (c.type === 'review' && c.statusCategory === 'done' && !runner.isRunning(c.key)) runner.removeReviewWorktree(c.key);
@@ -187,6 +191,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       runner: runner && runnerConfig
         ? { enabled: true, repo: runnerConfig.repo, harness: runnerConfig.harness, reviewHarness: runnerConfig.reviewHarness, codeHost: config.codeHost, harnesses: agents.names(), harnessInfo: harnessInfoOf(readDeclarations(declPath())), actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, label: a.label, skill: a.skill })), agents: agentRows, running }
         : { enabled: false as const },
+      blindReview: blindCounts(events),
       generatedAt: new Date().toISOString(),
     };
   }
