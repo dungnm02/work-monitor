@@ -73,6 +73,23 @@ export const RunBody = z.object({
 
 export const KeyBody = z.object({ key: z.string({ error: INVALID_BODY }) }, { error: INVALID_BODY });
 
+export const WRONG_REASON = 'Lý do sai từ 1 đến 2000 ký tự';
+// Mark one suggested comment wrong; the reason is trimmed here, so the route only checks the id.
+export const ReviewWrongBody = z.object({
+  key: z.string({ error: KEY_REASON }),
+  id: z.string({ error: INVALID_BODY }),
+  reason: z.string({ error: WRONG_REASON }).trim().min(1, { error: WRONG_REASON }).max(2000, { error: WRONG_REASON }),
+}, { error: INVALID_BODY });
+
+// The review the board posts after a click; the event and the comments are checked by the route (docs/13 §5.1b).
+export const ReviewSubmitBody = z.object({
+  key: z.string({ error: KEY_REASON }),
+  event: z.string({ error: INVALID_BODY }),
+  summary: z.string({ error: INVALID_BODY }),
+  comments: z.array(z.unknown(), { error: INVALID_BODY }),
+  dryRun: z.boolean({ error: INVALID_BODY }).optional(),
+}, { error: INVALID_BODY });
+
 export const AgentBody = z.object({
   name: z.string({ error: INVALID_BODY }),
   harness: z.string({ error: INVALID_BODY }).nullish(),

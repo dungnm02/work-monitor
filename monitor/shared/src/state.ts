@@ -163,6 +163,8 @@ export const CardSchema = z
     hasLog: z.boolean().optional(),
     // A review card whose .agent-work/<KEY>/diff.patch exists in the runner repo (no worktree).
     hasPatch: z.boolean().optional(),
+    // A review card whose .agent-work/<KEY>/suggested-comments.json exists (docs/13 §5.1b).
+    hasComments: z.boolean().optional(),
     resumable: z.array(z.string()).nullish(),
     suggest: z.string().nullish(),
     // Task context cache (server.js buildState): status of the last fetch for this key.

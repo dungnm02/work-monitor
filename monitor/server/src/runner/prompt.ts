@@ -2,6 +2,7 @@
 import path from 'node:path';
 import type { PullRequestComment } from '../ports/code-host.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
+import { SUGGESTED_COMMENTS_FILE, WRONG_FINDINGS_FILE } from '../board/review-comments.ts';
 import type { Action } from './actions.ts';
 
 // Tracker lines for doc-reading actions; the wording follows how this run may reach the tracker (docs/11 4.3).
@@ -33,6 +34,8 @@ export interface PeerPrompt {
   reReview?: { from: string; findings: boolean } | null;
   // Why this re-review still reads the full PR diff (force-push, or a forced same-head run).
   fullDiffReason?: string | null;
+  // wrong-findings.json was there when the run started: the human marked findings wrong (docs/13 §9).
+  wrongFindings?: boolean;
 }
 
 export interface ImplementTask {
@@ -53,6 +56,10 @@ export function formatPrComments(comments: PullRequestComment[]): string {
   });
   return `# Existing PR comments (do not repeat them)\n\n${blocks.join('\n')}`;
 }
+
+// The machine-readable findings the board turns into PR comments (docs/13 §5.1b). The JSON shape is parsed in board/review-comments.ts.
+const suggestedLine = (key: string): string =>
+  `Also write .agent-work/${key}/${SUGGESTED_COMMENTS_FILE} as one JSON object: {"event":"COMMENT" or "REQUEST_CHANGES","summary":"<summary>","comments":[{"id":"c1","path":"<path relative to the repo root>","line":<line number in the file at the PR head>,"severity":"Blocker" or "Major" or "Minor" or "Nit","body":"<comment>","suggestion":"<optional replacement code>"}]}. Write all text in English. Use REQUEST_CHANGES only when a Blocker or Major comment exists. Never use APPROVE.`;
 
 // What/Why/Analyze of the linked implement task's Analyze sub-task (docs/13 §5.1 step 4).
 export function formatImplementTask(task: ImplementTask): string {
@@ -126,6 +133,8 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
         : `Re-review: only changes since ${peer.reReview.from}.`
       : '',
     peer.fullDiffReason ? `Full PR diff: ${peer.fullDiffReason}` : '',
+    peer.pr ? suggestedLine(key) : '',
+    peer.wrongFindings ? `Findings the human marked wrong (with reasons) are in .agent-work/${key}/${WRONG_FINDINGS_FILE}: do not raise them again.` : '',
   ].filter((l) => l !== '') : [];
   return [
     HEADLESS,

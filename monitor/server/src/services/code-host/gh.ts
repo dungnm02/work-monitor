@@ -1,5 +1,5 @@
 // gh CodeHost: pull requests, their diffs and their comments through the gh CLI (docs/11-external-services.md 4.5).
-// Read only. Flags, JSON field names and the auth stderr wording are UNVERIFIED on this machine.
+// Reads, plus one review POST per user click (submitReview). Flags, JSON field names and the auth stderr wording are UNVERIFIED on this machine.
 import type { CodeHost, PullRequest, PullRequestComment } from '../../ports/code-host.ts';
 import { ServiceError } from '../../ports/errors.ts';
 import { runProcess } from '../process.ts';
@@ -7,6 +7,7 @@ import { runProcess } from '../process.ts';
 const LIST_TIMEOUT_MS = 30000;
 const DIFF_TIMEOUT_MS = 60000;
 const COMMENTS_TIMEOUT_MS = 60000;
+const SUBMIT_TIMEOUT_MS = 60000;
 const MAX_ERROR_CHARS = 300;
 // UNVERIFIED: the --json field names of `gh pr list`; author arrives as an object with a login.
 const FIELDS = 'number,title,headRefName,baseRefName,url,author,isDraft';
@@ -71,11 +72,11 @@ function toComment(value: unknown, kind: PullRequestComment['kind']): PullReques
 export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCodeHostConfig): CodeHost {
   let repoName: Promise<string> | null = null;
 
-  async function run(args: string[], ms: number): Promise<string> {
+  async function run(args: string[], ms: number, input?: string): Promise<string> {
     const s = spec(args);
     let result;
     try {
-      result = await runProcess(s, { cwd: repo, timeoutMs: ms });
+      result = await runProcess(s, { cwd: repo, input, timeoutMs: ms });
     } catch (e) {
       throw new ServiceError('github', 'failed', (e as Error).message);
     }
@@ -127,7 +128,7 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
 
   return {
     kind: 'gh',
-    capabilities: { pullRequests: true },
+    capabilities: { pullRequests: true, review: true },
     available,
     async pullRequests(q): Promise<PullRequest[]> {
       if (fallback && !(await available()).ok) return fallback.pullRequests(q);
@@ -170,6 +171,23 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
         comments(`repos/${slug}/issues/${n}/comments`, 'issue'),
       ]);
       return [...inline, ...reviews, ...issue].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+    // UNVERIFIED: POST to pulls/{n}/reviews with the JSON body on stdin (`--input -`); html_url is the review's page.
+    async submitReview(number, review): Promise<{ url: string | null }> {
+      if (!Number.isInteger(number) || number <= 0) throw badInput('Số PR');
+      if (review.event !== 'COMMENT' && review.event !== 'REQUEST_CHANGES') throw badInput('Sự kiện review');
+      const slug = await ownerRepo();
+      const payload = {
+        event: review.event,
+        body: review.body,
+        comments: review.comments.map((c) => ({ path: c.path, line: c.line, side: 'RIGHT', body: c.body })),
+      };
+      const stdout = await run(['api', `repos/${slug}/pulls/${number}/reviews`, '--method', 'POST', '--input', '-'], SUBMIT_TIMEOUT_MS, JSON.stringify(payload));
+      // The POST already succeeded here: an unreadable reply must not look like a failure, or a retry posts twice.
+      let data: unknown = null;
+      try { data = JSON.parse(stdout); } catch { /* keep url null */ }
+      const url = asRecord(data)?.html_url;
+      return { url: typeof url === 'string' ? url : null };
     },
   };
 }

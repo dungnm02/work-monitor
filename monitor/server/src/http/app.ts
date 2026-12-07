@@ -9,6 +9,7 @@ import { docsRoutes } from '../routes/docs.ts';
 import { jiraRoutes } from '../routes/jira.ts';
 import { prBranchRoutes } from '../routes/pr-branches.ts';
 import { reportRoutes } from '../routes/report.ts';
+import { reviewRoutes } from '../routes/review.ts';
 import { runRoutes } from '../routes/runs.ts';
 import { stateRoutes } from '../routes/state.ts';
 import { readBody } from './body.ts';
@@ -23,6 +24,7 @@ const routes: Route[] = [
   ...docsRoutes,
   ...agentRoutes,
   ...prBranchRoutes,
+  ...reviewRoutes,
   ...contextRoutes,
   ...daysOffRoutes,
   ...jiraRoutes,

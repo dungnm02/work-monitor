@@ -724,6 +724,122 @@ test('review cards: hasPatch marks a peer-review patch, /api/diff serves it, a f
   assert.equal((await card('ABC-201')).running, false);
 });
 
+// Review routes (docs/13 §5.1b): the server runs with CODE_HOST=gh and this fake gh on PATH. It answers the PR calls and
+// logs every call with its stdin, so a test can count the POSTs.
+const REVIEW_SHA = '1234567890abcdef1234567890abcdef12345678';
+const REVIEW_PR_URL = 'https://github.com/acme/app/pull/7';
+const REVIEW_PATCH = 'diff --git a/src/a.js b/src/a.js\n--- a/src/a.js\n+++ b/src/a.js\n@@ -1,3 +1,3 @@\n line1\n-old\n+new\n line3\n';
+const FAKE_GH_JS = `
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const input = fs.readFileSync(0, 'utf8');
+fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify({ args, input }) + '\\n');
+const kind = args[0] === 'pr' ? args[1] : args[0];
+const reply = {
+  repo: JSON.stringify({ nameWithOwner: 'acme/app' }),
+  view: JSON.stringify({ number: 7, title: 'Bộ lọc', headRefName: 'feature/ABC-201', baseRefName: 'main', url: '${REVIEW_PR_URL}', author: { login: 'alice' }, isDraft: false, headRefOid: process.env.FAKE_GH_HEAD }),
+  diff: process.env.FAKE_GH_PATCH,
+  api: JSON.stringify({ html_url: '${REVIEW_PR_URL}#pullrequestreview-9' }),
+}[kind];
+process.stdout.write(reply);
+`;
+
+test('review routes: suggestions are read, a wrong mark replaces itself, submit is dry-run first and POSTs once, a moved head is 409', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  const bin = path.join(tmp, 'bin');
+  fs.mkdirSync(bin);
+  const script = path.join(tmp, 'fake-gh.js');
+  fs.writeFileSync(script, FAKE_GH_JS);
+  fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nexec node "${script}" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'gh.cmd'), `@node "${script}" %*\r\n@exit /b %ERRORLEVEL%\r\n`);
+  const log = path.join(tmp, 'gh-calls.jsonl');
+  const worktreeRoot = path.join(tmp, 'worktrees');
+  const work = path.join(worktreeRoot, 'review-ABC-201', '.agent-work', 'ABC-201');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'reviewed-head'), `${REVIEW_SHA} ${REVIEW_PR_URL}\n`);
+  fs.writeFileSync(path.join(work, 'suggested-comments.json'), JSON.stringify({
+    event: 'REQUEST_CHANGES',
+    summary: 'Two things.',
+    comments: [
+      { id: 'c1', path: 'src/a.js', line: 2, severity: 'Major', body: 'Use const' },
+      { id: 'c2', path: 'src/a.js', line: 9, severity: 'Minor', body: 'Outside the diff' },
+    ],
+  }));
+  const sprint = path.join(tmp, 'sprint.json');
+  const issue = (key: string, summary: string, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: { name: 'Sprint review', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
+    issues: [
+      issue('ABC-200', 'Review Bộ lọc'),
+      issue('ABC-201', 'Review implementation Bộ lọc', { subtask: true, parentKey: 'ABC-200', description: '*What needs to be done:* Review bộ lọc.\n*Why it must be done:* Kiểm tra trước khi merge.\n*PR:* https://github.com/acme/app/pull/7' }),
+      issue('ABC-202', 'Bộ lọc đơn hàng'),
+    ],
+  }));
+  const { base, post, card } = await startMock(t, path.join(tmp, 'events.jsonl'), {
+    JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json'),
+    RUNNER_WORKTREE_ROOT: worktreeRoot, RUNNER_REVIEW_HARNESS: 'claude', CODE_HOST: 'gh',
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, FAKE_GH_LOG: log, FAKE_GH_HEAD: REVIEW_SHA, FAKE_GH_PATCH: REVIEW_PATCH,
+  });
+  const get = async (p: string) => { const res = await fetch(base + p); return [res.status, await res.json()] as const; };
+  const calls = (): { args: string[]; input: string }[] => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+  assert.equal((await card('ABC-201')).hasComments, true);
+  assert.equal((await card('ABC-202')).hasComments, false, 'a task card has no suggestions');
+  const [status, read] = await get('/api/review/comments?key=ABC-201');
+  assert.equal(status, 200);
+  assert.deepEqual([read.event, read.comments.length, read.wrong, read.submitted], ['REQUEST_CHANGES', 2, [], null]);
+  assert.equal((await get('/api/review/comments?key=ABC-202'))[0], 404);
+
+  assert.equal((await post('/api/review/wrong', { key: 'ABC-201', id: 'c2', reason: '   ' }))[0], 400, 'a blank reason is refused');
+  const [noId, noIdOut] = await post('/api/review/wrong', { key: 'ABC-201', id: 'c9', reason: 'x' });
+  assert.equal(noId, 400);
+  assert.match(noIdOut.reason, /Không có comment c9/);
+  assert.deepEqual((await post('/api/review/wrong', { key: 'ABC-201', id: 'c2', reason: 'Guarded by the caller' }))[0], 200);
+  assert.equal((await post('/api/review/wrong', { key: 'ABC-201', id: 'c2', reason: 'Still guarded' }))[0], 200);
+  const [, afterWrong] = await get('/api/review/comments?key=ABC-201');
+  assert.deepEqual(afterWrong.wrong.map((w: { id: string; reason: string }) => [w.id, w.reason]), [['c2', 'Still guarded']], 'the same id replaces its entry');
+
+  const review = {
+    key: 'ABC-201',
+    event: 'REQUEST_CHANGES',
+    summary: 'Two things.',
+    comments: [{ path: 'src/a.js', line: 2, body: 'Use const' }, { path: 'src/a.js', line: 9, body: 'Outside the diff' }],
+  };
+  const [approve, approveOut] = await post('/api/review/submit', { ...review, event: 'APPROVE' });
+  assert.equal(approve, 400);
+  assert.match(approveOut.reason, /Chỉ gửi Comment hoặc Request changes/);
+  const [dry, dryOut] = await post('/api/review/submit', { ...review, dryRun: true });
+  assert.equal(dry, 200);
+  assert.deepEqual(dryOut.preview.comments, [{ path: 'src/a.js', line: 2, body: 'Use const' }]);
+  assert.equal(dryOut.preview.moved, 1);
+  assert.match(dryOut.preview.body, /_Drafted with AI \(claude\), reviewed and edited by the reviewer before posting\._$/);
+  assert.equal(calls().some((c) => c.args[0] === 'api'), false, 'a dry run sends nothing');
+
+  const [sent, sentOut] = await post('/api/review/submit', review);
+  assert.deepEqual([sent, sentOut.ok, sentOut.url, sentOut.inline, sentOut.moved], [200, true, `${REVIEW_PR_URL}#pullrequestreview-9`, 1, 1]);
+  const posts = calls().filter((c) => c.args[0] === 'api');
+  assert.equal(posts.length, 1, 'one click, one POST');
+  assert.deepEqual(posts[0]?.args, ['api', 'repos/acme/app/pulls/7/reviews', '--method', 'POST', '--input', '-']);
+  assert.deepEqual(JSON.parse(posts[0]?.input ?? '').comments, [{ path: 'src/a.js', line: 2, side: 'RIGHT', body: 'Use const' }]);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(work, 'submitted-review.json'), 'utf8')).moved, 1);
+  assert.equal((await get('/api/review/comments?key=ABC-201'))[1].submitted.inline, 1);
+
+  const [again, againOut] = await post('/api/review/submit', review);
+  assert.equal(again, 409);
+  assert.match(againOut.reason, /đã được gửi/);
+  assert.equal(calls().filter((c) => c.args[0] === 'api').length, 1, 'a second click in the same round sends nothing');
+
+  fs.rmSync(path.join(work, 'submitted-review.json'));
+  fs.writeFileSync(path.join(work, 'reviewed-head'), `${'0'.repeat(40)} ${REVIEW_PR_URL}\n`);
+  const [moved, movedOut] = await post('/api/review/submit', review);
+  assert.equal(moved, 409);
+  assert.match(movedOut.reason, /PR có commit mới sau lần review/);
+  assert.equal(calls().filter((c) => c.args[0] === 'api').length, 1, 'a moved head sends nothing');
+});
+
 test('transition: partial failure is 200 ok:false with per-item results; the agent adapter queues (WM-26)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');

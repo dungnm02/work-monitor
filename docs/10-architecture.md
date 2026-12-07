@@ -303,6 +303,7 @@ Mỗi SKILL.md có mục `## Report status (Work Monitor)`. Skill ghi thêm mộ
 | docs | `GET /api/doc`, `GET /api/doc/versions`, `GET /api/doc/diff` |
 | jira | `POST /api/refresh`, `POST /api/move`, `POST /api/wait`, `POST /api/transition`, `POST /api/worklog`, `GET /api/worklog-draft`, `GET /api/worklog-day` |
 | agents | `GET/POST /api/agents`, `GET/POST /api/skill` |
+| review (PR) | `GET /api/review/comments` (comment đề xuất), `POST /api/review/wrong` (đánh dấu "Sai"), `POST /api/review/submit` (gửi một review; `dryRun` chỉ trả bản xem trước) |
 | khác | `POST /api/context/refresh`, `POST /api/days-off`, `GET /api/report`, `GET /api/pr-branches` |
 
 Body của mọi POST được kiểm tra bằng schema zod trong `shared/src/api.ts`. POST cần header `x-wm-token` và Origin của board.

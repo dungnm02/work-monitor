@@ -26,7 +26,8 @@ const kind = args[0] === 'pr' && args[1] === 'list' ? 'list'
   : args[0] === 'repo' ? 'repo'
   : api ? (args[1].includes('/reviews') ? 'review' : args[1].includes('/issues/') ? 'issue' : 'inline')
   : 'auth';
-fs.appendFileSync(path.join(path.dirname(process.env.FAKE_GH_CONFIG), 'calls.jsonl'), JSON.stringify({ args, cwd: process.cwd() }) + '\\n');
+const input = fs.readFileSync(0, 'utf8'); // runProcess always closes stdin, so this never waits
+fs.appendFileSync(path.join(path.dirname(process.env.FAKE_GH_CONFIG), 'calls.jsonl'), JSON.stringify({ args, cwd: process.cwd(), input }) + '\\n');
 const reply = cfg[kind] || {};
 if (reply.stdout) process.stdout.write(reply.stdout);
 if (reply.stderr) process.stderr.write(reply.stderr);
@@ -40,7 +41,7 @@ interface Reply {
 }
 interface FakeGh {
   repo: string;
-  calls: () => { args: string[]; cwd: string }[];
+  calls: () => { args: string[]; cwd: string; input: string }[];
 }
 
 function fakeGh(t: TestContext, replies: Partial<Record<'auth' | 'list' | 'diff' | 'view' | 'repo' | 'inline' | 'review' | 'issue', Reply>>): FakeGh {
@@ -68,7 +69,7 @@ function fakeGh(t: TestContext, replies: Partial<Record<'auth' | 'list' | 'diff'
     calls: () => {
       const file = path.join(root, 'calls.jsonl');
       if (!fs.existsSync(file)) return [];
-      return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { args: string[]; cwd: string });
+      return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { args: string[]; cwd: string; input: string });
     },
   };
 }
@@ -204,6 +205,25 @@ test('gh: pullRequestComments merges inline, review and issue comments, oldest f
   assert.equal(calls.filter((c) => c.args[0] === 'repo').length, 1, 'owner/repo is read once and kept');
 });
 
+test('gh: submitReview POSTs one review, the JSON payload goes on stdin, the html_url comes back', async (t) => {
+  const gh = fakeGh(t, {
+    repo: { stdout: JSON.stringify({ nameWithOwner: 'acme/repo' }) },
+    review: { stdout: JSON.stringify({ id: 7, html_url: 'https://github.com/acme/repo/pull/12#pullrequestreview-7' }) },
+  });
+  const host = ghCodeHost({ repo: gh.repo });
+  const review = { event: 'REQUEST_CHANGES' as const, body: 'Two issues.', comments: [{ path: 'src/app.ts', line: 12, body: 'Rename this.' }] };
+  assert.deepEqual(await host.submitReview(12, review), { url: 'https://github.com/acme/repo/pull/12#pullrequestreview-7' });
+  const call = gh.calls().find((c) => c.args[0] === 'api');
+  assert.deepEqual(call?.args, ['api', 'repos/acme/repo/pulls/12/reviews', '--method', 'POST', '--input', '-']);
+  assert.deepEqual(JSON.parse(call?.input ?? ''), {
+    event: 'REQUEST_CHANGES',
+    body: 'Two issues.',
+    comments: [{ path: 'src/app.ts', line: 12, side: 'RIGHT', body: 'Rename this.' }],
+  });
+  await assert.rejects(host.submitReview(12, { ...review, event: 'APPROVE' as 'COMMENT' }), isServiceError('failed'), 'APPROVE is refused before gh runs');
+  assert.equal(gh.calls().filter((c) => c.args[0] === 'api').length, 1);
+});
+
 test('gh: when gh is unavailable the fallback supplies the branches', async (t) => {
   const gh = fakeGh(t, { auth: { exit: 1, stderr: 'gh: not logged in\n' }, list: { stdout: '[]' } });
   const vcs = { remoteBranches: async () => ['feature/ABC-095-dark-mode', 'main'] } as unknown as Vcs;
@@ -218,7 +238,7 @@ test('none: capabilities.pullRequests is false; origin branches stand in as PR-l
   const vcs = { remoteBranches: async () => ['feature/ABC-095-dark-mode', 'fix/abc-095-x', 'main'] } as unknown as Vcs;
   const host = noneCodeHost(vcs, 'repo');
   assert.equal(host.kind, 'none');
-  assert.deepEqual(host.capabilities, { pullRequests: false });
+  assert.deepEqual(host.capabilities, { pullRequests: false, review: false });
   assert.deepEqual((await host.pullRequests({ head: 'ABC-095' })).map((p) => p.head), ['feature/ABC-095-dark-mode', 'fix/abc-095-x']);
   const all = await host.pullRequests({});
   assert.equal(all.length, 3);
@@ -229,6 +249,7 @@ test('none: capabilities.pullRequests is false; origin branches stand in as PR-l
   await assert.rejects(host.pullRequestDiff(1), isServiceError('unsupported'));
   await assert.rejects(host.pullRequest('https://github.com/acme/repo/pull/1'), isServiceError('unsupported'));
   await assert.rejects(host.pullRequestComments(1), isServiceError('unsupported'));
+  await assert.rejects(host.submitReview(1, { event: 'COMMENT', body: '', comments: [] }), isServiceError('unsupported'));
 });
 
 test('config: CODE_HOST defaults to none, accepts gh, rejects anything else', () => {
