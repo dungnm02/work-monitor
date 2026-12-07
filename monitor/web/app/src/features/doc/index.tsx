@@ -6,6 +6,7 @@ import { Doc } from '../../app/icons';
 import { BTN_SECONDARY, CARD_BTN, PILL } from '../../app/ui';
 import { useBoardCard } from '../card/useBoardCard';
 import { splitDiff } from '../diff/parse';
+import { DecisionPanel } from './DecisionPanel';
 import { Markdown, type MarkdownHandle } from './Markdown';
 import { headings, outline } from './sections';
 
@@ -236,6 +237,7 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           )}
           {/* min-w-0: a wide table scrolls inside the grid column instead of pushing it wider. */}
           <div className="min-w-0" ref={docRef}>
+            {history && <DecisionPanel docKey={key} file={file} />}
             <Markdown ref={markdownRef} source={doc.data} />
           </div>
         </div>

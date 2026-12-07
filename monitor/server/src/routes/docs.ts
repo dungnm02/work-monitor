@@ -3,12 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Card } from '../../../shared/src/state.ts';
 import { docText, docsDir } from '../docs/agent-docs.ts';
+import { importantQuestions, readDecisions, writeDecisions, type ImportantQuestion } from '../docs/decisions.ts';
 import { readContextFile } from '../context/task-context.ts';
-import { getRoute, send, type Ctx, type Route } from '../http/router.ts';
+import { getRoute, postRoute, send, type Ctx, type Route } from '../http/router.ts';
+import { DecisionBody, NOTE_REQUIRED_REASON } from '../../../shared/src/api.ts';
 
 const DIFF_MAX = 1000000;
 const DOC_SHA_RE = /^[0-9a-f]{7,40}$/;
 const CONTEXT_NO_HISTORY = 'Tài liệu context không có lịch sử phiên bản';
+const NOT_LISTED = 'Không có file này';
 const PLAIN = 'text/plain; charset=utf-8';
 
 function param(ctx: Ctx, name: string): string {
@@ -44,6 +47,14 @@ function readDoc(ctx: Ctx, key: string, file: string, rev: string | null): strin
   return docText(buf);
 }
 
+// The folder and the questions of an agent doc; null unless (key, file) is one of its listed agent docs (context/ has no answers).
+function decisionDoc(ctx: Ctx, key: string, file: string): { dir: string; questions: ImportantQuestion[] } | null {
+  const card = file.startsWith('context/') ? null : cardDoc(ctx, key, file);
+  const dir = card ? docsDir(card) : null;
+  const text = dir ? readDoc(ctx, key, file, null) : null;
+  return dir && text != null ? { dir, questions: importantQuestions(text) } : null;
+}
+
 export const docsRoutes: Route[] = [
   getRoute('/api/doc', (ctx) => {
     const text = readDoc(ctx, param(ctx, 'key'), param(ctx, 'file'), ctx.url.searchParams.get('rev'));
@@ -73,6 +84,27 @@ export const docsRoutes: Route[] = [
     const patch = ctx.monitor.vcs.history.diff(dir, from, to, file);
     if (patch == null) return send(ctx.res, 404, { ok: false, reason: 'Không có phiên bản này' });
     return send(ctx.res, 200, patch, PLAIN);
+  }),
+  // The questions of an agent doc and the human's answers to them (docs/14 §7 B).
+  getRoute('/api/doc/decisions', (ctx) => {
+    const file = param(ctx, 'file');
+    const doc = decisionDoc(ctx, param(ctx, 'key'), file);
+    if (!doc) return send(ctx.res, 404, { ok: false, reason: NOT_LISTED });
+    return send(ctx.res, 200, { ok: true, questions: doc.questions, decisions: readDecisions(doc.dir)[file] ?? {} });
+  }),
+  postRoute('/api/doc/decision', DecisionBody, (ctx, body) => {
+    const doc = decisionDoc(ctx, body.key, body.file);
+    if (!doc) return send(ctx.res, 404, { ok: false, reason: NOT_LISTED });
+    const question = doc.questions.find((q) => q.id === body.id);
+    if (!question) return send(ctx.res, 400, { ok: false, reason: 'Không có câu hỏi này trong doc' });
+    if (body.choice === 'change' && body.note === '') return send(ctx.res, 400, { ok: false, reason: NOTE_REQUIRED_REASON });
+    const all = readDecisions(doc.dir);
+    const fileDecisions = {
+      ...all[body.file],
+      [question.id]: { choice: body.choice, note: body.note, question: question.text, at: new Date().toISOString() },
+    };
+    writeDecisions(doc.dir, { ...all, [body.file]: fileDecisions });
+    return send(ctx.res, 200, { ok: true, decisions: fileDecisions });
   }),
   getRoute('/api/log', (ctx) => {
     const key = param(ctx, 'key');

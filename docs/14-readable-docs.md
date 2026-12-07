@@ -164,7 +164,7 @@ Quy tắc "mỗi loại alert một khối" chưa được chạy lại để ki
 
 ## 7. Câu hỏi mở và để sau
 
-- **B · bàn quyết định:** nút "Giữ giả định / Sửa / Gửi BA" ngay trong doc. Cần parse khối `[!IMPORTANT]` thành từng câu hỏi và ghi lại lựa chọn. Để sau D6, khi định dạng đã ổn định.
+- **B · bàn quyết định (xong):** dưới nội dung doc có panel "Quyết định" với mỗi câu của khối `[!IMPORTANT]` một dòng và nút "Giữ giả định / Sửa / Gửi BA", lưu vào `.agent-work/<KEY>/decisions.json`; lần chạy sau đọc file này (`/api/doc/decisions`, `/api/doc/decision`).
 - **Template Confluence của team:** `solution-designer` vẫn ưu tiên template trong `AGENTS.md` của repo FE khi publish lên Confluence. Định dạng ở đây áp dụng cho `design.md` trong `.agent-work`.
 - **Ngân sách chữ và ngưỡng 120 từ** suy ra từ nghiên cứu, chưa đo trên chính người dùng. D6 sẽ chỉnh lại.
 - **Tốc độ đọc tiếng Việt** chưa kiểm chứng; con số 238 từ/phút là của tiếng Anh.

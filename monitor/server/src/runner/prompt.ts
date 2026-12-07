@@ -17,6 +17,10 @@ function trackerLines(action: Action, access: AgentTrackerAccess | undefined, ke
 
 const HEADLESS = 'You are running headless: no human can answer questions during this run. Record open questions in your output files instead.';
 
+// Written by the human in the doc viewer (docs/14 §7 B); only added when decisions.json exists in the work dir.
+const decisionsLine = (key: string): string =>
+  `The human answered open questions from earlier docs in .agent-work/${key}/decisions.json (keep = keep the assumption, change = use the note instead, ask-ba = still open, ask BA). Follow them.`;
+
 // Written by the agent while it runs, read by the runner, never the skill's final status (docs/10 §5.4).
 const progressLine = (key: string): string =>
   `Progress (Work Monitor): when you start each numbered step of your skill mode, append one JSON line {"step":<n>,"of":<total steps of this mode>,"label":"<what you are doing, max 60 chars, in Vietnamese>"} to .agent-work/${key}/progress.jsonl. Never edit earlier lines. Skip it when the mode has no numbered steps.`;
@@ -81,24 +85,27 @@ export interface PromptOptions {
   versions?: string[];
   deltas?: string[];
   peer?: PeerPrompt | null;
+  decided?: boolean; // decisions.json exists in the work dir
 }
 
 // A resumed session already holds the skill text: send only the new input. An adapter without
 // sessionNotFound (OpenCode silently creates a missing session) also gets the task key and the
 // one-line skill pointer again, so the resumed run still knows its task; never the skill text.
 // `versions` (`file@sha`) and `deltas` (re-review / changed-input lines) come from the task history repo.
-export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, trackerAccess, contextAt, resume, resumeKey, versions = [], deltas = [], peer = null }: PromptOptions): string {
+export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, title, note, base, trackerAccess, contextAt, resume, resumeKey, versions = [], deltas = [], peer = null, decided = false }: PromptOptions): string {
   // A resumed writer must refresh its based-on line too, so the versions go on both prompts.
   const current = versions.length ? [
     `Current versions: ${versions.join(', ')}`,
     `Write <!-- based-on: ${versions.join(', ')} --> as the first line of every doc you write.`,
   ] : [];
+  const decisions = decided ? [decisionsLine(key)] : [];
   if (resume) {
     return [
       HEADLESS,
       progressLine(key),
       resumeKey ? `Task key: ${key}` : '',
       ...current,
+      ...decisions,
       note ? `Note from the human:\n${note}` : '',
       ...deltas,
       resumeKey ? `Follow the skill instructions in ${path.join(skillDir, 'SKILL.md')}. Read it first.` : '',
@@ -135,6 +142,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
     `Skill input: ${key} ${action.input}`,
     ...primary,
     ...current,
+    ...decisions,
     trackerLines(action, trackerAccess, key),
     trackerAccess?.via === 'context-files' && contextAt ? `Jira description, comments, sub-task descriptions/comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them there.` : '',
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
