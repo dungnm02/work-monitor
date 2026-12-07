@@ -160,7 +160,18 @@ Số từ tính ngoài `## Chi tiết`, không tính code, bảng, mermaid.
 - **Board:** dòng `based-on` (docs/09) hiện thành chữ ở đầu doc, nay đã ẩn; đề mục mỗi phần mất khoảng cách phía trên, nay đã có.
 - **Skill:** tóm tắt 2–4 câu, câu đầu là kết luận; khối `http` bắt đầu bằng dòng request hoặc `HTTP/1.1 200 OK`; mỗi loại alert tối đa một khối.
 
-Quy tắc "mỗi loại alert một khối" chưa được chạy lại để kiểm.
+Quy tắc "mỗi loại alert một khối" được kiểm lại ở mục dưới.
+
+### Kiểm lại quy tắc alert (2026-12-07)
+
+Chạy 2 hành động trên demo 4318 (opencode), cùng thẻ ABC-120: `analyze`, rồi `design` đọc `analysis.md` vừa sinh. Không sửa skill. Lần D6 trước, `analysis.md` của ABC-120 có 3 khối `[!IMPORTANT]`; lần này gộp thành 1.
+
+| Doc | Alert | Tóm tắt (từ) | Ngoài Chi tiết (từ, không tính code, bảng, đề mục) | Kết quả |
+|---|---|---|---|---|
+| ABC-120 `analysis.md` | 1 IMPORTANT, 1 WARNING | 72 | 231 / ~600 (M) | Đạt |
+| ABC-120 `design.md` | 1 IMPORTANT, 1 WARNING | 68 | 422 / ~600 (M) | Đạt |
+
+Quy tắc "mỗi loại alert tối đa một khối" đạt trên cả hai doc. Tóm tắt dưới 120 từ và là kết luận. Chỉ kiểm 2 doc của 1 thẻ, nên chưa đo trên reviewer hay doc chạy lại.
 
 ## 7. Câu hỏi mở và để sau
 
