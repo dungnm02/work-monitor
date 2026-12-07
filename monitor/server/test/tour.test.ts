@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTour, patchHunks } from '../src/board/tour.ts';
+import { parseTour, patchHunks, tourRisk, type Tour } from '../src/board/tour.ts';
 
 const PATCH = [
   'diff --git a/src/a.ts b/src/a.ts',
@@ -99,4 +99,20 @@ test('patchHunks: the new-file start of each hunk, by file', () => {
     { file: 'src/a.ts', newStart: 30 },
     { file: 'src/b.ts', newStart: 5 },
   ]);
+});
+
+test('tourRisk: a raised hunk counts as red; minutes are 4 per red, 1.5 per yellow, 0.3 per green, rounded up in tenths', () => {
+  const hunk = (file: string, newStart: number, label: 'red' | 'yellow' | 'green') => ({ file, newStart, label, reason: '' });
+  const tour: Tour = {
+    purpose: '',
+    groups: [
+      { id: 'g1', title: 'Logic', order: 1, why: '', mermaid: null, hunks: [hunk('a.ts', 1, 'red'), hunk('a.ts', 9, 'yellow'), hunk('b.ts', 2, 'green')] },
+      { id: 'g2', title: 'Lint', order: 2, why: '', mermaid: null, hunks: [hunk('c.ts', 3, 'green'), hunk('c.ts', 8, 'green')] },
+    ],
+  };
+  // 1 red (4) + 1 yellow (1.5) + 3 green (0.9) = 6.4 minutes, rounded up to 7.
+  assert.deepEqual(tourRisk(tour, []), { red: 1, hunks: 5, minutes: 7 });
+  // Raising the yellow and one green hunk: 3 red (12) + 2 green (0.6) = 12.6, rounded up to 13.
+  assert.deepEqual(tourRisk(tour, ['a.ts:9', 'b.ts:2', 'nope.ts:1']), { red: 3, hunks: 5, minutes: 13 });
+  assert.deepEqual(tourRisk({ purpose: '', groups: [] }, []), { red: 0, hunks: 0, minutes: 0 });
 });

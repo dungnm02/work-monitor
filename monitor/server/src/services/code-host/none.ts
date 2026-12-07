@@ -34,6 +34,9 @@ export function noneCodeHost(vcs: Vcs, repo: string | null, opts: { timeoutMs?: 
     async pullRequestComments(): Promise<never> {
       throw new ServiceError('github', 'unsupported', 'Chưa cấu hình CODE_HOST=gh');
     },
+    async viewer(): Promise<never> {
+      throw new ServiceError('github', 'unsupported', 'Chưa cấu hình CODE_HOST=gh');
+    },
     async submitReview(): Promise<never> {
       throw new ServiceError('github', 'unsupported', 'Chưa cấu hình CODE_HOST=gh');
     },

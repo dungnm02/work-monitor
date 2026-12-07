@@ -89,3 +89,26 @@ export function parseTour(raw: string, patch: string | null): Tour | null {
   }
   return { purpose: text(data.purpose), groups };
 }
+
+export interface Risk { red: number; hunks: number; minutes: number }
+
+// shortcut: a rough estimate, not timed: 4 min per red hunk, 1.5 per yellow, 0.3 per green; tune it from real reviews.
+// Tenths of a minute keep the sum exact (0.3 is not exact in binary floats).
+const RED_TENTHS = 40;
+const YELLOW_TENTHS = 15;
+const GREEN_TENTHS = 3;
+
+// The risk queue numbers of a tour (docs/13 §5.4 R7/R8): a raised hunk counts as red whatever its label.
+export function tourRisk(tour: Tour, raised: string[]): Risk {
+  const raisedIds = new Set(raised);
+  const count = { red: 0, yellow: 0, green: 0 };
+  let hunks = 0;
+  for (const group of tour.groups) {
+    for (const hunk of group.hunks) {
+      hunks += 1;
+      count[hunk.label === 'red' || raisedIds.has(hunkId(hunk.file, hunk.newStart)) ? 'red' : hunk.label] += 1;
+    }
+  }
+  const tenths = count.red * RED_TENTHS + count.yellow * YELLOW_TENTHS + count.green * GREEN_TENTHS;
+  return { red: count.red, hunks, minutes: Math.ceil(tenths / 10) };
+}

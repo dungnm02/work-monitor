@@ -241,6 +241,7 @@ interface CodeHost {
   pullRequestDiff(number: number): Promise<string>;
   pullRequestComments(number: number): Promise<PullRequestComment[]>;  // đọc, theo thứ tự cũ → mới
   submitReview(number: number, review: { event: 'COMMENT' | 'REQUEST_CHANGES'; body: string; comments: { path: string; line: number; body: string }[] }): Promise<{ url: string | null }>;  // ghi, một lần mỗi lần bấm
+  viewer(): Promise<string>;  // login của người đang đăng nhập gh (review mù, docs/13 §5.4 B); none: unsupported
 }
 interface PullRequest { number: number; title: string; head: string; base: string; url: string; author: string; draft: boolean }
 ```
@@ -250,7 +251,7 @@ interface PullRequest { number: number; title: string; head: string; base: strin
   - `gh pr view <url> --json …` cho `pullRequest()`; `gh pr diff <n>` cho `pullRequestDiff()`.
   - `pullRequestComments()` đọc comment theo dòng, review và comment chung của PR.
   - `submitReview()` gọi `gh api repos/{owner}/{repo}/pulls/{n}/reviews --method POST --input -` (JSON trên stdin). Chỉ **Comment** hoặc **Request changes**, không bao giờ Approve. Chạy khi người dùng bấm "Gửi lên PR" và xác nhận.
-  - `gh auth status` cho `available()`.
+  - `gh auth status` cho `available()`; `gh api user --jq .login` cho `viewer()` (cờ chưa kiểm chứng).
   - Cờ và tên trường JSON **chưa kiểm chứng** trên máy này (`gh` và endpoint review của GitHub).
 - **`none`:** `pullRequests` dựa trên `vcs.remoteBranches()`, như gợi ý nhánh PR hiện nay, với `capabilities.pullRequests = false`.
 - Dùng cho: gợi ý nhánh khi review peer, diff của PR. Về sau có thể dùng cho thẻ review lấy từ PR GitHub (đang ở mục "Chưa có" trong README). Phần đó không thuộc lần thiết kế này.

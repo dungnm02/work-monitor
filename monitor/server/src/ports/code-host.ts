@@ -37,6 +37,8 @@ export interface CodeHost {
   pullRequestDiff(number: number): Promise<string>;
   // Comments already on the PR, oldest first (docs/13 §5.1 step 4); none throws unsupported.
   pullRequestComments(number: number): Promise<PullRequestComment[]>;
+  // Login of the user the code host is signed in as; none throws unsupported (docs/13 §5.4 B).
+  viewer(): Promise<string>;
   // One review on the PR: Comment or Request changes only, never Approve (docs/13 §5.1b). Inline comments sit on the RIGHT side.
   submitReview(number: number, review: { event: 'COMMENT' | 'REQUEST_CHANGES'; body: string; comments: { path: string; line: number; body: string }[] }): Promise<{ url: string | null }>;
 }

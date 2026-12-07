@@ -71,6 +71,7 @@ function toComment(value: unknown, kind: PullRequestComment['kind']): PullReques
 
 export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCodeHostConfig): CodeHost {
   let repoName: Promise<string> | null = null;
+  let login: Promise<string> | null = null;
 
   async function run(args: string[], ms: number, input?: string): Promise<string> {
     const s = spec(args);
@@ -171,6 +172,19 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
         comments(`repos/${slug}/issues/${n}/comments`, 'issue'),
       ]);
       return [...inline, ...reviews, ...issue].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+    // Cached once a lookup succeeds; a failed one is retried on the next call (as ownerRepo does).
+    viewer(): Promise<string> {
+      if (login) return login;
+      // UNVERIFIED: `gh api user --jq .login` prints the login of the signed-in user.
+      const job = run(['api', 'user', '--jq', '.login'], timeoutMs).then((stdout) => {
+        const name = stdout.trim();
+        if (!name) throw badOutput();
+        return name;
+      });
+      login = job;
+      job.catch(() => { if (login === job) login = null; });
+      return job;
     },
     // UNVERIFIED: POST to pulls/{n}/reviews with the JSON body on stdin (`--input -`); html_url is the review's page.
     async submitReview(number, review): Promise<{ url: string | null }> {

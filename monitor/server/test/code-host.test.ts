@@ -24,7 +24,7 @@ const kind = args[0] === 'pr' && args[1] === 'list' ? 'list'
   : args[0] === 'pr' && args[1] === 'diff' ? 'diff'
   : args[0] === 'pr' && args[1] === 'view' ? 'view'
   : args[0] === 'repo' ? 'repo'
-  : api ? (args[1].includes('/reviews') ? 'review' : args[1].includes('/issues/') ? 'issue' : 'inline')
+  : api ? (args[1] === 'user' ? 'user' : args[1].includes('/reviews') ? 'review' : args[1].includes('/issues/') ? 'issue' : 'inline')
   : 'auth';
 const input = fs.readFileSync(0, 'utf8'); // runProcess always closes stdin, so this never waits
 fs.appendFileSync(path.join(path.dirname(process.env.FAKE_GH_CONFIG), 'calls.jsonl'), JSON.stringify({ args, cwd: process.cwd(), input }) + '\\n');
@@ -44,7 +44,7 @@ interface FakeGh {
   calls: () => { args: string[]; cwd: string; input: string }[];
 }
 
-function fakeGh(t: TestContext, replies: Partial<Record<'auth' | 'list' | 'diff' | 'view' | 'repo' | 'inline' | 'review' | 'issue', Reply>>): FakeGh {
+function fakeGh(t: TestContext, replies: Partial<Record<'auth' | 'list' | 'diff' | 'view' | 'repo' | 'user' | 'inline' | 'review' | 'issue', Reply>>): FakeGh {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wm-code-host-')));
   const bin = path.join(root, 'bin');
   fs.mkdirSync(bin);
@@ -205,6 +205,20 @@ test('gh: pullRequestComments merges inline, review and issue comments, oldest f
   assert.equal(calls.filter((c) => c.args[0] === 'repo').length, 1, 'owner/repo is read once and kept');
 });
 
+test('gh: viewer reads the signed-in login with gh api user, once; an empty answer is bad output', async (t) => {
+  const gh = fakeGh(t, { user: { stdout: 'dung\n' } });
+  const host = ghCodeHost({ repo: gh.repo });
+  assert.equal(await host.viewer(), 'dung');
+  assert.equal(await host.viewer(), 'dung');
+  const lookups = gh.calls().filter((c) => c.args[1] === 'user');
+  assert.deepEqual(lookups.map((c) => c.args), [['api', 'user', '--jq', '.login']], 'the second call is served from the cache');
+});
+
+test('gh: viewer with an empty answer is bad output', async (t) => {
+  const gh = fakeGh(t, { user: { stdout: '\n' } });
+  await assert.rejects(ghCodeHost({ repo: gh.repo }).viewer(), isServiceError('bad-output'));
+});
+
 test('gh: submitReview POSTs one review, the JSON payload goes on stdin, the html_url comes back', async (t) => {
   const gh = fakeGh(t, {
     repo: { stdout: JSON.stringify({ nameWithOwner: 'acme/repo' }) },
@@ -247,6 +261,7 @@ test('none: capabilities.pullRequests is false; origin branches stand in as PR-l
   assert.deepEqual(await noneCodeHost(vcs, null).pullRequests({ head: 'ABC-095' }), []);
   assert.deepEqual(await host.available(), { ok: false, reason: 'Chưa cấu hình CODE_HOST=gh' });
   await assert.rejects(host.pullRequestDiff(1), isServiceError('unsupported'));
+  await assert.rejects(host.viewer(), isServiceError('unsupported'));
   await assert.rejects(host.pullRequest('https://github.com/acme/repo/pull/1'), isServiceError('unsupported'));
   await assert.rejects(host.pullRequestComments(1), isServiceError('unsupported'));
   await assert.rejects(host.submitReview(1, { event: 'COMMENT', body: '', comments: [] }), isServiceError('unsupported'));

@@ -4,7 +4,12 @@
 export const SUGGESTED_COMMENTS_FILE = 'suggested-comments.json';
 export const SUBMITTED_REVIEW_FILE = 'submitted-review.json';
 export const WRONG_FINDINGS_FILE = 'wrong-findings.json';
+export const BLIND_REVIEW_FILE = 'blind.json';
+export const COMPARE_FILE = 'compare.json';
+export const BLIND_REVIEW_EVENT = 'blind-review';
 export const MAX_REVIEW_COMMENTS = 100;
+// shortcut: a fixed window of 3 lines; a suggestion may drift a few lines after edits, upgrade if real reviews miss more
+const MATCH_LINE_DISTANCE = 3;
 
 const MAX_TEXT_CHARS = 8000;
 const SEVERITIES = ['Blocker', 'Major', 'Minor', 'Nit'] as const;
@@ -178,4 +183,50 @@ export function buildReviewPayload({ event, summary, comments, patch, harness }:
     comments: inline.map((c) => ({ path: c.path, line: c.line, body: c.body })),
     moved: outside.length,
   };
+}
+
+// A PR comment as the code host gives it, with only the fields the comparison reads.
+export interface PrCommentLike {
+  author: string;
+  path: string | null;
+  line: number | null;
+  body: string;
+  createdAt: string;
+}
+
+export type HumanComment = InlineComment;
+
+export interface Comparison {
+  both: { id: string; human: HumanComment }[];
+  aiOnly: string[];
+  humanOnly: HumanComment[];
+}
+
+// Pairs each AI suggestion with one of the viewer's inline comments on the same file within 3 lines, each human comment
+// pairing once. Only comments created after the reviewed run count (sinceIso null: all of them).
+export function compareFindings(suggested: SuggestedComment[], prComments: PrCommentLike[], viewer: string, sinceIso: string | null): Comparison {
+  const since = sinceIso === null ? -Infinity : Date.parse(sinceIso);
+  const unpaired: HumanComment[] = prComments.flatMap((c) => (
+    c.author === viewer && c.path && c.line != null && Date.parse(c.createdAt) > since
+      ? [{ path: c.path, line: c.line, body: c.body }]
+      : []
+  ));
+  const both: Comparison['both'] = [];
+  const aiOnly: string[] = [];
+  for (const s of suggested) {
+    const human = unpaired.find((h) => h.path === s.path && Math.abs(h.line - s.line) <= MATCH_LINE_DISTANCE);
+    if (!human) {
+      aiOnly.push(s.id);
+      continue;
+    }
+    both.push({ id: s.id, human });
+    unpaired.splice(unpaired.indexOf(human), 1);
+  }
+  return { both, aiOnly, humanOnly: unpaired };
+}
+
+// Reveals on the events log: blind = the ones that did not skip, total = all of them (docs/13 §5.4 B).
+export function blindCounts(events: { event?: unknown; skipped?: unknown }[]): { blind: number; total: number } {
+  const reveals = events.filter((e) => e.event === BLIND_REVIEW_EVENT);
+  return { blind: reveals.filter((e) => e.skipped !== true).length, total: reveals.length };
 }
