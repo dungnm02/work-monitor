@@ -5,8 +5,8 @@ import { DaysOff } from '../features/days-off';
 // Week capacity: a ring and two lines in the header; a click opens the warnings, the full text and the days off.
 // The ring turns red and a danger badge counts the warnings, so the header row stays one line.
 export function CapacityBar({ cap }: { cap: Capacity }) {
-  const rawHours = (5 - cap.daysOff.length) * 8;
-  const fill = rawHours ? Math.min(100, (cap.committed / rawHours) * 100) : 0;
+  // Remaining work against the capacity left this week; OE is only shown as a reference.
+  const fill = cap.left ? Math.min(100, (cap.remaining / cap.left) * 100) : cap.remaining ? 100 : 0;
   const warn = cap.warnings.length > 0;
   return (
     <Popover.Root>
@@ -22,8 +22,8 @@ export function CapacityBar({ cap }: { cap: Capacity }) {
         </span>
         <span className="flex flex-col leading-tight">
           <span>
-            <b>{`${cap.committed}h`}</b>
-            {` / ${rawHours}h tuần này`}
+            <b>{`còn ${cap.remaining}h`}</b>
+            {` / ${cap.left}h tuần này`}
           </span>
           <span className="text-muted">{`đã log tuần này ${cap.logged}h`}</span>
         </span>
@@ -50,7 +50,7 @@ export function CapacityBar({ cap }: { cap: Capacity }) {
             </span>
           ))}
           <p className="text-xs text-muted">
-            {`OE ${cap.committed}h / ${cap.hours}h · đã log tuần này ${cap.logged}h · còn ${cap.remaining}h / còn lại tuần ${cap.left}h`}
+            {`còn ${cap.remaining}h / còn lại tuần ${cap.left}h (capacity tuần ${cap.hours}h) · đã log tuần này ${cap.logged}h · OE gốc (không đổi) ${cap.committed}h`}
           </p>
           <DaysOff cap={cap} />
         </Popover.Content>

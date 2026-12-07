@@ -338,9 +338,8 @@ export function capacity(
 ) {
   const week = weekOf(today);
   const friday = addDays(week, 4);
-  const sum = (list: readonly TimeCard[], f: 'oe' | 'logged' | 'remaining') => list.reduce((a, c) => a + (cardTotals(c)[f] ?? 0), 0);
+  const sum = (list: readonly TimeCard[], f: 'oe' | 'remaining') => list.reduce((a, c) => a + (cardTotals(c)[f] ?? 0), 0);
   const hours = round1((5 - daysOff.length) * HOURS_PER_DAY);
-  const committed = round1(sum(cards, 'oe'));
   // "Đã log tuần này": my Jira worklogs of the week, plus the board's queued ones Jira does not have yet.
   // The worklogs' week (Monday on or before today, weekend included), not the planning week: on a weekend `week` is next week.
   const logMonday = mondayOnOrBefore(today);
@@ -360,9 +359,11 @@ export function capacity(
   }
   const logged = round1(minutes / 60);
   const remaining = round1(sum(cards.filter((c) => c.column !== 'done'), 'remaining'));
+  // Load is read from remaining only (the user edits it during the week; a task carried over from an old sprint keeps
+  // its full OE). OE stays as a reference figure, never warned on.
+  const committed = round1(sum(cards, 'oe'));
   const left = round1(workingDays(today > week ? today : week, friday, daysOff) * HOURS_PER_DAY);
   const warnings: string[] = [];
-  if (committed > hours) warnings.push('OE đã nhận vượt capacity');
   if (remaining > left) warnings.push('Còn lại vượt capacity còn lại tuần này');
   return { week, daysOff, hours, committed, logged, remaining, left, warnings };
 }

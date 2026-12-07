@@ -118,7 +118,7 @@ test('timeBadge: card flags show on the chip, also without time data', () => {
   assert.deepEqual([late.level, late.flags[0]?.id], ['danger', 'overdue'], 'a warn card flag never hides an overdue danger');
 });
 
-test('capacity: OE and remaining totals; Done counts in committed only; logged = this week on Jira', () => {
+test('capacity: OE total is a reference (committed), load is remaining of open cards; logged = this week on Jira', () => {
   const cards = [
     { column: 'doing', oe: 8, logged: 2, remaining: 6 },
     { column: 'done', oe: 4, logged: 4, remaining: 3 },
@@ -144,7 +144,7 @@ test('capacity: both warnings, days off, today mid-week', () => {
   const c = capacity([{ column: 'doing', oe: 30, remaining: 20 }], { today: '2026-12-02', daysOff: ['2026-12-04'] });
   assert.equal(c.hours, 22.4);
   assert.equal(c.left, 11.2, 'Wed + Thu (Fri off)');
-  assert.deepEqual(c.warnings, ['OE đã nhận vượt capacity', 'Còn lại vượt capacity còn lại tuần này']);
+  assert.deepEqual(c.warnings, ['Còn lại vượt capacity còn lại tuần này'], 'OE above capacity is no warning');
   assert.equal(capacity([], { today: '2026-12-02', daysOff: [] }).left, 16.8, 'Wed–Fri');
 });
 

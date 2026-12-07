@@ -33,7 +33,7 @@ describe('Header and banners', () => {
     );
     expect(screen.getByText(/Sprint 48 \(mock\)/)).toBeInTheDocument();
     expect(screen.getByText('Slot 2/2 · Review 1/1')).toBeInTheDocument();
-    expect(screen.getByLabelText('2 cảnh báo capacity')).toBeInTheDocument();
+    expect(screen.getByLabelText('1 cảnh báo capacity')).toBeInTheDocument();
   });
 
   it('lists the capacity warnings in the Capacity popover', () => {
@@ -43,7 +43,7 @@ describe('Header and banners', () => {
       </WithDialogs>,
     );
     fireEvent.click(screen.getByRole('button', { name: /tuần này/ }));
-    expect(screen.getByText('⚠ OE đã nhận vượt capacity')).toBeInTheDocument();
+    expect(screen.getByText('⚠ Còn lại vượt capacity còn lại tuần này')).toBeInTheDocument();
   });
 
   it('shows the sync time and the unsent count', () => {

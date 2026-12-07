@@ -75,7 +75,7 @@ Log ở `%USERPROFILE%\.work-monitor\board.log`. Muốn dừng board thì đóng
 Đọc Jira (`timeoriginalestimate`, `timeestimate`, `timespent`, `aggregatetimespent`, `duedate`, Start date). Chỉ ghi Jira khi bạn bấm Log trong form "Log giờ" (xem dưới).
 
 - **Badge trên thẻ**: `còn 3h / OE 8h · hạn T5` + lý do quan trọng nhất (rê chuột để xem đủ các lý do). Đỏ: `quá hạn`, `không kịp hạn`. Vàng: `vượt OE +N%`, `còn 0h — chưa Done?`, `lẽ ra đã bắt đầu`. Thường: `thiếu OE (gợi ý ~Nh)` (đã có `analysis.md` mà chưa có OE; số giờ lấy từ size S/M/L của `requirement-analyzer`), `hạn rơi vào ngày nghỉ`. Thẻ Done chỉ có badge vàng `Done chưa log giờ` khi task (kể cả subtask) chưa có giờ log nào. Thẻ không có OE / remaining / hạn / phân tích thì không có badge.
-- **Thanh capacity** ở header: capacity tuần = số ngày làm × 8h × 70% (5,6h/ngày, 28h/tuần). Thanh = OE đã nhận trên số giờ thô (vạch ở 70%); cảnh báo đỏ khi OE đã nhận > capacity hoặc còn lại > capacity còn lại của tuần. Thứ 7 / CN tính sang tuần sau.
+- **Thanh capacity** ở header: capacity tuần = số ngày làm × 8h × 70% (5,6h/ngày, 28h/tuần). Vòng = remaining của các thẻ chưa Done trên capacity còn lại của tuần; cảnh báo đỏ khi còn lại > capacity còn lại. Không dùng OE: remaining được sửa trong tuần, và task mang từ sprint cũ sang vẫn giữ nguyên OE. OE gốc (không đổi) chỉ hiện để tham khảo trong popover. Thứ 7 / CN tính sang tuần sau.
 - **Ngày nghỉ**: tick T2…T6 cạnh thanh. Lưu thành sự kiện `days-off` trong `events.jsonl`, chỉ cho tuần hiện tại.
 - **Start date** của Jira là custom field: mặc định `customfield_10015`, đổi bằng `JIRA_START_FIELD`. Mới xác minh trên site cá nhân; **chưa xác minh** với Jira công ty.
 - Ngày trong mock là cố định (tuần 30/11/2026): sau tuần đó các thẻ mock sẽ hiện `quá hạn`.
