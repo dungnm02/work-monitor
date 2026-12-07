@@ -144,6 +144,24 @@ Thứ tự: D0 → D1 → D2 → D3 làm phía board; D4 → D5 làm phía skill
 
 `feat/readable-docs` tạo từ `chore/remove-unused-agents`, nên phải rebase sau khi bước 1 vào main.
 
+### Kết quả D6 (2026-12-07, demo 4318, opencode)
+
+Số từ tính ngoài `## Chi tiết`, không tính code, bảng, mermaid.
+
+| Doc | Ngoài Chi tiết | Tóm tắt | Alert | Nhận xét |
+|---|---|---|---|---|
+| ABC-103 `analysis.md` | 308 / ~600 (M) | 83 | 3 | Tóm tắt mở bằng thiếu sót đầu vào thay vì kết luận |
+| ABC-103 `design.md` | 495 / ~600 | 99 | 2 | Đủ mục §4.1; khối `http` mở bằng comment nên board không highlight |
+| ABC-103 `PLAN.md` | 575 / ~600 | 119 | 3 | Tóm tắt 6 câu, quá 2–4 câu |
+| ABC-103 `design.md` chạy lại | 379 | 89 | 3 | Đúng dạng chạy lại (`[!TIP]` + bảng thay đổi); `http` đúng dạng |
+| ABC-120 `analysis.md` | 263 / ~600 | 80 | 4 | Tóm tắt đúng; tách Q1–Q3 thành 3 khối `[!IMPORTANT]` |
+
+Đã sửa sau 2 vòng:
+- **Board:** dòng `based-on` (docs/09) hiện thành chữ ở đầu doc, nay đã ẩn; đề mục mỗi phần mất khoảng cách phía trên, nay đã có.
+- **Skill:** tóm tắt 2–4 câu, câu đầu là kết luận; khối `http` bắt đầu bằng dòng request hoặc `HTTP/1.1 200 OK`; mỗi loại alert tối đa một khối.
+
+Quy tắc "mỗi loại alert một khối" chưa được chạy lại để kiểm.
+
 ## 7. Câu hỏi mở và để sau
 
 - **B · bàn quyết định:** nút "Giữ giả định / Sửa / Gửi BA" ngay trong doc. Cần parse khối `[!IMPORTANT]` thành từng câu hỏi và ghi lại lựa chọn. Để sau D6, khi định dạng đã ổn định.
