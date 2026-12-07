@@ -5,18 +5,25 @@ description: Review a design, a plan or a code diff against a checklist and draf
 
 # reviewer
 
-Read `AGENTS.md` first. **Do not edit the design, plan or code. Do not decide Approve / Request changes** — that is a human's job.
+Read `AGENTS.md` first. **Do not edit the design, plan or code. Never suggest Approve.** Suggest Request changes only with a Blocker or Major comment; the human decides what is sent.
 
 ## Input
 - Target: `target=design|plan|code`. Mode: `self` (author, before sending the work on) · `peer` (reviewer on someone else's work). Peer + plan is not used.
-- **Design** — primary: `design.md` + `analysis.md`. Fallback: `context/`, only to check the original AC. Mode `peer` on a review card: the design page (Confluence) of the Task Implement linked by "relates to" to the parent Task Review. Find it with the tracker tools granted to this run, if any, or in `context/` if the board saved it.
+- **Design** — primary: `design.md` + `analysis.md`. Fallback: `context/`, only to check the original AC. Mode `peer` on a review card: primary `.agent-work/<TASK-KEY>/context/design-page.md` (the Confluence page under review, fetched by the board), plus `implement-task.md` (the linked implement task's Analyze sub-task) and the review sub-task's What/Why from the prompt. Do not open code.
 - **Plan** — primary: `.agent-work/<TASK-KEY>/PLAN.md` + `design.md`. No fallback.
-- **Code** — task key or PR number. Primary: the task's diff + `.agent-work/<TASK-KEY>/PLAN.md`. Mode `self`: `git diff <base-branch>...HEAD`. Mode `peer` on a review card: the run's worktree is the PR head, read only. Its inputs are `.agent-work/<TASK-KEY>/diff.patch`, `.agent-work/<TASK-KEY>/pr-comments.md` (comments already on the PR), `.agent-work/<TASK-KEY>/implement-task.md` (the linked implement task's Analyze sub-task: What/Why/Analyze), and the review sub-task's What/Why from the prompt. `pr-comments.md` exists only when the board can read the PR (`CODE_HOST=gh`); without it, use the diff the human gives you. No fallback.
+- **Code** — task key or PR number. Primary: the task's diff + `.agent-work/<TASK-KEY>/PLAN.md`. Mode `self`: `git diff <base-branch>...HEAD`. Mode `peer` on a review card: the run's worktree is the PR head, read only; read the code around each change there. Peer inputs, all in `.agent-work/<TASK-KEY>/`:
+  - `diff.patch`: the PR diff; on a re-review, only the commits since the last review.
+  - `pr-comments.md`: comments already on the PR. Present only when the board can read the PR (`CODE_HOST=gh`); without it, use the diff the human gives you.
+  - `implement-task.md`: the linked implement task's Analyze sub-task (What/Why/Analyze).
+  - `previous-findings.md`: your last review, on a re-review only.
+  - `wrong-findings.json`: findings the human marked wrong, each with a `reason`; present once a human has marked one.
+  - The review sub-task's What/Why come from the prompt. No fallback.
+- **Decisions**: when `.agent-work/<TASK-KEY>/decisions.json` exists, follow the human's answers to open questions in earlier docs: `keep` = keep the assumption, `change` = use the note, `ask-ba` = still open. Its keys are the doc file name, then the question id.
 - **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. On a re-review, refresh that line. No line when the prompt has none.
 
 ## Process
 1. **Read the source.** Design: summarize the acceptance criteria from the BA docs — read the original source, not just the design. Plan: read PLAN.md as a tough reviewer; do not edit it. Code: read the code around each change, not only the diff.
-   - **Code, mode peer:** read `implement-task.md` to know what the task asked for, then `pr-comments.md` before writing anything. Do not repeat a point already on the PR; if you agree with one, refer to it as "as @<author> noted" (with its `file:line`). Check whether each earlier comment was addressed and say so — a resolved point is not a finding.
+   - **Code, mode peer:** read `implement-task.md` to know what the task asked for, then `pr-comments.md` before writing anything. Do not repeat a point already on the PR; if you agree with one, refer to it as "as @<author> noted" (with its `file:line`). Check whether each earlier comment was addressed and say so — a resolved point is not a finding. Skip every finding in `wrong-findings.json`.
 2. **Check** the target against the checklist below. Design: each item Pass / Fail / Unclear.
 3. **Draft** a comment with severity for every Fail / Unclear item (design, plan) or every finding (code).
 
@@ -98,6 +105,10 @@ Mode `peer`: write each row so it can be posted as a PR / Confluence comment.
 **Re-review:** when the prompt says this is a re-review, `review-<target>.md` holds the old findings and `changes/` holds the diff since that review. Check each old finding against `changes/` and mark it **Resolved** or **Still open** in `### Re-review` under `## Chi tiết`; then review the changes themselves. Read the full files when the diff is not enough. For `target=code`, `changes/` holds only `PLAN.md` when it changed: read the current `diff.patch` instead. Do not rewrite the earlier sections — refresh only the `based-on` line.
 
 **Re-review of a PR:** when the prompt says `previous-findings.md` exists, read it first. Put `### Re-review` under `## Chi tiết`: one row per old finding — `#`, `Status` (`Resolved` / `Still open` / `Not applicable`), `Evidence` (`file:line`, or why it is gone). Mark every old finding before writing a new one. A still-open finding keeps its old row; do not repeat it in `## Findings`. When the prompt says `diff.patch` is the full PR diff (force-push, or a forced same-head run), review it as a first review and still mark the old findings in `### Re-review`.
+
+**Peer PR (code, `CODE_HOST=gh`):** besides `review-code.md`, write two JSON files. All their text goes to the PR, so write it in English.
+- `suggested-comments.json`: `{"event":"COMMENT" or "REQUEST_CHANGES","summary":"<summary>","comments":[{"id":"c1","path":"<path relative to the repo root>","line":<line number in the file at the PR head>,"severity":"Blocker" or "Major" or "Minor" or "Nit","body":"<comment>","suggestion":"<optional replacement code>"}]}`. Use `REQUEST_CHANGES` only with a Blocker or Major comment. Never `APPROVE`. A line outside the diff goes into the summary instead.
+- `tour.json`: `{"purpose":"<what the PR should do per the Jira task, and what the code really does; flag code that does more or other than asked>","groups":[{"id":"g1","title":"<short title>","order":1,"why":"<before / after / why>","mermaid":"<optional diagram of a complex flow>","hunks":[{"file":"src/a.ts","newStart":10,"label":"red|yellow|green","reason":"<why this label>"}]}]}`. Order groups for reading: types/data, logic, UI, tests. Label `red` = the reader must read it (state, async/race, security, API contract, error handling, performance, business logic); `yellow` = skim; `green` = trivial (rename, format, import, generated file, lockfile). Every hunk of `diff.patch` belongs to exactly one group; `newStart` is the new-file line from the hunk's `@@` header. JSON only.
 
 ## Report status (Work Monitor)
 As your **last action**, append one JSON line to `.agent-work/<TASK-KEY>/status.jsonl` (create the folder if needed; never overwrite earlier lines). The Work Monitor board reads it to tell the human what to do next.

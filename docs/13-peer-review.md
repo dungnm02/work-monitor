@@ -1,6 +1,6 @@
 # 13 — Luồng peer-review và mẫu description sub-task
 
-**Trạng thái:** đã duyệt 2026-12-06. R0 xong. R4 xong. Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
+**Trạng thái:** đã duyệt 2026-12-06. R0, R1, R2, R3, R3b, R3c, R4, R5, R6 (server) xong; R3c UI và R6 UI đang làm. Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
 
 ## 1. Bối cảnh
 
@@ -112,7 +112,7 @@ Giữ đến khi sub-task review chuyển Done (Jira báo done, hoặc kéo sang
 
 ### 5.2 Review design
 1. Board đọc link Confluence trong mục **Design**. Thiếu, hoặc link nằm ngoài host đọc được, thì ⛔.
-2. Board gọi `DocSource.page(url)` để lấy nội dung trang, ghi thành `context/design-page.md` trong thư mục làm việc của run.
+2. Board gọi `DocSource.getPage(url)` để lấy nội dung trang, ghi thành `context/design-page.md` trong thư mục làm việc của run.
 3. Đầu vào cho reviewer gồm: trang design, What/Why của sub-task review, và What/Why/Analyze cùng BA/UI của task implement được liên kết.
 4. Run không cần mở code.
 
@@ -159,6 +159,8 @@ Người dùng luôn review song song với AI. Khi có nhiều PR, dễ bỏ re
 Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Test kiến trúc (docs/11) vẫn giữ nguyên.
 
 ## 7. Kế hoạch theo bước
+
+**Trạng thái:** R0, R1, R2, R3, R3b, R3c, R4, R5, R6 (server) xong; R3c UI và R6 UI đang làm. R7, R8 chưa vào main.
 
 | Bước | Nội dung | Kiểm tra |
 |---|---|---|

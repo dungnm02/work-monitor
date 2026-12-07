@@ -126,6 +126,7 @@ interface DocSource {
 }
 ```
 
+- **Review design (docs/13 §5.2):** runner gọi `getPage(url)` với link trong mục Design của sub-task review, rồi ghi `context/design-page.md` cho reviewer. Không mở code.
 - **Ghép ngữ cảnh** thuộc lõi (`context/`):
   1. `tracker.getIssueContext(key)` lấy description và comment.
   2. Lõi tìm mọi link http(s) trong đó; với mỗi link mà `docs.canRead(url)`, gọi `docs.getPage(url)`.
@@ -233,22 +234,27 @@ interface Vcs {
 ```ts
 interface CodeHost {
   readonly kind: 'gh' | 'none';
-  readonly capabilities: { pullRequests: boolean };
+  readonly capabilities: { pullRequests: boolean; review: boolean };
   available(): Promise<{ ok: true } | { ok: false; reason: string }>;  // gh có cài và đã đăng nhập không
   pullRequests(q: { reviewRequested?: true; author?: '@me'; head?: string }): Promise<PullRequest[]>;
+  pullRequest(urlOrNumber: string | number): Promise<PullRequest>;
   pullRequestDiff(number: number): Promise<string>;
+  pullRequestComments(number: number): Promise<PullRequestComment[]>;  // đọc, theo thứ tự cũ → mới
+  submitReview(number: number, review: { event: 'COMMENT' | 'REQUEST_CHANGES'; body: string; comments: { path: string; line: number; body: string }[] }): Promise<{ url: string | null }>;  // ghi, một lần mỗi lần bấm
 }
 interface PullRequest { number: number; title: string; head: string; base: string; url: string; author: string; draft: boolean }
 ```
 
 - **`gh`:**
   - `gh pr list --json number,title,headRefName,baseRefName,url,author,isDraft [--search review-requested:@me]`
-  - `gh pr diff <n>`
+  - `gh pr view <url> --json …` cho `pullRequest()`; `gh pr diff <n>` cho `pullRequestDiff()`.
+  - `pullRequestComments()` đọc comment theo dòng, review và comment chung của PR.
+  - `submitReview()` gọi `gh api repos/{owner}/{repo}/pulls/{n}/reviews --method POST --input -` (JSON trên stdin). Chỉ **Comment** hoặc **Request changes**, không bao giờ Approve. Chạy khi người dùng bấm "Gửi lên PR" và xác nhận.
   - `gh auth status` cho `available()`.
-  - Cờ và tên trường JSON **chưa kiểm chứng** trên máy này.
+  - Cờ và tên trường JSON **chưa kiểm chứng** trên máy này (`gh` và endpoint review của GitHub).
 - **`none`:** `pullRequests` dựa trên `vcs.remoteBranches()`, như gợi ý nhánh PR hiện nay, với `capabilities.pullRequests = false`.
 - Dùng cho: gợi ý nhánh khi review peer, diff của PR. Về sau có thể dùng cho thẻ review lấy từ PR GitHub (đang ở mục "Chưa có" trong README). Phần đó không thuộc lần thiết kế này.
-- Board vẫn không push, không mở PR, không comment lên GitHub. `CodeHost` chỉ đọc.
+- Board không push và không mở PR. Ghi duy nhất lên GitHub là `submitReview`: một review mỗi lần người dùng bấm xác nhận, không bao giờ Approve. Bản `none` trả `unsupported`.
 
 ### 4.6 `Editor`
 

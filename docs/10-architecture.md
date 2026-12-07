@@ -301,7 +301,7 @@ Mỗi SKILL.md có mục `## Report status (Work Monitor)`. Skill ghi thêm mộ
 |---|---|
 | state | `GET /api/state`, `GET /api/stream` (SSE) |
 | runs | `POST /api/run`, `POST /api/cancel`, `GET /api/log`, `GET /api/diff`, `POST /api/open-editor` |
-| docs | `GET /api/doc`, `GET /api/doc/versions`, `GET /api/doc/diff` |
+| docs | `GET /api/doc`, `GET /api/doc/versions`, `GET /api/doc/diff`, `GET /api/doc/decisions`, `POST /api/doc/decision` (câu hỏi mở của doc, docs/14 §7 B) |
 | tour | `GET /api/review/tour`, `POST /api/review/tour` (PR tour của review code, docs/13 §5.4 A) |
 | jira | `POST /api/refresh`, `POST /api/move`, `POST /api/wait`, `POST /api/transition`, `POST /api/worklog`, `GET /api/worklog-draft`, `GET /api/worklog-day` |
 | agents | `GET/POST /api/agents`, `GET/POST /api/skill` |
@@ -331,7 +331,8 @@ Mỗi dòng có `ts`, `task`, `cwd`. Định dạng: [04 mục 5](04-monitor.md#
 | `~/.work-monitor/context/<KEY>/` | Ngữ cảnh task dạng markdown + `index.json` | context queue |
 | `TRACKER_AGENT_FILE` (mặc định `~/.work-monitor/sprint.json`) + outbox | Sprint và việc chờ gửi của `TRACKER=agent` | agent đồng bộ |
 | `<repo>-worktrees/<KEY>/` | Worktree của task, nhánh `feature/<KEY>-<slug>` | runner |
-| `…/.agent-work/<KEY>/` | Doc của agent, `status.jsonl`, `progress.jsonl`, `runs/*.log`, `sessions.json`, `diff.patch`, `context/`, repo git lịch sử | runner, agent |
+| `…/.agent-work/<KEY>/` | Doc của agent, `status.jsonl`, `progress.jsonl`, `runs/*.log`, `sessions.json`, `diff.patch`, `context/`, repo git lịch sử, `decisions.json` (câu trả lời của người dùng) | runner, agent, board |
+| `…/.agent-work/<KEY>/` (review PR) | `pr-comments.md`, `implement-task.md`, `previous-findings.md`, `reviewed-head` (SHA đã review), `suggested-comments.json`, `wrong-findings.json` ("Sai"), `submitted-review.json`, `tour.json`, `tour-state.json`, `context/design-page.md` (review design) | runner (ghi), reviewer (đọc / ghi `suggested-comments.json`, `tour.json`), board (đọc) |
 | `.agents/skills/*/SKILL.md` | 6 skill (nguồn duy nhất) | bạn / ✎ Sửa skill |
 
 ## 7. Ranh giới adapter: đã tách gì, còn gì mở
