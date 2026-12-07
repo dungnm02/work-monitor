@@ -9,7 +9,8 @@ async function snapshot(page: Page, sprintSelector: string) {
       Object.fromEntries(
         sections.map((s) => [
           s.getAttribute('data-col'),
-          [...s.querySelectorAll('article[data-key]')].map((a) => a.getAttribute('data-key')),
+          // The new board puts cards with a review risk first (docs/13 §5.4 R8): the card set is compared, not the order.
+          [...s.querySelectorAll('article[data-key]')].map((a) => a.getAttribute('data-key')).sort(),
         ]),
       ),
     );

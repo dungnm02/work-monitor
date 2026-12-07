@@ -55,3 +55,27 @@ test('Tour: groups in order, Đã hiểu survives a reload, Nâng lên 🔴 togg
   await raise.click();
   await expect(raise).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('Comment: Review mù hides the findings until Mở kết quả AI; a row unticks and marks Sai with a reason', async ({ page }) => {
+  const drawer = await openReviewDrawer(page);
+  await drawer.getByRole('button', { name: 'Comment', exact: true }).click();
+
+  await expect(drawer.getByRole('heading', { name: 'Review mù' })).toBeVisible();
+  await expect(drawer.getByText('AI đã có 2 finding, đang ẩn')).toBeVisible();
+  await expect(drawer.getByText('src/app.ts:1')).toHaveCount(0);
+
+  await drawer.getByRole('button', { name: 'Mở kết quả AI' }).click();
+  await expect(drawer.getByRole('heading', { name: 'Review mù' })).toHaveCount(0);
+  await expect(drawer.getByText('src/app.ts:1')).toBeVisible();
+  await expect(drawer.getByText('src/filter.ts:1')).toBeVisible();
+  // The fixture has no reviewed head yet, so the comparison with the PR's comments cannot run (deterministic).
+  await expect(drawer.getByText('Chưa so sánh được với comment trên PR: Chưa có lượt review nào hoàn tất')).toBeVisible();
+
+  await drawer.getByRole('checkbox', { name: 'Gửi' }).nth(1).click();
+  await expect(drawer.getByRole('button', { name: 'Gửi lên PR (1 comment)' })).toBeVisible();
+
+  await drawer.getByRole('button', { name: 'Đánh dấu sai: src/app.ts:1' }).click();
+  await drawer.getByRole('textbox', { name: 'Lý do sai: src/app.ts:1' }).fill('Đã sửa ở commit khác');
+  await drawer.getByRole('button', { name: 'Lưu lý do' }).click();
+  await expect(drawer.getByText('Sai: Đã sửa ở commit khác')).toBeVisible();
+});

@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { expect, test } from '@playwright/test';
 
 // ABC-112 is the mock's Review Implement card (To Do): opening the run dialog is enough, nothing is started.
@@ -46,15 +44,8 @@ test.describe('review card', () => {
     expect((await link.getAttribute('rel')) ?? '').toContain('noopener');
   });
 
-  // A peer review writes .agent-work/<KEY>/diff.patch under RUNNER_REPO instead of making a worktree.
+  // A peer review's diff.patch (written by prepare-fixtures.ts in the review work dir) opens from the drawer.
   test('a peer-review patch opens from the drawer Diff tab', async ({ page }) => {
-    const dir = path.join(__dirname, '.tmp', 'runner', 'repo', '.agent-work', 'ABC-112');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, 'diff.patch'),
-      "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-export const theme = 'light';\n+export const theme = 'dark';\n",
-    );
-
     await page.goto('/');
     const card = page.locator('article[data-key="ABC-112"]');
     await card.getByRole('button', { name: /Review Implement/ }).click();
