@@ -8,6 +8,7 @@ import { useBoardCard } from '../card/useBoardCard';
 import { splitDiff } from '../diff/parse';
 import { DecisionPanel } from './DecisionPanel';
 import { Markdown, type MarkdownHandle } from './Markdown';
+import { docQuery } from './query';
 import { headings, outline } from './sections';
 
 // The diff library is heavy: it loads only after "So với bản trước" is pressed.
@@ -69,14 +70,7 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
   const selected = selectedAt >= 0 ? versions[selectedAt] : undefined;
   const previous = selectedAt >= 0 ? versions[selectedAt + 1] : undefined;
   const doc = useQuery({
-    queryKey: ['doc', key, file, rev],
-    queryFn: ({ signal }) =>
-      getText(
-        `/api/doc?key=${encodeURIComponent(key)}&file=${encodeURIComponent(file)}${rev ? `&rev=${encodeURIComponent(rev)}` : ''}`,
-        signal,
-      ),
-    // The based-on line (docs/09) is for the runner; raw HTML would show it as text.
-    select: (text) => text.replace(/^<!--\s*based-on:[^\n]*-->\r?\n/, ''),
+    ...docQuery(key, file, rev),
   });
   const patch = useQuery({
     queryKey: ['doc-diff', key, file, previous?.sha, selected?.sha],
