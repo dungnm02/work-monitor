@@ -36,6 +36,24 @@ describe('Header and banners', () => {
     expect(screen.getByLabelText('1 cảnh báo capacity')).toBeInTheDocument();
   });
 
+  it('shows the blind review stat once a review has findings to reveal', () => {
+    const state: BoardState = { ...loadFixture(), blindReview: { blind: 2, total: 5 } };
+    const { unmount } = render(
+      <WithDialogs>
+        <Header state={state} connected />
+      </WithDialogs>,
+    );
+    expect(screen.getByText('Review mù 2/5')).toBeInTheDocument();
+    unmount();
+
+    render(
+      <WithDialogs>
+        <Header state={{ ...state, blindReview: { blind: 0, total: 0 } }} connected />
+      </WithDialogs>,
+    );
+    expect(screen.queryByText(/Review mù/)).toBeNull();
+  });
+
   it('lists the capacity warnings in the Capacity popover', () => {
     render(
       <WithDialogs>

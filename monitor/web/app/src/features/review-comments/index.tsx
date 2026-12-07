@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { getJson, postJson } from '../../api/client';
 import type { DialogProps } from '../../app/dialog';
@@ -31,17 +31,34 @@ interface Submitted {
   at: string;
   url: string;
 }
+interface InlineComment {
+  path: string;
+  line: number;
+  body: string;
+}
+// The viewer's comments against the findings, once revealed (server/board/review-comments.ts compareFindings).
+interface Comparison {
+  both: { id: string; human: InlineComment }[];
+  aiOnly: string[];
+  humanOnly: InlineComment[];
+}
+// Before the reveal the route answers only the count of findings.
+interface HiddenReply {
+  hidden: true;
+  count: number;
+}
 interface CommentsReply {
+  hidden: false;
   event: ReviewEvent;
   summary: string;
   comments: SuggestedComment[];
   wrong: WrongComment[];
   submitted: Submitted | null;
+  compare: Comparison | null;
 }
-interface InlineComment {
-  path: string;
-  line: number;
-  body: string;
+// The reveal answers the comparison of this reveal only; the next GET reads it from the file, without the error.
+interface RevealReply {
+  compareError: string | null;
 }
 interface ReviewRequest {
   key: string;
@@ -75,9 +92,11 @@ function withSuggestion(body: string, suggestion: string): string {
 
 export function ReviewCommentsDialog({ request }: DialogProps<'comments'>) {
   const { key } = request;
+  // Kept here: the panel and the review unmount when the reveal's refetch arrives, and the error must outlive them.
+  const [compareError, setCompareError] = useState<string | null>(null);
   const query = useQuery({
     queryKey: [QUERY_KEY, key],
-    queryFn: ({ signal }) => getJson<CommentsReply>(`/api/review/comments?key=${encodeURIComponent(key)}`, undefined, signal),
+    queryFn: ({ signal }) => getJson<CommentsReply | HiddenReply>(`/api/review/comments?key=${encodeURIComponent(key)}`, undefined, signal),
   });
   return (
     <section className="flex flex-col gap-3 p-5">
@@ -88,13 +107,52 @@ export function ReviewCommentsDialog({ request }: DialogProps<'comments'>) {
           {query.error.message}
         </p>
       )}
-      {query.data && <ReviewComments cardKey={key} reply={query.data} />}
+      {query.data?.hidden === true && <BlindPanel cardKey={key} count={query.data.count} onRevealed={setCompareError} />}
+      {query.data?.hidden === false && <ReviewComments cardKey={key} reply={query.data} compareError={compareError} />}
+    </section>
+  );
+}
+
+interface BlindPanelProps {
+  cardKey: string;
+  count: number;
+  onRevealed: (compareError: string | null) => void;
+}
+
+// Review mù (docs/13 §5.4 B): the findings stay hidden until the user opens them or skips the blind review.
+function BlindPanel({ cardKey, count, onRevealed }: BlindPanelProps) {
+  const queryClient = useQueryClient();
+  const reveal = useMutation({
+    mutationFn: (skip: boolean) => postJson<RevealReply>('/api/review/reveal', skip ? { key: cardKey, skip: true } : { key: cardKey }),
+    onSuccess: (result) => {
+      onRevealed(result.compareError);
+      void queryClient.invalidateQueries({ queryKey: [QUERY_KEY, cardKey] });
+    },
+  });
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-line p-4">
+      <h3 className="text-sm font-bold">Review mù</h3>
+      <p className="text-sm">{`AI đã có ${count} finding, đang ẩn. Tự review các phần 🔴 trong tab Tour và comment trên GitHub trước.`}</p>
+      {reveal.isError && (
+        <p role="alert" className={`rounded-xl px-3 py-2 text-sm ${ERROR_TINT}`}>
+          {reveal.error.message}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={reveal.isPending} onClick={() => reveal.mutate(false)} className={BTN_PRIMARY}>
+          Mở kết quả AI
+        </button>
+        <button type="button" disabled={reveal.isPending} onClick={() => reveal.mutate(true)} className={BTN_SECONDARY}>
+          Bỏ qua review mù
+        </button>
+        <span className="text-xs text-muted">Mỗi lần bỏ qua được ghi lại và tính vào tỉ lệ review mù.</span>
+      </div>
     </section>
   );
 }
 
 // Holds the user's edits. Mounted once the reply arrives; a refetch only updates the props, not these edits.
-function ReviewComments({ cardKey, reply }: { cardKey: string; reply: CommentsReply }) {
+function ReviewComments({ cardKey, reply, compareError }: { cardKey: string; reply: CommentsReply; compareError: string | null }) {
   const queryClient = useQueryClient();
   const [event, setEvent] = useState<ReviewEvent>(reply.event);
   const [summary, setSummary] = useState(reply.summary);
@@ -117,6 +175,8 @@ function ReviewComments({ cardKey, reply }: { cardKey: string; reply: CommentsRe
   }, [preview]);
 
   const wrongById = new Map(reply.wrong.map((w) => [w.id, w]));
+  const matchById = new Map((reply.compare?.both ?? []).map((pair) => [pair.id, pair.human]));
+  const missedIds = new Set(reply.compare?.aiOnly ?? []);
   const submitted = sent ?? reply.submitted;
   const isLocked = busy || submitted !== null;
   const sendList = drafts.filter((d) => d.checked && !wrongById.has(d.comment.id));
@@ -225,6 +285,8 @@ function ReviewComments({ cardKey, reply }: { cardKey: string; reply: CommentsRe
             Tóm tắt
             <textarea rows={3} value={summary} disabled={isLocked} onChange={(e) => setSummary(e.target.value)} className={FIELD} />
           </label>
+          {compareError && <p className="text-xs text-muted">{`Chưa so sánh được với comment trên PR: ${compareError}`}</p>}
+          {reply.compare && <CompareSummary compare={reply.compare} />}
           {drafts.length === 0 && <p className="text-sm text-muted">Không có comment đề xuất</p>}
           <ul className="flex flex-col gap-3">
             {drafts.map((draft) => (
@@ -232,6 +294,8 @@ function ReviewComments({ cardKey, reply }: { cardKey: string; reply: CommentsRe
                 key={draft.comment.id}
                 draft={draft}
                 wrong={wrongById.get(draft.comment.id)}
+                match={matchById.get(draft.comment.id)}
+                missed={missedIds.has(draft.comment.id)}
                 disabled={isLocked}
                 reasonOpen={reasonOpenId === draft.comment.id}
                 reasonDraft={reasonDraft}
@@ -254,9 +318,35 @@ function ReviewComments({ cardKey, reply }: { cardKey: string; reply: CommentsRe
   );
 }
 
+// The viewer's comments against the findings (docs/13 §5.4 B). The human-only list is data to improve the skill reviewer.
+function CompareSummary({ compare }: { compare: Comparison }) {
+  return (
+    <section className="flex flex-col gap-2 rounded-xl bg-bg p-3 text-sm">
+      <p>{`✅ cả hai thấy ${compare.both.length} · ⚠️ AI thấy, bạn bỏ sót ${compare.aiOnly.length} · 💡 bạn thấy, AI bỏ sót ${compare.humanOnly.length}`}</p>
+      {compare.humanOnly.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h3 className="text-xs font-bold">💡 Bạn thấy, AI bỏ sót</h3>
+          <p className="text-xs text-muted">Dữ liệu để cải thiện skill reviewer.</p>
+          <ul className="flex flex-col gap-2">
+            {compare.humanOnly.map((c) => (
+              <li key={`${c.path}:${c.line}:${c.body}`} className="flex flex-col gap-1">
+                <code className="font-mono text-xs">{`${c.path}:${c.line}`}</code>
+                <p className="whitespace-pre-wrap text-sm">{c.body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
 interface CommentRowProps {
   draft: Draft;
   wrong: WrongComment | undefined;
+  // The viewer's comment that matches this finding (both), and whether the viewer missed it (aiOnly).
+  match: InlineComment | undefined;
+  missed: boolean;
   disabled: boolean;
   reasonOpen: boolean;
   reasonDraft: string;
@@ -271,6 +361,8 @@ interface CommentRowProps {
 function CommentRow({
   draft,
   wrong,
+  match,
+  missed,
   disabled,
   reasonOpen,
   reasonDraft,
@@ -286,6 +378,16 @@ function CommentRow({
     <li className="flex flex-col gap-2 rounded-xl bg-bg p-3">
       <div className="flex flex-wrap items-center gap-2">
         <code className="font-mono text-xs">{where}</code>
+        {match && (
+          <span role="img" aria-label="Cả hai thấy" className={`${CHIP} bg-done text-done-ink`}>
+            ✅
+          </span>
+        )}
+        {missed && (
+          <span role="img" aria-label="AI thấy, bạn bỏ sót" className={`${CHIP} ${ERROR_TINT}`}>
+            ⚠️
+          </span>
+        )}
         <span className={`${CHIP} bg-chip text-text`}>{comment.severity}</span>
         {wrong && <span className={`${CHIP} ${ERROR_TINT}`}>{`Sai: ${wrong.reason}`}</span>}
         <label className="ml-auto flex items-center gap-1 text-sm">
@@ -310,6 +412,9 @@ function CommentRow({
             Lưu lý do
           </button>
         </div>
+      )}
+      {match && (
+        <blockquote className="whitespace-pre-wrap border-l-2 border-line pl-3 text-xs text-muted">{`Comment của bạn: ${match.body}`}</blockquote>
       )}
       <label className="flex flex-col gap-1 text-xs text-muted">
         Nội dung

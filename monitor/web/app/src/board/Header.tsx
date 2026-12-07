@@ -195,6 +195,9 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
           </span>
         </div>
         {state && <WipChip wip={state.wip} />}
+        {state?.blindReview && state.blindReview.total > 0 && (
+          <span className={`${HEADER_CHIP} bg-chip text-muted`}>{`Review mù ${state.blindReview.blind}/${state.blindReview.total}`}</span>
+        )}
         {state?.capacity && <CapacityBar cap={state.capacity} />}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {runner && <RunnerPill runner={runner} />}

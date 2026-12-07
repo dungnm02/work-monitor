@@ -58,6 +58,28 @@ describe('Board', () => {
     expect(within(card).getByRole('button', { name: /analysis\.md/ })).toBeInTheDocument();
   });
 
+  it('puts cards with a risk first, the most red hunks first; the rest keep their order', () => {
+    const state = loadFixture();
+    const [first, second, third] = state.cards.filter((c) => c.column === 'todo');
+    if (!first || !second || !third) throw new Error('fixture needs three todo cards');
+    const risks = new Map([
+      [first.key, { red: 1, hunks: 3, minutes: 10 }],
+      [second.key, { red: 4, hunks: 2, minutes: 30 }],
+    ]);
+    const cards = state.cards.map((c) => (risks.has(c.key) ? { ...c, risk: risks.get(c.key) } : c));
+    const { container } = render(
+      <WithDialogs>
+        <Board state={{ ...state, cards }} />
+      </WithDialogs>,
+    );
+
+    const todo = container.querySelector('section[data-col="todo"]') as HTMLElement;
+    const keys = within(todo)
+      .getAllByRole('article')
+      .map((a) => a.getAttribute('data-key'));
+    expect(keys).toEqual([second.key, first.key, third.key]);
+  });
+
   it('a doc button opens the doc dialog', async () => {
     // The doc request never settles here: only the dialog's heading is checked.
     vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));

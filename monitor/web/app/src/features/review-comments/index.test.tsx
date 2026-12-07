@@ -15,7 +15,9 @@ const postMock = vi.mocked(postJson);
 
 const SUGGESTION = 'if (!x) return;';
 const PATH_A = 'src/a.ts:12';
+const PATH_B = 'src/b.ts:3';
 const REPLY = {
+  hidden: false,
   event: 'COMMENT',
   summary: 'Có vài điểm cần sửa.',
   comments: [
@@ -24,7 +26,10 @@ const REPLY = {
   ],
   wrong: [],
   submitted: null,
+  compare: null,
 };
+const HIDDEN = { hidden: true, count: 2, submitted: null };
+const REVEALED = { compareError: null };
 
 function renderDialog() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -138,5 +143,64 @@ describe('ReviewCommentsDialog', () => {
     fireEvent.click(await sendButton(2));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Comment không hợp lệ');
+  });
+
+  it('hides the findings until "Mở kết quả AI", which reveals them and shows the comments', async () => {
+    getMock.mockResolvedValueOnce(HIDDEN).mockResolvedValue(REPLY);
+    postMock.mockResolvedValueOnce(REVEALED);
+    renderDialog();
+
+    expect(
+      await screen.findByText('AI đã có 2 finding, đang ẩn. Tự review các phần 🔴 trong tab Tour và comment trên GitHub trước.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(PATH_A)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mở kết quả AI' }));
+
+    expect(await screen.findByText(PATH_A)).toBeInTheDocument();
+    expect(postMock).toHaveBeenCalledWith('/api/review/reveal', { key: 'ABC-101' });
+  });
+
+  it('"Bỏ qua review mù" posts skip:true and then shows the comments', async () => {
+    getMock.mockResolvedValueOnce(HIDDEN).mockResolvedValue(REPLY);
+    postMock.mockResolvedValueOnce({ skipped: true, compareError: null });
+    renderDialog();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Bỏ qua review mù' }));
+
+    expect(await screen.findByText(PATH_A)).toBeInTheDocument();
+    expect(postMock).toHaveBeenCalledWith('/api/review/reveal', { key: 'ABC-101', skip: true });
+  });
+
+  it('after a reveal the summary counts the matches, marks each finding, and lists what the AI missed', async () => {
+    getMock.mockResolvedValue({
+      ...REPLY,
+      compare: {
+        both: [{ id: 'c1', human: { path: 'src/a.ts', line: 12, body: 'Thiếu check null' } }],
+        aiOnly: ['c2'],
+        humanOnly: [{ path: 'src/c.ts', line: 5, body: 'Lỗi chính tả' }],
+      },
+    });
+    renderDialog();
+
+    expect(await screen.findByText('✅ cả hai thấy 1 · ⚠️ AI thấy, bạn bỏ sót 1 · 💡 bạn thấy, AI bỏ sót 1')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Cả hai thấy' })).toBeInTheDocument();
+    expect(screen.getByText('Comment của bạn: Thiếu check null')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'AI thấy, bạn bỏ sót' })).toBeInTheDocument();
+    expect(screen.getByText('Dữ liệu để cải thiện skill reviewer.')).toBeInTheDocument();
+    expect(screen.getByText('src/c.ts:5')).toBeInTheDocument();
+    expect(screen.getByText('Lỗi chính tả')).toBeInTheDocument();
+  });
+
+  it('a comparison error shows as a muted note after the reveal', async () => {
+    getMock.mockResolvedValueOnce(HIDDEN).mockResolvedValue(REPLY);
+    postMock.mockResolvedValueOnce({ compareError: 'Không đọc được PR' });
+    renderDialog();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mở kết quả AI' }));
+
+    expect(await screen.findByText('Chưa so sánh được với comment trên PR: Không đọc được PR')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Cả hai thấy' })).toBeNull();
+    expect(screen.getByText(PATH_B)).toBeInTheDocument();
   });
 });
