@@ -22,15 +22,37 @@ export interface Tour {
   groups: TourGroup[];
 }
 
+// How the reader handled a hunk (docs/13 §5.4 C): read it, or accepted it without reading.
+export type CoverState = 'human' | 'accepted';
+
 export interface TourState {
   understood: string[];
   raised: string[];
+  coverage: Record<string, { state: CoverState; at: string }>;
+}
+
+// The coverage line of the tour dialog and the card chip (monitor/server/src/board/coverage.ts).
+export interface TourCoverage {
+  line: string;
+  complete: boolean;
+}
+
+// The last verify run of the PR checkout (monitor/server/src/board/coverage.ts).
+export interface TourVerify {
+  ok: boolean;
+  code: number | null;
+  command: string;
+  head: string | null;
+  at: string;
+  tail: string;
 }
 
 export interface TourReply {
   ok: true;
   tour: Tour;
   state: TourState;
+  coverage: TourCoverage;
+  verify: TourVerify | null;
 }
 
 export interface TourStateReply {
@@ -38,8 +60,16 @@ export interface TourStateReply {
   state: TourState;
 }
 
-// The reader's mark: one group understood, or one hunk raised (or lowered again).
-export type TourMark = { understood: { group: string; value: boolean } } | { raise: { hunk: string; value: boolean } };
+export interface VerifyReply {
+  ok: true;
+  verify: TourVerify;
+}
+
+// The reader's mark: one group understood, one hunk raised (or lowered again), or one hunk's coverage (null clears it).
+export type TourMark =
+  | { understood: { group: string; value: boolean } }
+  | { raise: { hunk: string; value: boolean } }
+  | { cover: { hunk: string; state: CoverState | null } };
 
 export const LABEL_TEXT: Record<TourLabel, string> = {
   red: '🔴 Tự đọc',

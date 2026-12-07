@@ -81,6 +81,18 @@ describe('Card', () => {
     expect(screen.getByText('Thiếu Design (link Confluence)')).toBeInTheDocument();
   });
 
+  it('shows the coverage line as a chip, in the warn tone while the tour is incomplete', () => {
+    const line = '3 hunk · 🔴 0/1 · 🟢 0 (verify pass) · 🟡 1 chưa xử lý';
+    renderCard({ ...abc101(), coverage: { line, complete: false } });
+    expect(screen.getByLabelText(line)).toHaveClass('text-warn');
+    expect(screen.getByText(line)).toBeInTheDocument();
+    cleanup();
+
+    renderCard({ ...abc101(), coverage: { line, complete: true } });
+    expect(screen.getByLabelText(line)).toHaveClass('text-muted');
+    expect(screen.getByLabelText(line)).not.toHaveClass('text-warn');
+  });
+
   it('shows a waiting chip with the reason and its age in hours or days', () => {
     const since = new Date(Date.now() - 3 * 3600e3).toISOString();
     renderCard({ ...abc101(), waiting: { reason: 'Chờ review PR', since } });

@@ -93,6 +93,14 @@ function CardBody({ card }: { card: CardData }) {
         {card.blocked && <span className={`${CHIP} bg-chip`}>⛔ Kẹt</span>}
         {card.urgent && <span className={`${CHIP} bg-chip`}>🔥 Xin quyền</span>}
         <MissingChip missing={missingOf(card)} />
+        {card.coverage && (
+          <span
+            className={`${CHIP} max-w-full truncate bg-chip ${card.coverage.complete ? 'text-muted' : 'text-warn'}`}
+            aria-label={card.coverage.line}
+          >
+            {card.coverage.line}
+          </span>
+        )}
         {card.time && <TimeBadge time={card.time} />}
       </div>
       <button
