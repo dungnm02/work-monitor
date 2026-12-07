@@ -537,6 +537,15 @@ test('prompt: one tracker line per access kind, only for doc-reading actions', (
   assert.doesNotMatch(p(ACTIONS.plan, { trackerAccess: { via: 'none' } }), /Jira site|Jira issue/);
 });
 
+test('prompt: the decisions line only when the human answered, fresh and resumed (docs/14 §7 B)', () => {
+  const base = { skillText: 'S', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', base: 'main' };
+  const line = /^The human answered open questions from earlier docs in \.agent-work\/ABC-1\/decisions\.json .*Follow them\.$/m;
+  assert.match(buildPrompt({ ...base, decided: true }), line);
+  assert.match(buildPrompt({ ...base, decided: true, resume: true }), line);
+  assert.doesNotMatch(buildPrompt(base), /decisions\.json/);
+  assert.doesNotMatch(buildPrompt({ ...base, resume: true }), /decisions\.json/);
+});
+
 test('prompt: skill is referenced by path, inlined only when the adapter needs it', () => {
   const base = { skillText: 'SKILL BODY', skillDir: '/s', action: ACTIONS.analyze, key: 'ABC-1', title: 'T', note: '', base: 'main' };
   const pointer = buildPrompt(base);

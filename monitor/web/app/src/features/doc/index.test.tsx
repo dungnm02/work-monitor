@@ -43,6 +43,7 @@ function stubApi(opts: { doc?: string; versions?: DocVersion[]; diff?: string } 
       return Promise.resolve(new Response(JSON.stringify((opts.versions ?? []).slice(skip, skip + 20)), { status: 200 }));
     }
     if (url.startsWith('/api/doc/diff')) return Promise.resolve(new Response(opts.diff ?? '', { status: 200 }));
+    if (url.startsWith('/api/doc/decisions')) return Promise.resolve(new Response('{"ok":true,"questions":[],"decisions":{}}'));
     return Promise.resolve(new Response(opts.doc ?? '', { status: 200 }));
   });
   vi.stubGlobal('fetch', fetchMock);

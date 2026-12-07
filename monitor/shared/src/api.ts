@@ -15,6 +15,9 @@ const TARGET_REASON = 'Trạng thái đích không hợp lệ';
 const ENABLED_REASON = 'Trạng thái bật/tắt phải là true hoặc false';
 const DESCRIPTION_REASON = 'Mô tả phải từ 1 đến 1024 ký tự, một dòng';
 const PREAMBLE_REASON = 'Lời dặn chung: nội dung không hợp lệ';
+export const DECISION_REASON = 'Lựa chọn phải là giữ, sửa hoặc gửi BA';
+export const NOTE_REASON = 'Ghi chú tối đa 2000 ký tự';
+export const NOTE_REQUIRED_REASON = 'Cần ghi chú khi chọn sửa';
 
 export const MoveBody = z.object({
   key: z.string({ error: INVALID_BODY }),
@@ -116,6 +119,16 @@ export const SkillBody = z.object({
     heading: z.string({ error: INVALID_BODY }),
     body: z.string({ error: INVALID_BODY }),
   }, { error: INVALID_BODY })).optional(),
+}, { error: INVALID_BODY });
+
+const DECISION_CHOICES = ['keep', 'change', 'ask-ba'] as const;
+
+export const DecisionBody = z.object({
+  key: z.string({ error: KEY_REASON }),
+  file: z.string({ error: INVALID_BODY }),
+  id: z.string({ error: INVALID_BODY }),
+  choice: z.enum(DECISION_CHOICES, { error: DECISION_REASON }),
+  note: z.string({ error: NOTE_REASON }).trim().max(2000, { error: NOTE_REASON }),
 }, { error: INVALID_BODY });
 
 export type MoveBody = z.infer<typeof MoveBody>;

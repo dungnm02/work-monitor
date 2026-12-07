@@ -194,6 +194,51 @@ test('doc history API + stale flag: rev, versions, diff, bad sha, context/ exclu
   assert.equal(c.docs.find((d: any) => d.file === 'context/jira.md').stale, undefined, 'context docs carry no stale flag');
 });
 
+test('doc decisions: questions of the [!IMPORTANT] alert, saved answers, validation (docs/14 §7 B)', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-dec-'));
+  const repo = path.join(tmp, 'repo');
+  const work = path.join(repo, '.agent-work', 'ABC-101');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'analysis.md'), '# Phân tích\n\n> [!IMPORTANT]\n> - Q1 có dùng cache không?\n> - Q2 có cần đăng nhập?\n');
+  const events = path.join(tmp, 'events.jsonl');
+  fs.writeFileSync(events, JSON.stringify({ ts: '2026-12-07T10:00:00Z', task: 'ABC-101', event: 'move', column: 'doing', cwd: repo }) + '\n');
+  const { base, post, card } = await startMock(t, events);
+  const listed = async () => (await card('ABC-101'))?.docs.some((d: any) => d.file === 'analysis.md');
+  for (let i = 0; i < 100 && !(await listed()); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(await listed(), 'analysis.md is listed');
+
+  const get = async (file: string) => {
+    const res = await fetch(`${base}/api/doc/decisions?key=ABC-101&file=${encodeURIComponent(file)}`);
+    return [res.status, await res.json()] as const;
+  };
+  const [code, body] = await get('analysis.md');
+  assert.equal(code, 200);
+  assert.deepEqual(body.questions, [{ id: 'q1', text: 'Q1 có dùng cache không?' }, { id: 'q2', text: 'Q2 có cần đăng nhập?' }]);
+  assert.deepEqual(body.decisions, {});
+  assert.equal((await get('../secret.md'))[0], 404, 'not a listed doc');
+  assert.equal((await get('context/jira.md'))[0], 404, 'context/ has no answers');
+
+  const decide = (answer: Record<string, unknown>) => post('/api/doc/decision', { key: 'ABC-101', file: 'analysis.md', ...answer });
+  const [keep] = await decide({ id: 'q1', choice: 'keep', note: '' });
+  assert.equal(keep, 200);
+  const [change, changed] = await decide({ id: 'q2', choice: 'change', note: '  Có, qua SSO  ' });
+  assert.equal(change, 200);
+  assert.equal(changed.decisions.q2.note, 'Có, qua SSO', 'note trimmed');
+  assert.equal(changed.decisions.q2.question, 'Q2 có cần đăng nhập?');
+  assert.match(changed.decisions.q2.at, /^\d{4}-/);
+
+  assert.equal((await decide({ id: 'q1', choice: 'change', note: ' ' }))[0], 400, 'change needs a note');
+  assert.equal((await decide({ id: 'q1', choice: 'maybe', note: '' }))[0], 400, 'unknown choice');
+  assert.equal((await decide({ id: 'q9', choice: 'keep', note: '' }))[0], 400, 'not a question of this doc');
+  assert.equal((await decide({ id: 'q1', choice: 'keep', note: 'x'.repeat(2001) }))[0], 400, 'note over 2000 characters');
+  assert.equal((await post('/api/doc/decision', { key: 'ABC-101', file: 'nope.md', id: 'q1', choice: 'keep', note: '' }))[0], 404, 'not listed');
+
+  const [, after] = await get('analysis.md');
+  assert.equal(after.decisions.q1.choice, 'keep');
+  assert.equal(after.decisions.q2.choice, 'change');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(work, 'decisions.json'), 'utf8'))['analysis.md'].q2.note, 'Có, qua SSO');
+});
+
 test('time: card.analyzed, badges, capacity and POST /api/days-off (WM-19)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const repo = path.join(tmp, 'repo');

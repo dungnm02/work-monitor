@@ -12,6 +12,7 @@ import type { DocSource } from '../ports/doc-source.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
+import { DECISIONS_FILE } from '../docs/decisions.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
 import { failureOf } from './failure.ts';
 import { historyBefore } from './history.ts';
@@ -359,9 +360,10 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
         wrongFindings: fs.existsSync(path.join(work, WRONG_FINDINGS_FILE)),
       }
       : null;
-    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, base: prInfo?.base || config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas, peer: peerPrompt });
+    const decided = fs.existsSync(path.join(work, DECISIONS_FILE));
+    const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, base: prInfo?.base || config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas, peer: peerPrompt, decided });
     // An adapter without sessionNotFound cannot tell a pruned session from a new one: keep the key + pointer on resume.
-    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, resume: true, resumeKey: !cli.parse.sessionNotFound, versions: history.versions, deltas: history.deltas, peer: peerPrompt });
+    const resumePrompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, resume: true, resumeKey: !cli.parse.sessionNotFound, versions: history.versions, deltas: history.deltas, peer: peerPrompt, decided });
     // The skill folder sits outside the worktree: a skill-dir grant lets the agent read the files bundled with the skill.
     const runAction: RunAction = { ...action, ...(agent.model ? { model: agent.model } : {}), ...(agent.agent ? { agent: agent.agent } : {}), opencodeAuto: !!config.opencodeAuto, skillDirs: [skillDir], trackerAccess, extraTools: config.extraTools || [], cwd: dir };
     // Harnesses with sessions keep one session per (task, action); review actions always start fresh (unbiased).
