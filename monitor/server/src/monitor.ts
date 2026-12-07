@@ -16,6 +16,7 @@ import type { Vcs } from './ports/vcs.ts';
 import { listAgents } from './agents/agents.ts';
 import { ACTIONS, suggestAction } from './runner/actions.ts';
 import { createRunner } from './runner/index.ts';
+import { reviewCoverage } from './runner/tour-files.ts';
 import { contextDocs, createContextQueue, gatherContext, readIndex, type ContextQueue, type ContextStatus } from './context/task-context.ts';
 
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
@@ -168,6 +169,10 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
         c.hasPatch = c.type === 'review' && runner.hasPatch(c.key);
         c.hasComments = c.type === 'review' && runner.hasComments(c.key);
         c.hasTour = c.type === 'review' && runner.hasTour(c.key);
+        // Sổ phủ of the tour (docs/13 §5.4 C): the card shows the line, a Done card with a gap only warns.
+        const tourDir = c.hasTour ? runner.patchDir(c.key) : null;
+        const cover = tourDir ? reviewCoverage(tourDir, runner.patch(c.key), runner.reviewedHead(c.key)?.sha ?? null) : null;
+        if (cover) c.coverage = { line: cover.line, complete: cover.complete };
         // A Done review needs no more rounds: drop its read-only worktree (docs/13 §5.1c). Best effort, logged.
         // Never while its agent still runs: the run's cwd is that worktree.
         if (c.type === 'review' && c.statusCategory === 'done' && !runner.isRunning(c.key)) runner.removeReviewWorktree(c.key);

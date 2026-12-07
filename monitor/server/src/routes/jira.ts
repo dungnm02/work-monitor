@@ -120,6 +120,11 @@ async function transitionIssues(ctx: Ctx, b: TransitionBody): Promise<[number, u
     }
     results.push({ issue: it.issue, ok: true });
     try { appendEvent({ source: 'board', event: 'transition', task: b.key, issue: it.issue, to: it.to, ...(outboxId && { outboxId }) }, config.eventsPath); } catch { warning = TRANSITION_EVENT_WARNING; }
+    // A Done review with an unread or unverified hunk only warns: the human may close it on purpose (docs/13 §5.4 C).
+    if (it.issue === card.key && it.to === 'done' && card.coverage && !card.coverage.complete) {
+      const coverageWarning = `Sổ phủ chưa đủ: ${card.coverage.line}`;
+      warning = warning ? `${warning} · ${coverageWarning}` : coverageWarning;
+    }
   }
   // Not awaited: the SSE update carries the new statuses, as with worklogs.
   monitor.pollJira().catch((e) => console.error('pollJira failed:', e));

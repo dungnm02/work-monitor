@@ -1424,16 +1424,77 @@ test('review tour: hasTour, GET answers 404 / 422 / 200, POST keeps the marks of
   assert.equal(got.status, 200);
   const body = await got.json();
   assert.equal(body.tour.groups[0].id, 'g1');
-  assert.deepEqual(body.state, { understood: [], raised: [] });
+  assert.deepEqual(body.state, { understood: [], raised: [], coverage: {} });
+  assert.equal(body.verify, null, 'no verify.json yet');
+  assert.equal(body.coverage.complete, false);
 
   const [okCode, ok] = await post('/api/review/tour', { key: 'ABC-201', understood: { group: 'g1', value: true } });
   assert.equal(okCode, 200);
   assert.deepEqual(ok.state.understood, ['g1']);
   const [raiseCode, raised] = await post('/api/review/tour', { key: 'ABC-201', raise: { hunk: 'src.js:1', value: true } });
   assert.equal(raiseCode, 200);
-  assert.deepEqual(raised.state, { understood: ['g1'], raised: ['src.js:1'] }, 'the earlier mark stays');
+  assert.deepEqual(raised.state, { understood: ['g1'], raised: ['src.js:1'], coverage: {} }, 'the earlier mark stays');
   assert.equal((await post('/api/review/tour', { key: 'ABC-201', understood: { group: 'nope', value: true } }))[0], 400);
   assert.equal((await post('/api/review/tour', { key: 'ABC-201', raise: { hunk: 'other.js:9', value: true } }))[0], 400);
   assert.equal((await post('/api/review/tour', { key: 'ABC-201' }))[0], 400, 'nothing to update');
-  assert.deepEqual((await (await getTour()).json()).state, { understood: ['g1'], raised: ['src.js:1'] }, 'the state is on disk');
+  assert.deepEqual((await (await getTour()).json()).state, { understood: ['g1'], raised: ['src.js:1'], coverage: {} }, 'the state is on disk');
+
+  // The ledger (docs/13 §5.4 C): a cover mark on a listed hunk, cleared by null; an unknown hunk is refused.
+  const [coverCode, covered] = await post('/api/review/tour', { key: 'ABC-201', cover: { hunk: 'src.js:1', state: 'human' } });
+  assert.equal(coverCode, 200);
+  assert.equal(covered.state.coverage['src.js:1'].state, 'human');
+  assert.equal((await getTour().then((r) => r.json())).coverage.red.done, 1, 'the hunk is raised: red, and handled');
+  assert.equal((await post('/api/review/tour', { key: 'ABC-201', cover: { hunk: 'other.js:9', state: 'human' } }))[0], 400);
+  assert.equal((await post('/api/review/tour', { key: 'ABC-201', cover: { hunk: 'src.js:1', state: 'bogus' } }))[0], 400);
+  const [clearCode, cleared] = await post('/api/review/tour', { key: 'ABC-201', cover: { hunk: 'src.js:1', state: null } });
+  assert.equal(clearCode, 200);
+  assert.deepEqual(cleared.state.coverage, {}, 'null clears the mark');
+
+  // Done warns about an open sổ phủ and still moves the card (docs/13 §5.4 C).
+  const [, moved] = await post('/api/transition', { key: 'ABC-201', items: [{ issue: 'ABC-201', to: 'done' }] });
+  assert.match(moved.warning, /^Sổ phủ chưa đủ: 1 hunk · 🔴 0\/1 /);
+  assert.equal(moved.ok, true);
+});
+
+// Verify (docs/13 §5.4 C): RUNNER_VERIFY_CMD runs in the review worktree; one run per key; the result lands in verify.json.
+function verifyEnv(tmp: string, command: string): Record<string, string> {
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync('git', ['init', '-q', repo]);
+  const worktrees = path.join(tmp, 'wt');
+  const work = path.join(worktrees, 'review-ABC-201', '.agent-work', 'ABC-201');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'reviewed-head'), `${'a'.repeat(40)} https://github.com/acme/app/pull/7\n`);
+  return { RUNNER_REPO: repo, RUNNER_WORKTREE_ROOT: worktrees, RUNNER_VERIFY_CMD: command, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') };
+}
+
+test('review verify: a passing run writes verify.json with the reviewed head; a second run at once answers 409; no worktree 404', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-verify-'));
+  const sleepy = `"${process.execPath}" -e "setTimeout(() => process.exit(0), 1500)"`;
+  const { post } = await startMock(t, path.join(tmp, 'events.jsonl'), verifyEnv(tmp, sleepy));
+
+  const runs = await Promise.all([post('/api/review/verify', { key: 'ABC-201' }), post('/api/review/verify', { key: 'ABC-201' })]);
+  assert.deepEqual(runs.map(([code]) => code).sort(), [200, 409], 'one run at a time per key');
+  const [, passed] = runs.find(([code]) => code === 200)!;
+  assert.equal(passed.verify.ok, true);
+  assert.equal(passed.verify.code, 0);
+  assert.equal(passed.verify.head, 'a'.repeat(40));
+  assert.equal(passed.verify.command, sleepy);
+  const onDisk = JSON.parse(fs.readFileSync(path.join(tmp, 'wt', 'review-ABC-201', '.agent-work', 'ABC-201', 'verify.json'), 'utf8'));
+  assert.deepEqual(onDisk, passed.verify);
+
+  assert.equal((await post('/api/review/verify', { key: 'ABC-204' }))[0], 404, 'no review worktree');
+  assert.equal((await post('/api/review/verify', {}))[0], 400, 'the key is required');
+});
+
+test('review verify: a failing run is ok false, with its output in the tail', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-verify-'));
+  const failing = `"${process.execPath}" -e "console.log('boom'); process.exit(1)"`;
+  const { post } = await startMock(t, path.join(tmp, 'events.jsonl'), verifyEnv(tmp, failing));
+
+  const [code, body] = await post('/api/review/verify', { key: 'ABC-201' });
+  assert.equal(code, 200);
+  assert.equal(body.verify.ok, false);
+  assert.equal(body.verify.code, 1);
+  assert.match(body.verify.tail, /boom/);
 });
