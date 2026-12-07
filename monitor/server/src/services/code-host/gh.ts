@@ -1,5 +1,5 @@
 // gh CodeHost: pull requests, their diffs and their comments through the gh CLI (docs/11-external-services.md 4.5).
-// Reads, plus one review POST per user click (submitReview). Flags, JSON field names and the auth stderr wording are UNVERIFIED on this machine.
+// Reads, plus one review POST per user click (submitReview). Flags and JSON field names verified 2026-12-07 with gh 2.96.0; the auth stderr wording is still UNVERIFIED (logged-out gh not tested).
 import type { CodeHost, PullRequest, PullRequestComment } from '../../ports/code-host.ts';
 import { ServiceError } from '../../ports/errors.ts';
 import { runProcess } from '../process.ts';
@@ -9,11 +9,11 @@ const DIFF_TIMEOUT_MS = 60000;
 const COMMENTS_TIMEOUT_MS = 60000;
 const SUBMIT_TIMEOUT_MS = 60000;
 const MAX_ERROR_CHARS = 300;
-// UNVERIFIED: the --json field names of `gh pr list`; author arrives as an object with a login.
+// verified 2026-12-07 with gh 2.96.0: the --json field names of `gh pr list`; author arrives as an object with a login.
 const FIELDS = 'number,title,headRefName,baseRefName,url,author,isDraft';
-// UNVERIFIED: headRefOid is the head commit; `gh pr view <url> --json …` accepts a full URL too.
+// verified 2026-12-07 with gh 2.96.0: headRefOid is the head commit; `gh pr view <url> --json …` accepts a full URL too.
 const VIEW_FIELDS = `${FIELDS},headRefOid`;
-// UNVERIFIED: `gh repo view --json nameWithOwner` prints { "nameWithOwner": "owner/repo" }.
+// verified 2026-12-07 with gh 2.96.0: `gh repo view --json nameWithOwner` prints { "nameWithOwner": "owner/repo" }.
 const REPO_FIELDS = 'nameWithOwner';
 
 export interface GhCodeHostConfig {
@@ -133,9 +133,9 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
     available,
     async pullRequests(q): Promise<PullRequest[]> {
       if (fallback && !(await available()).ok) return fallback.pullRequests(q);
-      const args = ['pr', 'list', '--state', 'open', '--json', FIELDS, '--limit', '100']; // UNVERIFIED flags
-      if (q.reviewRequested) args.push('--search', 'review-requested:@me'); // UNVERIFIED
-      else if (q.author) args.push('--author', q.author); // UNVERIFIED
+      const args = ['pr', 'list', '--state', 'open', '--json', FIELDS, '--limit', '100']; // verified 2026-12-07 with gh 2.96.0
+      if (q.reviewRequested) args.push('--search', 'review-requested:@me'); // verified: accepted, empty list on the probe account
+      else if (q.author) args.push('--author', q.author); // verified with @me
       const stdout = await run(args, timeoutMs);
       let data: unknown;
       try {
@@ -150,7 +150,7 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
     },
     async pullRequest(urlOrNumber): Promise<PullRequest> {
       const target = prTarget(urlOrNumber);
-      const stdout = await run(['pr', 'view', target, '--json', VIEW_FIELDS], timeoutMs); // UNVERIFIED: URL or number
+      const stdout = await run(['pr', 'view', target, '--json', VIEW_FIELDS], timeoutMs); // verified with a full URL; a PR number is still UNVERIFIED
       let data: unknown;
       try {
         data = JSON.parse(stdout);
@@ -160,14 +160,14 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
       return toPullRequest(data, true);
     },
     pullRequestDiff(number): Promise<string> {
-      return run(['pr', 'diff', String(number)], DIFF_TIMEOUT_MS); // UNVERIFIED
+      return run(['pr', 'diff', String(number)], DIFF_TIMEOUT_MS); // verified 2026-12-07 with gh 2.96.0
     },
     async pullRequestComments(number): Promise<PullRequestComment[]> {
       if (!Number.isInteger(number) || number <= 0) throw badInput('Số PR');
       const slug = await ownerRepo();
       const n = String(number);
       const [inline, reviews, issue] = await Promise.all([
-        comments(`repos/${slug}/pulls/${n}/comments`, 'inline'), // UNVERIFIED paths and field names
+        comments(`repos/${slug}/pulls/${n}/comments`, 'inline'), // verified 2026-12-07 with gh 2.96.0 (inline + review entries seen; issue entries not sampled)
         comments(`repos/${slug}/pulls/${n}/reviews`, 'review'),
         comments(`repos/${slug}/issues/${n}/comments`, 'issue'),
       ]);
@@ -176,7 +176,7 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
     // Cached once a lookup succeeds; a failed one is retried on the next call (as ownerRepo does).
     viewer(): Promise<string> {
       if (login) return login;
-      // UNVERIFIED: `gh api user --jq .login` prints the login of the signed-in user.
+      // verified 2026-12-07 with gh 2.96.0: `gh api user --jq .login` prints the login of the signed-in user.
       const job = run(['api', 'user', '--jq', '.login'], timeoutMs).then((stdout) => {
         const name = stdout.trim();
         if (!name) throw badOutput();
@@ -186,7 +186,7 @@ export function ghCodeHost({ repo, timeoutMs = LIST_TIMEOUT_MS, fallback }: GhCo
       job.catch(() => { if (login === job) login = null; });
       return job;
     },
-    // UNVERIFIED: POST to pulls/{n}/reviews with the JSON body on stdin (`--input -`); html_url is the review's page.
+    // verified 2026-12-07 with gh 2.96.0: POST to pulls/{n}/reviews with the JSON body on stdin (`--input -`); html_url is the review's page.
     async submitReview(number, review): Promise<{ url: string | null }> {
       if (!Number.isInteger(number) || number <= 0) throw badInput('Số PR');
       if (review.event !== 'COMMENT' && review.event !== 'REQUEST_CHANGES') throw badInput('Sự kiện review');

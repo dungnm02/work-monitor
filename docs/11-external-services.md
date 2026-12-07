@@ -251,8 +251,8 @@ interface PullRequest { number: number; title: string; head: string; base: strin
   - `gh pr view <url> --json …` cho `pullRequest()`; `gh pr diff <n>` cho `pullRequestDiff()`.
   - `pullRequestComments()` đọc comment theo dòng, review và comment chung của PR.
   - `submitReview()` gọi `gh api repos/{owner}/{repo}/pulls/{n}/reviews --method POST --input -` (JSON trên stdin). Chỉ **Comment** hoặc **Request changes**, không bao giờ Approve. Chạy khi người dùng bấm "Gửi lên PR" và xác nhận.
-  - `gh auth status` cho `available()`; `gh api user --jq .login` cho `viewer()` (cờ chưa kiểm chứng).
-  - Cờ và tên trường JSON **chưa kiểm chứng** trên máy này (`gh` và endpoint review của GitHub).
+  - `gh auth status` cho `available()`; `gh api user --jq .login` cho `viewer()`. Đã kiểm chứng 2026-12-07 với gh 2.96.0 trên GitHub thật (PR nháp probe, đã đóng); riêng chữ báo lỗi khi chưa đăng nhập vẫn **chưa kiểm chứng**.
+  - Cờ và tên trường JSON của `gh pr list`, `gh pr view <url>`, `gh pr diff`, `gh repo view`, các endpoint `pulls/{n}/comments`, `pulls/{n}/reviews`, `issues/{n}/comments` và `submitReview()` đã kiểm chứng 2026-12-07 với gh 2.96.0 (PR nháp probe, đã đóng). **Chưa kiểm chứng:** `gh pr view <số PR>` (chỉ thử URL đầy đủ) và comment chung của issue (endpoint trả về mảng rỗng, chưa có mẫu có nội dung).
 - **`none`:** `pullRequests` dựa trên `vcs.remoteBranches()`, như gợi ý nhánh PR hiện nay, với `capabilities.pullRequests = false`.
 - Dùng cho: gợi ý nhánh khi review peer, diff của PR. Về sau có thể dùng cho thẻ review lấy từ PR GitHub (đang ở mục "Chưa có" trong README). Phần đó không thuộc lần thiết kế này.
 - Board không push và không mở PR. Ghi duy nhất lên GitHub là `submitReview`: một review mỗi lần người dùng bấm xác nhận, không bao giờ Approve. Bản `none` trả `unsupported`.

@@ -180,7 +180,7 @@ Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Te
 
 - Jira công ty có trả `issuelinks` qua kênh agent sync không, và tên loại liên kết có đúng là `Relates` không.
 - Description sau khi qua skill sync ở công ty có còn giữ xuống dòng và dòng tiêu đề không.
-- `gh pr view <url> --json number,headRefName,baseRefName,…` khi truyền vào một URL đầy đủ (lượt test H5 ở docs/12 kiểm tra một phần).
+- `gh pr view <số PR>` (truyền số thay vì URL) chưa thử. URL đầy đủ đã kiểm chứng 2026-12-07 với gh 2.96.0 (PR nháp probe, đã đóng).
 
 ## 9. Khi kết quả review sai: sửa ở đâu
 
