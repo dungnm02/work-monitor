@@ -1,6 +1,6 @@
 # 13 — Luồng peer-review và mẫu description sub-task
 
-**Trạng thái:** đã duyệt 2026-12-06. R0–R6 xong (R3c, R6 cả server và UI); R7, R8 server xong, UI đang làm. Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
+**Trạng thái:** đã duyệt 2026-12-06. R0–R6 xong (R3c, R6 cả server và UI); R7, R8 xong (server và UI). Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
 
 ## 1. Bối cảnh
 
@@ -160,7 +160,7 @@ Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Te
 
 ## 7. Kế hoạch theo bước
 
-**Trạng thái:** R0, R1, R2, R3, R3b, R3c, R4, R5, R6 (server) xong; R3c UI và R6 UI đang làm. R7, R8 chưa vào main.
+**Trạng thái:** R0–R8 xong (server và UI). Chưa kiểm chứng với gh thật: `submitReview`, `viewer()` (mục 8).
 
 | Bước | Nội dung | Kiểm tra |
 |---|---|---|
