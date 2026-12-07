@@ -6,6 +6,7 @@ import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { CodeHost, PullRequest, PullRequestComment } from '../ports/code-host.ts';
+import { SUBMITTED_REVIEW_FILE, SUGGESTED_COMMENTS_FILE, WRONG_FINDINGS_FILE } from '../board/review-comments.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
@@ -108,13 +109,18 @@ const HEAD_SHA_RE = /^[0-9a-f]{40}$/;
 const reviewedHeadFile = (work: string): string => path.join(work, REVIEWED_HEAD);
 
 // The file holds "<sha> <PR url>": a head left by another PR linked to this card never counts.
-function readReviewedHead(work: string, url: string): string | null {
+function readReviewedFile(work: string): { sha: string; url: string } | null {
   try {
-    const [sha, from] = fs.readFileSync(reviewedHeadFile(work), 'utf8').trim().split(/\s+/);
-    return sha && HEAD_SHA_RE.test(sha) && from === url ? sha : null;
+    const [sha, url] = fs.readFileSync(reviewedHeadFile(work), 'utf8').trim().split(/\s+/);
+    return sha && url && HEAD_SHA_RE.test(sha) ? { sha, url } : null;
   } catch {
     return null;
   }
+}
+
+function readReviewedHead(work: string, url: string): string | null {
+  const reviewed = readReviewedFile(work);
+  return reviewed?.url === url ? reviewed.sha : null;
 }
 
 // The last review's own findings doc: review-<target>.md, or the legacy name older task dirs still use.
@@ -198,6 +204,9 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
   const silentMs = (config.silentMin || 10) * 60000; // warn only: the board never kills a silent run
   const timeoutMin = config.timeoutMin || 60;
+  // The review work dir of a PR review (docs/13 §5.1a): diff.patch, reviewed-head and the review's JSON files live here.
+  const reviewWorkDir = (key: string): string => path.join(config.worktreeRoot, `review-${key}`, '.agent-work', key);
+  const reviewDir = (key: string): string | null => (KEY_RE.test(key || '') ? reviewWorkDir(key) : null);
 
   // progress.jsonl is append-only while a run goes: read it at most every 2 s from output chunks, and on every running().
   function refreshSteps(run: RunState, force: boolean): void {
@@ -234,7 +243,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     let previousFindings: string | null = null;
     let fullDiffLog: string | null = null;
     let fullDiffReason: string | null = null;
-    const reviewWork = path.join(config.worktreeRoot, `review-${key}`, '.agent-work', key);
+    const reviewWork = reviewWorkDir(key);
     if (peerCode && codeHost?.capabilities.pullRequests && pr) {
       const pulled = await codeHost.pullRequest(pr);
       if (!pulled.headSha) throw new Error(`PR ${pulled.url} không có head sha — không xác định được bản cần review`);
@@ -277,6 +286,8 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
+    // A new round starts without the last round's suggestions or submission; wrong-findings.json is kept on purpose.
+    if (prHeadSha) for (const name of [SUGGESTED_COMMENTS_FILE, SUBMITTED_REVIEW_FILE]) fs.rmSync(path.join(work, name), { force: true });
     // A fresh progress file per run: a leftover step must never look like this run's progress.
     const progressFile = path.join(work, 'progress.jsonl');
     try { fs.rmSync(progressFile, { force: true }); } catch { /* scratch file: a locked file must not block the run */ }
@@ -319,6 +330,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
         comments: prInfo != null,
         reReview: reReview ? { from: reReview.slice(0, 7), findings: previousFindings != null } : null,
         fullDiffReason,
+        wrongFindings: fs.existsSync(path.join(work, WRONG_FINDINGS_FILE)),
       }
       : null;
     const prompt = buildPrompt({ skillText, skillDir, inlineSkill, action: promptAction, key, title, note, base: prInfo?.base || config.base, trackerAccess, contextAt: ctx.fetchedAt, versions: history.versions, deltas: history.deltas, peer: peerPrompt });
@@ -582,12 +594,22 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
   // The diff.patch of the last review: the review worktree when a PR was read, else the main repo (CODE_HOST=none).
   const patchFile = (key: string) => {
     if (!KEY_RE.test(key || '')) return null;
-    const review = path.join(config.worktreeRoot, `review-${key}`, '.agent-work', key, 'diff.patch');
+    const review = path.join(reviewWorkDir(key), 'diff.patch');
     return fs.existsSync(review) ? review : path.join(config.repo, '.agent-work', key, 'diff.patch');
   };
   function hasPatch(key: string): boolean {
     const file = patchFile(key);
     return !!file && fs.existsSync(file);
+  }
+  // Suggested comments of a PR review (docs/13 §5.1b): the card shows its comment drawer when the file exists.
+  function hasComments(key: string): boolean {
+    const dir = reviewDir(key);
+    return !!dir && fs.existsSync(path.join(dir, SUGGESTED_COMMENTS_FILE));
+  }
+  // The head the last successful PR review read, for the submit route to check against the PR's current head.
+  function reviewedHead(key: string): { sha: string; url: string } | null {
+    const dir = reviewDir(key);
+    return dir ? readReviewedFile(dir) : null;
   }
   function patch(key: string): string | null {
     const file = patchFile(key);
@@ -638,6 +660,9 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     isRunning: (key: string) => runs.has(key),
     hasLog: (key: string, dir?: string | null) => !!logFile(key, dir),
     hasPatch,
+    hasComments,
+    reviewDir,
+    reviewedHead,
     patch,
     removeReviewWorktree,
     resumable,

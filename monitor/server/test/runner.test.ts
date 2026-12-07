@@ -306,12 +306,13 @@ test('peer code review: a branch that is not on origin fails with a readable rea
 function fakePrHost(state: { head: string; sha: string; patch: string; comments: PullRequestComment[]; url?: string }): CodeHost {
   return {
     kind: 'gh',
-    capabilities: { pullRequests: true },
+    capabilities: { pullRequests: true, review: true },
     available: async () => ({ ok: true }),
     pullRequests: async () => [],
     pullRequest: async () => ({ number: 95, title: 'Dark mode', head: state.head, base: 'main', url: state.url ?? 'https://github.com/acme/app/pull/95', author: 'alice', draft: false, headSha: state.sha }),
     pullRequestDiff: async () => state.patch,
     pullRequestComments: async () => state.comments,
+    submitReview: async () => ({ url: null }),
   };
 }
 
@@ -496,6 +497,16 @@ test('prompt: skill is referenced by path, inlined only when the adapter needs i
   const inline = buildPrompt({ ...base, inlineSkill: true });
   assert.match(inline, /=== SKILL INSTRUCTIONS ===\nSKILL BODY$/);
   assert.doesNotMatch(inline, /Follow the skill instructions/);
+});
+
+test('prompt: a PR review asks for suggested-comments.json; wrong-findings.json is named only when it exists', () => {
+  const p = (extra: Record<string, unknown>) => buildPrompt({ skillText: 'S', skillDir: '/s', action: ACTIONS.review, key: 'ABC-1', title: 't', base: 'main', ...extra });
+  const pr = { number: 95, url: 'https://github.com/acme/app/pull/95', title: 'Dark mode', headSha: 'a'.repeat(40) };
+  const review = p({ peer: { pr } });
+  assert.match(review, /^Also write \.agent-work\/ABC-1\/suggested-comments\.json as one JSON object/m);
+  assert.doesNotMatch(review, /wrong-findings/);
+  assert.match(p({ peer: { pr, wrongFindings: true } }), /^Findings the human marked wrong \(with reasons\) are in \.agent-work\/ABC-1\/wrong-findings\.json: do not raise them again\.$/m);
+  assert.doesNotMatch(p({ peer: { branch: 'feature/x' } }), /suggested-comments/, 'only a PR review asks for the JSON');
 });
 
 test('prompt: a resumed session gets only the headless line, the progress line and the note', () => {

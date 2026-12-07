@@ -1,5 +1,5 @@
 // Code host port (GitHub through gh). Adapters: gh, none (docs/11-external-services.md 4.5).
-// Read only: the board never pushes, opens a PR or comments on GitHub.
+// The board never pushes or opens a PR; its only write is one review per user click (submitReview).
 export interface PullRequest {
   number: number;
   title: string;
@@ -28,7 +28,7 @@ export type CodeHostKind = (typeof CODE_HOST_KINDS)[number];
 
 export interface CodeHost {
   readonly kind: CodeHostKind;
-  readonly capabilities: { pullRequests: boolean };
+  readonly capabilities: { pullRequests: boolean; review: boolean };
   // Is gh installed and logged in?
   available(): Promise<{ ok: true } | { ok: false; reason: string }>;
   pullRequests(q: { reviewRequested?: true; author?: '@me'; head?: string }): Promise<PullRequest[]>;
@@ -37,4 +37,6 @@ export interface CodeHost {
   pullRequestDiff(number: number): Promise<string>;
   // Comments already on the PR, oldest first (docs/13 §5.1 step 4); none throws unsupported.
   pullRequestComments(number: number): Promise<PullRequestComment[]>;
+  // One review on the PR: Comment or Request changes only, never Approve (docs/13 §5.1b). Inline comments sit on the RIGHT side.
+  submitReview(number: number, review: { event: 'COMMENT' | 'REQUEST_CHANGES'; body: string; comments: { path: string; line: number; body: string }[] }): Promise<{ url: string | null }>;
 }

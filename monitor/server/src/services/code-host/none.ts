@@ -7,7 +7,7 @@ import type { Vcs } from '../../ports/vcs.ts';
 export function noneCodeHost(vcs: Vcs, repo: string | null, opts: { timeoutMs?: number } = {}): CodeHost {
   return {
     kind: 'none',
-    capabilities: { pullRequests: false },
+    capabilities: { pullRequests: false, review: false },
     async available() {
       return { ok: false, reason: 'Chưa cấu hình CODE_HOST=gh' };
     },
@@ -32,6 +32,9 @@ export function noneCodeHost(vcs: Vcs, repo: string | null, opts: { timeoutMs?: 
       throw new ServiceError('github', 'unsupported', 'Chưa cấu hình CODE_HOST=gh');
     },
     async pullRequestComments(): Promise<never> {
+      throw new ServiceError('github', 'unsupported', 'Chưa cấu hình CODE_HOST=gh');
+    },
+    async submitReview(): Promise<never> {
       throw new ServiceError('github', 'unsupported', 'Chưa cấu hình CODE_HOST=gh');
     },
   };

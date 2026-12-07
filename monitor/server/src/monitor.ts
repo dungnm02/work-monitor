@@ -165,6 +165,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
         c.running = runner.isRunning(c.key);
         c.hasLog = runner.hasLog(c.key, c.cwd);
         c.hasPatch = c.type === 'review' && runner.hasPatch(c.key);
+        c.hasComments = c.type === 'review' && runner.hasComments(c.key);
         // A Done review needs no more rounds: drop its read-only worktree (docs/13 §5.1c). Best effort, logged.
         // Never while its agent still runs: the run's cwd is that worktree.
         if (c.type === 'review' && c.statusCategory === 'done' && !runner.isRunning(c.key)) runner.removeReviewWorktree(c.key);
