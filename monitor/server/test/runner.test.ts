@@ -752,6 +752,19 @@ function prReviewFixture(key: string, branch: string) {
   return { ...ctx, host, start, waitEnds, work, logOf };
 }
 
+test('peer PR review: the prompt asks for tour.json; a new run drops the stale tour files', async () => {
+  const f = prReviewFixture('ABC-146', 'feature/ABC-146-pr');
+  await f.start();
+  await f.waitEnds(1);
+  assert.match(fs.readFileSync(path.join(f.work(), 'prompt.txt'), 'utf8'), /PR tour: also write \.agent-work\/ABC-146\/tour\.json/);
+  fs.writeFileSync(path.join(f.work(), 'tour.json'), '{}');
+  fs.writeFileSync(path.join(f.work(), 'tour-state.json'), '{}');
+  await f.start('force');
+  await f.waitEnds(2);
+  assert.equal(fs.existsSync(path.join(f.work(), 'tour.json')), false, 'the stale tour is gone');
+  assert.equal(fs.existsSync(path.join(f.work(), 'tour-state.json')), false, 'the stale marks are gone');
+});
+
 test('re-review from a PR: the second diff holds only the new commits, with the old findings', async () => {
   const f = prReviewFixture('ABC-140', 'feature/ABC-140-pr');
   const first = await f.start();

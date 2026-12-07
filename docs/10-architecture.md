@@ -301,6 +301,7 @@ Mỗi SKILL.md có mục `## Report status (Work Monitor)`. Skill ghi thêm mộ
 | state | `GET /api/state`, `GET /api/stream` (SSE) |
 | runs | `POST /api/run`, `POST /api/cancel`, `GET /api/log`, `GET /api/diff`, `POST /api/open-editor` |
 | docs | `GET /api/doc`, `GET /api/doc/versions`, `GET /api/doc/diff` |
+| tour | `GET /api/review/tour`, `POST /api/review/tour` (PR tour của review code, docs/13 §5.4 A) |
 | jira | `POST /api/refresh`, `POST /api/move`, `POST /api/wait`, `POST /api/transition`, `POST /api/worklog`, `GET /api/worklog-draft`, `GET /api/worklog-day` |
 | agents | `GET/POST /api/agents`, `GET/POST /api/skill` |
 | khác | `POST /api/context/refresh`, `POST /api/days-off`, `GET /api/report`, `GET /api/pr-branches` |

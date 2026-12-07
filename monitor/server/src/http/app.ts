@@ -11,6 +11,7 @@ import { prBranchRoutes } from '../routes/pr-branches.ts';
 import { reportRoutes } from '../routes/report.ts';
 import { runRoutes } from '../routes/runs.ts';
 import { stateRoutes } from '../routes/state.ts';
+import { tourRoutes } from '../routes/tour.ts';
 import { readBody } from './body.ts';
 import { allowedOrigins, isAllowedHost, isAllowedPost } from './security.ts';
 import { staticRoutes } from './static.ts';
@@ -21,6 +22,7 @@ const routes: Route[] = [
   ...stateRoutes,
   ...reportRoutes,
   ...docsRoutes,
+  ...tourRoutes,
   ...agentRoutes,
   ...prBranchRoutes,
   ...contextRoutes,

@@ -724,6 +724,52 @@ test('review cards: hasPatch marks a peer-review patch, /api/diff serves it, a f
   assert.equal((await card('ABC-201')).running, false);
 });
 
+test('review tour: hasTour, GET answers 404 / 422 / 200, POST keeps the marks of a known group and hunk only', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q', repo]);
+  const sprint = path.join(tmp, 'sprint.json');
+  const issue = (key: string, summary: string, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: { name: 'Sprint tour', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
+    issues: [
+      issue('ABC-200', 'Review Bộ lọc'),
+      issue('ABC-201', 'Review implementation Bộ lọc', { subtask: true, parentKey: 'ABC-200', description: '*What needs to be done:* Review bộ lọc.\n*Why it must be done:* Kiểm tra trước khi merge.\n*PR:* https://github.com/acme/app/pull/7' }),
+    ],
+  }));
+  const work = path.join(repo, '.agent-work', 'ABC-201');
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'diff.patch'), 'diff --git a/src.js b/src.js\n--- a/src.js\n+++ b/src.js\n@@ -1 +1 @@\n-a\n+b\n');
+  const events = path.join(tmp, 'events.jsonl');
+  const { base, post, card } = await startMock(t, events, { JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json') });
+  const getTour = () => fetch(`${base}/api/review/tour?key=ABC-201`);
+
+  assert.equal((await card('ABC-201')).hasTour, false);
+  assert.equal((await getTour()).status, 404, 'no tour.json yet');
+  fs.writeFileSync(path.join(work, 'tour.json'), '{not json');
+  assert.equal((await card('ABC-201')).hasTour, true);
+  assert.equal((await getTour()).status, 422, 'a tour that does not parse');
+
+  fs.writeFileSync(path.join(work, 'tour.json'), JSON.stringify({ purpose: 'Lọc đơn', groups: [{ id: 'g1', title: 'Logic', order: 1, hunks: [{ file: 'src.js', newStart: 1, label: 'red', reason: 'state' }] }] }));
+  const got = await getTour();
+  assert.equal(got.status, 200);
+  const body = await got.json();
+  assert.equal(body.tour.groups[0].id, 'g1');
+  assert.deepEqual(body.state, { understood: [], raised: [] });
+
+  const [okCode, ok] = await post('/api/review/tour', { key: 'ABC-201', understood: { group: 'g1', value: true } });
+  assert.equal(okCode, 200);
+  assert.deepEqual(ok.state.understood, ['g1']);
+  const [raiseCode, raised] = await post('/api/review/tour', { key: 'ABC-201', raise: { hunk: 'src.js:1', value: true } });
+  assert.equal(raiseCode, 200);
+  assert.deepEqual(raised.state, { understood: ['g1'], raised: ['src.js:1'] }, 'the earlier mark stays');
+  assert.equal((await post('/api/review/tour', { key: 'ABC-201', understood: { group: 'nope', value: true } }))[0], 400);
+  assert.equal((await post('/api/review/tour', { key: 'ABC-201', raise: { hunk: 'other.js:9', value: true } }))[0], 400);
+  assert.equal((await post('/api/review/tour', { key: 'ABC-201' }))[0], 400, 'nothing to update');
+  assert.deepEqual((await (await getTour()).json()).state, { understood: ['g1'], raised: ['src.js:1'] }, 'the state is on disk');
+});
+
 test('transition: partial failure is 200 ok:false with per-item results; the agent adapter queues (WM-26)', async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-'));
   const events = path.join(tmp, 'events.jsonl');
