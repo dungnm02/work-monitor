@@ -309,12 +309,14 @@ const TABS_OF_CARD = { docs: [{ label: 'analysis.md', file: 'analysis.md' }], ha
 const PLAIN_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: false };
 
 // The drawer's tabs are plain buttons labelled by the view they open; the selected one has aria-current="page".
-const TAB_LABELS = ['Tổng quan', 'Tài liệu', 'Tiến độ', 'Diff', 'Giờ'];
+const TAB_LABELS = ['Tổng quan', 'Tài liệu', 'Tiến độ', 'Diff', 'Comment', 'Giờ'];
 function tabButtons(): HTMLElement[] {
   return screen.queryAllByRole('button').filter((button) => TAB_LABELS.includes(button.textContent ?? ''));
 }
 // A peer-review card: its patch lives in the runner repo, so it has no worktree.
 const PATCH_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: true };
+// A review card that also has suggested comments: its Comment tab follows Diff.
+const COMMENTS_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: true, hasComments: true };
 
 describe('card drawer', () => {
   afterEach(() => {
@@ -346,6 +348,14 @@ describe('card drawer', () => {
 
     await screen.findByRole('button', { name: 'Giờ' });
     expect(tabButtons().map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Diff', 'Giờ']);
+  });
+
+  it('a review card with suggested comments shows Comment after Diff', async () => {
+    renderDrawer([COMMENTS_CARD]);
+    fireEvent.click(screen.getByText('mở thẻ'));
+
+    await screen.findByRole('button', { name: 'Giờ' });
+    expect(tabButtons().map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Diff', 'Comment', 'Giờ']);
   });
 
   it('the header shows the card key and title', async () => {
