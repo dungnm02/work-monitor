@@ -81,6 +81,62 @@ fs.writeFileSync(path.join(wt, 'package-lock.json'), `{\n  "lockfileVersion": 3,
 fs.writeFileSync(path.join(wt, 'src', 'app.ts'), 'export const greet = (name: string) => "Xin chào " + name;\n');
 fs.writeFileSync(path.join(wt, 'src', 'filter.ts'), 'export const active = (xs: { done: boolean }[]) => xs.filter((x) => !x.done);\n');
 
+// ABC-112's review work dir under the runner's worktree root: its diff.patch wins over the repo's (review-flow.spec writes
+// that one too, with the same theme hunk). It holds the PR tour (docs/13 §5.4 A) and the suggested comments (§5.1b).
+const reviewWork = path.join(root, 'repo-worktrees', 'review-ABC-112', '.agent-work', 'ABC-112');
+fs.mkdirSync(reviewWork, { recursive: true });
+fs.writeFileSync(
+  path.join(reviewWork, 'diff.patch'),
+  [
+    'diff --git a/src/app.ts b/src/app.ts',
+    '--- a/src/app.ts',
+    '+++ b/src/app.ts',
+    '@@ -1 +1 @@',
+    "-export const theme = 'light';",
+    "+export const theme = 'dark';",
+    'diff --git a/src/filter.ts b/src/filter.ts',
+    '--- a/src/filter.ts',
+    '+++ b/src/filter.ts',
+    '@@ -1 +1 @@',
+    '-export const active = (xs) => xs;',
+    '+export const active = (xs: { done: boolean }[]) => xs.filter((x) => !x.done);',
+    '',
+  ].join('\n'),
+);
+fs.writeFileSync(
+  path.join(reviewWork, 'tour.json'),
+  JSON.stringify({
+    purpose: 'Thêm theme tối và lọc việc chưa xong',
+    groups: [
+      {
+        id: 'theme',
+        title: 'Đổi theme',
+        order: 1,
+        why: 'Theme được đặt cứng thành dark',
+        hunks: [{ file: 'src/app.ts', newStart: 1, label: 'red', reason: 'Giá trị theme đổi cho cả app' }],
+      },
+      {
+        id: 'filter',
+        title: 'Lọc việc chưa xong',
+        order: 2,
+        why: 'Chỉ đổi kiểu tham số',
+        hunks: [{ file: 'src/filter.ts', newStart: 1, label: 'green', reason: 'Đổi kiểu, không đổi logic' }],
+      },
+    ],
+  }),
+);
+fs.writeFileSync(
+  path.join(reviewWork, 'suggested-comments.json'),
+  JSON.stringify({
+    event: 'COMMENT',
+    summary: 'Hai điểm cần xem',
+    comments: [
+      { id: 'c1', path: 'src/app.ts', line: 1, severity: 'Major', body: 'Theme đang cố định dark, người dùng không đổi được.' },
+      { id: 'c2', path: 'src/filter.ts', line: 1, severity: 'Nit', body: 'Có thể đặt tên kiểu tham số.' },
+    ],
+  }),
+);
+
 const bin = path.join(dir, 'fakebin');
 fs.mkdirSync(bin, { recursive: true });
 fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "fake claude: run accepted"\nexit 0\n', { mode: 0o755 });
