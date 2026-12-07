@@ -697,6 +697,9 @@ test('history: manual edits and numbered run commits with action, target and sta
   const work = path.join(repo, '.agent-work', 'ABC-130');
   const waitEnds = async (n: number) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
   const subjects = () => git(work, 'log', '--format=%s').split('\n');
+  // A hand edit of a version file: the pre-run commit only happens when there is something to commit.
+  fs.mkdirSync(work, { recursive: true });
+  fs.writeFileSync(path.join(work, 'design.md'), 'hand edit\n');
   await runner.start({ key: 'ABC-130', title: 'x', action: 'analyze' });
   await waitEnds(1);
   assert.ok(subjects().includes('manual edits'), 'pre-run state committed');

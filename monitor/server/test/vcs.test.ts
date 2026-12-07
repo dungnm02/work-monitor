@@ -17,7 +17,7 @@ const write = (dir: string, file: string, text: string) => {
   fs.writeFileSync(path.join(dir, file), text);
 };
 
-// Three versions of design.md: the first commit also brings .gitignore.
+// Three versions of design.md.
 function seed() {
   const dir = tmp();
   ensureRepo(dir);
@@ -30,21 +30,34 @@ function seed() {
   return { dir, v1, v2, v3 };
 }
 
-test('ensureRepo: creates the repo, the .gitignore and the local identity; a second call returns false', () => {
+test('ensureRepo: creates the repo and the local identity, but no .gitignore; a second call returns false', () => {
   const dir = tmp();
   assert.equal(ensureRepo(dir), true);
   assert.ok(fs.existsSync(path.join(dir, '.git')));
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl', 'progress.jsonl']);
+  assert.equal(fs.existsSync(path.join(dir, '.gitignore')), false, 'Gemini would skip the files a .gitignore hides');
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   assert.equal(git(dir, 'config', 'user.email'), 'work-monitor');
   assert.equal(ensureRepo(dir), false);
 });
 
-test('ensureRepo: an existing .gitignore keeps its own lines and gets only the missing ones', () => {
+test('ensureRepo: an old board .gitignore is removed, and the next commit records the deletion', () => {
   const dir = tmp();
-  write(dir, '.gitignore', 'node_modules/\nruns/');
   ensureRepo(dir);
-  assert.deepEqual(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8').trim().split(/\r?\n/), ['node_modules/', 'runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl', 'progress.jsonl']);
+  write(dir, '.gitignore', 'runs/\ncontext/\ndiff.patch\nchanges/\n.git.broken-*\nsessions.json\nstatus.jsonl\nprogress.jsonl\n');
+  git(dir, 'add', '-f', '.gitignore');
+  git(dir, 'commit', '-q', '-m', 'old board ignore');
+  ensureRepo(dir);
+  assert.equal(fs.existsSync(path.join(dir, '.gitignore')), false);
+  write(dir, 'a.md', 'a\n');
+  commitAll(dir, 'manual edits');
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n'), ['a.md']);
+});
+
+test('ensureRepo: an old .gitignore keeps the lines a human added and loses only the board lines', () => {
+  const dir = tmp();
+  write(dir, '.gitignore', 'node_modules/\nruns/\ndiff.patch\n');
+  ensureRepo(dir);
+  assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), 'node_modules/\n');
 });
 
 test('ensureRepo: a .git file pointing to an outer repo is replaced, and the outer repo is untouched', () => {
@@ -87,7 +100,7 @@ test('ensureRepo: a .git file with garbage is repaired too', () => {
   assert.equal(git(dir, 'config', 'user.name'), 'work-monitor');
   write(dir, 'a.md', 'a\n');
   commitAll(dir, 'manual edits');
-  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort(), ['.gitignore', 'a.md'], 'the renamed .git file is ignored');
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort(), ['a.md'], 'the renamed .git file is ignored');
 });
 
 test('ensureRepo: a lock file in a healthy repo is not corruption, so nothing is renamed', () => {
@@ -101,12 +114,13 @@ test('ensureRepo: a lock file in a healthy repo is not corruption, so nothing is
 test('commitAll: sha on a change, null when nothing changed, ignored files never count', () => {
   const dir = tmp();
   ensureRepo(dir);
+  write(dir, 'a.md', 'a\n');
   const first = commitAll(dir, 'manual edits');
   assert.match(String(first), /^[0-9a-f]{40}$/);
   assert.equal(commitAll(dir, 'manual edits'), null);
   write(dir, 'runs/run.log', 'log\n');
   assert.equal(commitAll(dir, 'only ignored'), null);
-  write(dir, 'a.md', 'a\n');
+  write(dir, 'b.md', 'b\n');
   const second = commitAll(dir, 'run 1 · design');
   assert.match(String(second), /^[0-9a-f]{40}$/);
   assert.notEqual(second, first);
@@ -120,7 +134,32 @@ test('commitAll: runner bookkeeping (sessions.json, status.jsonl, progress.jsonl
   write(dir, 'progress.jsonl', '{"step":1,"of":2,"label":"x"}\n');
   write(dir, 'a.md', 'a\n');
   commitAll(dir, 'run 1 · analyze');
-  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort(), ['.gitignore', 'a.md']);
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').sort(), ['a.md']);
+});
+
+test('commitAll: review click-state files and output folders at any depth are never committed; a doc still is', () => {
+  const dir = tmp();
+  ensureRepo(dir);
+  for (const file of ['tour-state.json', 'blind.json', 'compare.json', 'verify.json', 'submitted-review.json', 'diff.patch', 'sub/diff.patch', 'changes/a.md.diff', 'context/x.md', 'sub/runs/y.log', '.git.broken-1/HEAD']) {
+    write(dir, file, '{}\n');
+  }
+  assert.equal(commitAll(dir, 'only excluded files'), null, 'a tree with only excluded files makes no commit');
+  write(dir, 'design.md', 'v1\n');
+  assert.match(String(commitAll(dir, 'manual edits')), /^[0-9a-f]{40}$/);
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n'), ['design.md']);
+});
+
+test('commitAll: a repo that tracked review click-state files stops tracking them', () => {
+  const dir = tmp();
+  ensureRepo(dir);
+  write(dir, 'tour-state.json', '{}\n');
+  git(dir, 'add', '-f', 'tour-state.json');
+  git(dir, 'commit', '-q', '-m', 'old click state');
+  write(dir, 'tour-state.json', '{"raised":["h1"]}\n');
+  write(dir, 'a.md', 'a\n');
+  commitAll(dir, 'run 2 · review');
+  assert.deepEqual(git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n'), ['a.md']);
+  assert.ok(fs.existsSync(path.join(dir, 'tour-state.json')), 'the file stays on disk');
 });
 
 test('commitAll: a repo that already tracked status.jsonl stops tracking it', () => {
@@ -130,6 +169,7 @@ test('commitAll: a repo that already tracked status.jsonl stops tracking it', ()
   git(dir, 'add', '-f', 'status.jsonl');
   git(dir, 'commit', '-q', '-m', 'old run');
   write(dir, 'status.jsonl', '{}\n{}\n');
+  write(dir, 'a.md', 'a\n');
   commitAll(dir, 'run 2 · design');
   assert.ok(!git(dir, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').includes('status.jsonl'));
   assert.ok(fs.existsSync(path.join(dir, 'status.jsonl')), 'the file stays on disk');
@@ -235,7 +275,7 @@ test('archive: .git and tracked files move, ignored and untracked files stay beh
   assert.equal(git(dest, 'rev-parse', 'HEAD'), v3);
   // checkout-index applies core.autocrlf on Windows: compare normalized text.
   assert.equal(fs.readFileSync(path.join(dest, 'design.md'), 'utf8').replace(/\r\n/g, '\n'), 'v3\n');
-  assert.equal(fs.readFileSync(path.join(dest, '.gitignore'), 'utf8').includes('runs/'), true);
+  assert.equal(fs.existsSync(path.join(dest, '.gitignore')), false, 'no board .gitignore to carry over');
   assert.equal(fs.existsSync(path.join(dest, 'notes.md')), false);
   assert.equal(fs.existsSync(path.join(dest, 'runs')), false);
   assert.deepEqual(show(dest, v3, 'design.md'), Buffer.from('v3\n'));

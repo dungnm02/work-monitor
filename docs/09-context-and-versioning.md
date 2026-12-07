@@ -58,7 +58,7 @@ Chuỗi bàn giao:
 - Mỗi lần chạy, runner commit hai lần:
   1. **Trước khi chạy**: commit mọi thay đổi đang có (bắt được chỉnh tay của người), message `manual edits` — bỏ qua nếu không có gì đổi.
   2. **Sau khi chạy**: message `run <n> · <action>[(<target>)] · <status>`, ví dụ `run 7 · review(design) · needs-fix`.
-- Không commit: `runs/` (log), `context/` (đã có cache riêng), `diff.patch`, `changes/` — ghi trong `.gitignore` của repo task.
+- Không commit: `runs/` (log), `context/` (đã có cache riêng), `diff.patch`, `changes/`, và các file bấm của review (`tour-state.json`, `blind.json`, `compare.json`, `verify.json`, `submitted-review.json`). Các đường dẫn này được loại bằng pathspec của git, **không** bằng `.gitignore`: Gemini CLI tôn trọng `.gitignore` mặc định (chưa kiểm chứng), nên sẽ bỏ qua đúng các file agent cần đọc (`changes/*.diff`, `diff.patch`, `context/`).
 - Phiên bản = commit chạm vào file đó. "v3" trên UI = commit thứ 3 chạm file đó (đếm từ cũ nhất).
 - Khi xoá worktree sau merge, runner chuyển repo task sang `~/.work-monitor/history/<KEY>/` để không mất lịch sử.
 

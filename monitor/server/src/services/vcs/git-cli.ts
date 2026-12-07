@@ -144,6 +144,16 @@ const SHA_RE = /^[0-9a-f]{7,40}$/;
 // .git.broken-*: a repaired .git is renamed inside the task dir; never commit its old object store.
 // sessions.json holds harness session ids; status.jsonl / progress.jsonl are runner bookkeeping: neither is a version.
 const HISTORY_IGNORE = ['runs/', 'context/', 'diff.patch', 'changes/', '.git.broken-*', 'sessions.json', 'status.jsonl', 'progress.jsonl'];
+// Review click-state files: they change on every click and are not versions. Same names as board/review-comments.ts
+// and board/tour.ts; this adapter may not import the board (architecture test).
+const REVIEW_STATE_FILES = ['tour-state.json', 'blind.json', 'compare.json', 'verify.json', 'submitted-review.json'];
+const HISTORY_EXCLUDED = [...HISTORY_IGNORE, ...REVIEW_STATE_FILES];
+// Excluded by pathspec, not by a .gitignore: Gemini's file tools obey .gitignore and would skip the files agents must read.
+// Each name is excluded at any depth, and a directory with everything under it.
+const HISTORY_EXCLUDE_PATHSPECS = HISTORY_EXCLUDED.flatMap((entry) => {
+  const name = entry.replace(/\/$/, '');
+  return [`:(exclude,glob)**/${name}`, `:(exclude,glob)**/${name}/**`];
+});
 
 // The task dir sits inside the FE repo's worktree: never let git walk up and commit there instead.
 const docGit = (dir: string, args: string[], opts: ExecFileSyncOptions = {}): string | Buffer => execFileSync('git', args, {
@@ -180,17 +190,21 @@ function corrupt(dir: string, stat: fs.Stats): boolean {
   }
 }
 
-// The task repo's .gitignore: keep lines a human added, add the runner's own folders.
-function ensureIgnore(dir: string): void {
+// Repos made while the board wrote a .gitignore here still have it: Gemini then skips the version files. Drop the
+// board's lines; a file that held only those is removed, and the next commitAll records the deletion.
+function dropOldIgnore(dir: string): void {
   const file = path.join(dir, '.gitignore');
-  let text = '';
+  let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
-  } catch { /* first run: no file yet */ }
+  } catch {
+    return; // no file: nothing to migrate
+  }
   const lines = text.split(/\r?\n/);
-  const missing = HISTORY_IGNORE.filter((line) => !lines.includes(line));
-  if (!missing.length) return;
-  fs.writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
+  const kept = lines.filter((line) => !HISTORY_IGNORE.includes(line));
+  if (kept.length === lines.length) return;
+  if (kept.every((line) => !line.trim())) fs.rmSync(file);
+  else fs.writeFileSync(file, kept.join('\n'));
 }
 
 // lstat, not existsSync: a dangling link named .git still has to be replaced.
@@ -216,7 +230,7 @@ function ensureRepo(dir: string): boolean | { recreated: true } {
     recreated = true;
   }
   if (created) docText(dir, ['init', '-q']);
-  ensureIgnore(dir);
+  dropOldIgnore(dir);
   docText(dir, ['config', 'user.name', 'work-monitor']);
   docText(dir, ['config', 'user.email', 'work-monitor']);
   return recreated ? { recreated: true } : created;
@@ -224,10 +238,10 @@ function ensureRepo(dir: string): boolean | { recreated: true } {
 
 // Commits every change; null when the tree was already clean (no empty commits).
 function commitAll(dir: string, message: string): string | null {
-  if (!docText(dir, ['status', '--porcelain']).trim()) return null;
-  // Repos made before these files were ignored still track them: drop them from the index once.
-  docText(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', 'sessions.json', 'status.jsonl', 'progress.jsonl']);
-  docText(dir, ['add', '-A']);
+  if (!docText(dir, ['status', '--porcelain', '--', '.', ...HISTORY_EXCLUDE_PATHSPECS]).trim()) return null;
+  // Repos made before these files were excluded still track them: drop them from the index once.
+  docText(dir, ['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', ...HISTORY_EXCLUDED]);
+  docText(dir, ['add', '-A', '--', '.', ...HISTORY_EXCLUDE_PATHSPECS]);
   docText(dir, ['commit', '-q', '-m', message]);
   return docText(dir, ['rev-parse', 'HEAD']).trim();
 }

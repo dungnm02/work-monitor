@@ -28,7 +28,7 @@ Copy các file sau vào thư mục gốc repo FE:
 | `.gemini/settings.json` | Trỏ Gemini CLI tới `AGENTS.md`. Repo đã có file này → chỉ gộp khoá `context.fileName` |
 | `scripts/run-agent.sh` | *(tuỳ chọn)* chạy skill headless trong CI / n8n |
 
-Thêm vào `.gitignore`:
+Thêm vào `.git/info/exclude` (không dùng `.gitignore`: Gemini CLI tôn trọng `.gitignore` mặc định, nên sẽ không đọc được lịch sử trong `.agent-work/`; chi tiết chưa kiểm chứng):
 
 ```
 .agent-work/
