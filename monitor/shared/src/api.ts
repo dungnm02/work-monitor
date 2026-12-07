@@ -92,7 +92,7 @@ export const ReviewSubmitBody = z.object({
   comments: z.array(z.unknown(), { error: INVALID_BODY }),
   dryRun: z.boolean({ error: INVALID_BODY }).optional(),
 }, { error: INVALID_BODY });
-const TOUR_REASON = 'Cập nhật tour không hợp lệ: cần understood hoặc raise';
+const TOUR_REASON = 'Cập nhật tour không hợp lệ: cần understood, raise hoặc cover';
 const TourFlag = z.object({ value: z.boolean({ error: TOUR_REASON }) }, { error: TOUR_REASON });
 
 // The reader's marks on a PR tour: a group "understood", a hunk raised from green to red (docs/13 §5.4 A).
@@ -100,7 +100,16 @@ export const TourBody = z.object({
   key: z.string({ error: KEY_REASON }),
   understood: TourFlag.extend({ group: z.string({ error: TOUR_REASON }) }).optional(),
   raise: TourFlag.extend({ hunk: z.string({ error: TOUR_REASON }) }).optional(),
-}, { error: KEY_REASON }).refine((b) => b.understood !== undefined || b.raise !== undefined, { error: TOUR_REASON });
+  // state null clears the hunk's mark (docs/13 §5.4 C).
+  cover: z.object({
+    hunk: z.string({ error: TOUR_REASON }),
+    state: z.enum(['human', 'accepted'], { error: TOUR_REASON }).nullable(),
+  }, { error: TOUR_REASON }).optional(),
+}, { error: KEY_REASON }).refine((b) => b.understood !== undefined || b.raise !== undefined || b.cover !== undefined, { error: TOUR_REASON });
+
+export const VerifyBody = z.object({
+  key: z.string({ error: KEY_REASON }),
+}, { error: KEY_REASON });
 
 export const AgentBody = z.object({
   name: z.string({ error: INVALID_BODY }),

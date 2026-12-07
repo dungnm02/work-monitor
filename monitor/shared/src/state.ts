@@ -167,6 +167,8 @@ export const CardSchema = z
     hasComments: z.boolean().optional(),
     // A review card whose .agent-work/<KEY>/tour.json exists (docs/13 §5.4 A).
     hasTour: z.boolean().optional(),
+    // A review card with a tour: its coverage line and whether every hunk is handled (docs/13 §5.4 C).
+    coverage: z.object({ line: z.string(), complete: z.boolean() }).optional(),
     resumable: z.array(z.string()).nullish(),
     suggest: z.string().nullish(),
     // Task context cache (server.js buildState): status of the last fetch for this key.

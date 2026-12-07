@@ -103,6 +103,7 @@ RUNNER_BASE_BRANCH=main
 RUNNER_HARNESS=claude             # ở nhà: claude (mặc định) · công ty: gemini
 # RUNNER_REVIEW_HARNESS=...       # mặc định = harness chính, phiên mới
 # RUNNER_AGENTS_FILE=...          # cài đặt ⚙ Agents, mặc định ~/.work-monitor/agents.json
+# RUNNER_VERIFY_CMD=...           # lệnh 🟢 verify trong worktree review, mặc định npm run verify
 # EDITOR_KIND=vscode                    # nút 📝 Editor: vscode | nvim | command
 # EDITOR_COMMAND=code --profile review  # chỉ khi EDITOR_KIND=command
 ```

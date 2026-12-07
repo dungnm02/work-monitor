@@ -4,6 +4,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
+import { type Verify } from '../board/coverage.ts';
 import { TOUR_FILE, TOUR_STATE_FILE } from '../board/tour.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { CodeHost, PullRequest, PullRequestComment } from '../ports/code-host.ts';
@@ -20,6 +21,7 @@ import { buildPrompt, formatDesignPage, formatImplementTask, formatPrComments, t
 import { parseProgress, type ProgressStep } from './progress.ts';
 import { readSessions, saveSession, savedSession, type Session } from './sessions.ts';
 import { usageLimit } from './usage.ts';
+import { VERIFY_FILE } from './tour-files.ts';
 import { copyContext, copyLocalFiles, diffExcludes, ensureWorktree, prBranch, worktreeDiff, worktreeDiffAsync, worktrees } from './worktree.ts';
 
 export { ACTIONS, KEY_RE, suggestAction, reviewTarget } from './actions.ts';
@@ -45,6 +47,7 @@ export interface RunnerConfig {
   opencodeAuto: boolean;
   silentMin: number;
   timeoutMin: number;
+  verifyCmd: string;
 }
 
 // What a harness command needs from an action; a sync Jira run passes only the sync fields.
@@ -98,6 +101,45 @@ function killTree(child: ChildProcess | null): void {
   if (!child) return;
   if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
   else child.kill();
+}
+
+// The 🟢 verify run of a PR review (docs/13 §5.4 C): one shell command in the review worktree, stdin closed.
+const VERIFY_TIMEOUT_MS = 10 * 60000;
+const VERIFY_TAIL_CHARS = 4000;
+
+// Kills the verify command's whole tree: cmd.exe and sh spawn children, so a plain kill can leave them running.
+function killVerifyTree(child: ChildProcess): void {
+  if (process.platform === 'win32') execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {});
+  else {
+    try { process.kill(-(child.pid as number), 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+  }
+}
+
+// Settles once, for an exit, the timeout or a spawn error: the tail is the last output, or the error message.
+function runVerifyCommand(command: string, cwd: string): Promise<{ code: number | null; tail: string; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    const child = spawn(command, { cwd, shell: true, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+    let tail = '';
+    let timedOut = false;
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    const settle = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ code, tail, timedOut });
+    };
+    const keep = (chunk: Buffer) => { tail = (tail + chunk).slice(-VERIFY_TAIL_CHARS); };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
+    child.on('error', (e) => { tail = e.message; settle(null); });
+    child.on('close', (code) => settle(code));
+    timer = setTimeout(() => {
+      timedOut = true;
+      killVerifyTree(child);
+      settle(null);
+    }, VERIFY_TIMEOUT_MS);
+  });
 }
 
 interface RunStatus {
@@ -652,6 +694,30 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     const dir = patchDir(key);
     return !!dir && fs.existsSync(path.join(dir, TOUR_FILE));
   }
+  // One verify run per review at a time: the route answers 409 while one runs (docs/13 §5.4 C).
+  const verifying = new Set<string>();
+  // The PR checkout of a review, or null when it does not exist: verify runs there.
+  function reviewWorktree(key: string): string | null {
+    if (!KEY_RE.test(key || '')) return null;
+    const dir = path.join(config.worktreeRoot, `review-${key}`);
+    return fs.existsSync(dir) ? dir : null;
+  }
+  // Runs verifyCmd in the review worktree and writes verify.json in the review's work dir; null without a worktree.
+  async function verifyReview(key: string): Promise<Verify | null> {
+    const dir = reviewWorktree(key);
+    const work = reviewDir(key);
+    if (!dir || !work) return null;
+    verifying.add(key);
+    try {
+      const { code, tail, timedOut } = await runVerifyCommand(config.verifyCmd, dir);
+      const verify: Verify = { ok: !timedOut && code === 0, code, command: config.verifyCmd, head: reviewedHead(key)?.sha ?? null, at: new Date().toISOString(), tail };
+      fs.mkdirSync(work, { recursive: true });
+      fs.writeFileSync(path.join(work, VERIFY_FILE), JSON.stringify(verify));
+      return verify;
+    } finally {
+      verifying.delete(key);
+    }
+  }
   // A Done review needs no more rounds: drop its read-only worktree (docs/13 §5.1c). Best effort, logged.
   function removeReviewWorktree(key: string): void {
     if (!KEY_RE.test(key || '')) return;
@@ -703,6 +769,8 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     patch,
     hasTour,
     patchDir,
+    verifyReview,
+    isVerifying: (key: string) => verifying.has(key),
     removeReviewWorktree,
     resumable,
     worktreeMap,

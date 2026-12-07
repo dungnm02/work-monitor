@@ -232,6 +232,8 @@ export function runnerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Runne
     // Silent for this many minutes -> the board warns (never kills). Hard timeout -> the run is killed.
     silentMin: positiveOr(env.RUNNER_SILENT_MIN, 10),
     timeoutMin: positiveOr(env.RUNNER_TIMEOUT_MIN, 60),
+    // The 🟢 verify command of a PR review (docs/13 §5.4 C), run through the shell in the review worktree.
+    verifyCmd: env.RUNNER_VERIFY_CMD || 'npm run verify',
   };
 }
 

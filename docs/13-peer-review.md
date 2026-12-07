@@ -1,6 +1,6 @@
 # 13 — Luồng peer-review và mẫu description sub-task
 
-**Trạng thái:** đã duyệt 2026-12-06. R0, R1, R2, R3, R3b, R3c, R4, R5, R6 (server) xong; R3c UI và R6 UI đang làm. Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
+**Trạng thái:** đã duyệt 2026-12-06. R0–R6 xong (R3c, R6 cả server và UI); R7 server xong, UI đang làm; R8 đang làm. Dựa trên các port ở docs/11 (IssueTracker, DocSource, CodeHost, Vcs).
 
 ## 1. Bối cảnh
 
