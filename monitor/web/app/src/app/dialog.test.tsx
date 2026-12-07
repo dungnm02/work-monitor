@@ -305,11 +305,11 @@ function OpenCard() {
   );
 }
 
-const TABS_OF_CARD = { docs: [{ label: 'analysis.md', file: 'analysis.md' }], hasLog: true, worktree: true };
+const TABS_OF_CARD = { docs: [{ label: 'analysis.md', file: 'analysis.md' }], hasLog: true, worktree: true, hasTour: true };
 const PLAIN_CARD = { docs: [], hasLog: false, worktree: false, hasPatch: false };
 
 // The drawer's tabs are plain buttons labelled by the view they open; the selected one has aria-current="page".
-const TAB_LABELS = ['Tổng quan', 'Tài liệu', 'Tiến độ', 'Diff', 'Comment', 'Giờ'];
+const TAB_LABELS = ['Tổng quan', 'Tài liệu', 'Tiến độ', 'Diff', 'Tour', 'Comment', 'Giờ'];
 function tabButtons(): HTMLElement[] {
   return screen.queryAllByRole('button').filter((button) => TAB_LABELS.includes(button.textContent ?? ''));
 }
@@ -324,12 +324,12 @@ describe('card drawer', () => {
     localStorage.clear();
   });
 
-  it('shows the tabs the card has: Tổng quan and Giờ, plus Tài liệu, Tiến độ and Diff when it has them', async () => {
+  it('shows the tabs the card has: Tổng quan and Giờ, plus Tài liệu, Tiến độ, Diff and Tour when it has them', async () => {
     renderDrawer([TABS_OF_CARD]);
     fireEvent.click(screen.getByText('mở thẻ'));
 
     await screen.findByRole('button', { name: 'Giờ' });
-    expect(tabButtons().map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Tài liệu', 'Tiến độ', 'Diff', 'Giờ']);
+    expect(tabButtons().map((tab) => tab.textContent)).toEqual(['Tổng quan', 'Tài liệu', 'Tiến độ', 'Diff', 'Tour', 'Giờ']);
     expect(screen.getByRole('button', { name: 'Tổng quan' })).toHaveAttribute('aria-current', 'page');
     expect(await screen.findByText('tổng quan ABC-101')).toBeInTheDocument();
   });
