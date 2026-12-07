@@ -26,6 +26,7 @@ export type DialogRequest =
   | { kind: 'log'; key: string }
   | { kind: 'progress'; key: string }
   | { kind: 'diff'; key: string }
+  | { kind: 'tour'; key: string }
   | { kind: 'report' }
   | { kind: 'worklog'; key: string; date?: string }
   | { kind: 'transition'; key: string }
@@ -42,6 +43,7 @@ const TITLES: Record<DialogKind, string> = {
   log: 'Log',
   progress: 'Tiến độ',
   diff: 'Diff',
+  tour: 'Tour',
   report: 'Báo cáo',
   worklog: 'Log giờ',
   transition: 'Cập nhật trạng thái sub-task',
@@ -78,6 +80,7 @@ const DIALOGS: { [K in DialogKind]: ComponentType<DialogProps<K>> } = {
   log: lazy(() => import('../features/log').then((m) => ({ default: m.LogDialog }))),
   progress: lazy(() => import('../features/progress').then((m) => ({ default: m.ProgressDialog }))),
   diff: lazy(() => import('../features/diff').then((m) => ({ default: m.DiffDialog }))),
+  tour: lazy(() => import('../features/tour').then((m) => ({ default: m.TourDialog }))),
   report: lazy(() => import('../features/report').then((m) => ({ default: m.ReportDialog }))),
   worklog: lazy(() => import('../features/worklog').then((m) => ({ default: m.WorklogDialog }))),
   transition: lazy(() => import('../features/transition').then((m) => ({ default: m.TransitionDialog }))),
@@ -191,6 +194,7 @@ function drawerTabs(key: string, card: Card | undefined): DrawerTab[] {
   if (file) tabs.push({ kind: 'doc', label: 'Tài liệu', request: { kind: 'doc', key, file } });
   if (card?.running || card?.lastRun || card?.hasLog) tabs.push({ kind: 'progress', label: 'Tiến độ', request: { kind: 'progress', key } });
   if (card?.worktree || card?.hasPatch) tabs.push({ kind: 'diff', label: 'Diff', request: { kind: 'diff', key } });
+  if (card?.hasTour) tabs.push({ kind: 'tour', label: 'Tour', request: { kind: 'tour', key } });
   tabs.push({ kind: 'worklog', label: 'Giờ', request: { kind: 'worklog', key } });
   return tabs;
 }
