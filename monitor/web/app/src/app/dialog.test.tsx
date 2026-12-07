@@ -449,4 +449,20 @@ describe('card drawer', () => {
     expect(await screen.findByRole('button', { name: 'Thu nhỏ' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('dialog').className).toContain('inset-3');
   });
+
+  it('opening a doc starts its download at once, before the doc dialog mounts', async () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <DialogProvider>
+          <Harness />
+          <DialogHost />
+        </DialogProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'mở doc' }));
+
+    await waitFor(() => expect(client.isFetching({ queryKey: ['doc', 'ABC-1', 'analysis.md'] })).toBe(1));
+  });
 });

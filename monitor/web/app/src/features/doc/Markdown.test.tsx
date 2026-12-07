@@ -212,7 +212,7 @@ describe('Markdown', () => {
 });
 
 describe('Markdown in sections', () => {
-  // 40 sections of about 1 KB: the first paint holds about 16 KB of them.
+  // 40 sections of about 1 KB: the first paint holds about 2 KB of them.
   const big = Array.from({ length: 40 }, (_, i) => `## Mục ${i}\n\nSECTION_${i} ${'x'.repeat(1000)}\n`).join('\n');
 
   beforeEach(() => {

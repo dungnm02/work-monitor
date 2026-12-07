@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
+import { QueryClientContext } from '@tanstack/react-query';
 import type { Card } from '@work-monitor/shared';
 import {
   Component,
@@ -14,6 +15,7 @@ import {
   useState,
 } from 'react';
 import { useBoardCard } from '../features/card/useBoardCard';
+import { docQuery } from '../features/doc/query';
 import { CloseButton } from './CloseButton';
 import { BTN_GHOST, BTN_SECONDARY, OVERLAY } from './ui';
 
@@ -128,18 +130,22 @@ function triggerOf(active: Element | null): HTMLElement | null {
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<DialogRequest | null>(null);
   const focus = useRef<FocusMemory>({ trigger: null, tabSwitch: false });
+  // Optional: the test helper WithDialogs renders the provider without a query client; the app always has one.
+  const queryClient = useContext(QueryClientContext);
   const actions = useMemo<DialogActions>(
     () => ({
       open: (request) => {
         const active = document.activeElement;
         const insideDialog = active instanceof HTMLElement && active.closest('[role="dialog"]') !== null;
         focus.current = { trigger: insideDialog ? focus.current.trigger : triggerOf(active), tabSwitch: insideDialog };
+        // The doc text starts downloading with the click, so the dialog does not wait for it after it mounts.
+        if (request.kind === 'doc') void queryClient?.prefetchQuery(docQuery(request.key, request.file));
         setCurrent(request);
       },
       // Closing shows the request the dialog was opened from, if any.
       close: () => setCurrent((prev) => (prev && 'back' in prev ? (prev.back ?? null) : null)),
     }),
-    [],
+    [queryClient],
   );
   return (
     <DialogActionsContext.Provider value={actions}>

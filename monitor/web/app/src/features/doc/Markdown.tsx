@@ -125,9 +125,10 @@ function sectionComponents(ids: string[]) {
   };
 }
 
-// Long docs render in pieces: the first ~8 KB at once, then ~16 KB per idle callback, so the first paint stays
+// Long docs render in pieces: the first ~2 KB at once, then ~16 KB per idle callback, so the first paint stays
 // short. Each section is its own memoised Streamdown, so sections already shown are not re-rendered.
-const FIRST_BYTES = 8 * 1024;
+// Kept small: at CPU x6 a 8 KB first batch took ~320 ms of the cold open.
+const FIRST_BYTES = 2 * 1024;
 const BATCH_BYTES = 16 * 1024;
 
 // End index (exclusive) of the sections from `from` that together reach `budget` characters. Always at least one.
