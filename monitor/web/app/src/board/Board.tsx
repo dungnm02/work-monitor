@@ -40,6 +40,12 @@ function useStableCards(cards: Card[]): Card[] {
   }, [cards]);
 }
 
+// Risk queue (docs/13 §5.4 R8): cards with a risk come first, the most red hunks first; the rest keep their order.
+function riskFirst(a: Card, b: Card): number {
+  if (!a.risk || !b.risk) return Number(!!b.risk) - Number(!!a.risk);
+  return b.risk.red - a.risk.red || b.risk.hunks - a.risk.hunks;
+}
+
 // A folded column is only 56 px wide: drop on what the pointer is over, not on the card's rectangle, or the rail loses.
 const collide: CollisionDetection = (args) => {
   const hits = pointerWithin(args);
@@ -57,7 +63,7 @@ export function Board({ state }: { state: BoardState }) {
   };
   // An empty column folds to a rail; so does Xong unless it is expanded.
   const columns = state.columns.map((col) => {
-    const colCards = cards.filter((c) => c.column === col);
+    const colCards = cards.filter((c) => c.column === col).sort(riskFirst);
     const rail = col === 'done' ? !doneOpen : colCards.length === 0;
     return { col, colCards, rail };
   });

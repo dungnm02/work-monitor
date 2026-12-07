@@ -36,6 +36,11 @@ describe('Card', () => {
     expect(screen.getByText(`Review ${reviewKind}`)).toBeInTheDocument();
   });
 
+  it('shows the risk chip of a review card with its red hunks and minutes', () => {
+    renderCard({ ...abc101(), type: 'review', risk: { red: 2, hunks: 5, minutes: 20 } });
+    expect(screen.getByRole('img', { name: 'Rủi ro: 2 hunk đỏ trên 5, ước lượng 20 phút' })).toHaveTextContent('🔴 2 · ~20m');
+  });
+
   const missing = [
     { issue: 'ABC-108', label: 'Design', url: 'https://jira.example/browse/ABC-108', items: [{ field: 'design', level: 'warn' as const, reason: 'Thiếu Design (link Confluence)' }] },
     { issue: 'ABC-112', label: 'Review Implement — ABC-095 Dark mode', url: 'https://jira.example/browse/ABC-112', items: [{ field: 'pr', level: 'block' as const, reason: 'Thiếu PR (link pull request)' }] },

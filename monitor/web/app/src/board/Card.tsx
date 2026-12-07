@@ -83,6 +83,15 @@ function CardBody({ card }: { card: CardData }) {
         {card.type === 'review' && (
           <span className={`${CHIP} bg-others text-others-ink`}>{card.reviewKind ? `Review ${card.reviewKind}` : 'Review'}</span>
         )}
+        {card.risk && (
+          <span
+            role="img"
+            aria-label={`Rủi ro: ${card.risk.red} hunk đỏ trên ${card.risk.hunks}, ước lượng ${card.risk.minutes} phút`}
+            className={`${CHIP} bg-danger-soft text-danger`}
+          >
+            {`🔴 ${card.risk.red} · ~${card.risk.minutes}m`}
+          </span>
+        )}
         {card.waiting && (
           <span className={`${CHIP} bg-others text-others-ink`} title={card.waiting.reason}>
             <Clock className="h-3.5 w-3.5" />
