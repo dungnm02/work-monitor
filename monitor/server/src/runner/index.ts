@@ -7,13 +7,14 @@ import { agentSettings, readAgents, settingsOf } from '../agents/agents.ts';
 import type { AgentCliRegistry, AgentRunRequest, SpawnSpec, ToolGrant } from '../ports/agent-cli.ts';
 import type { CodeHost, PullRequest, PullRequestComment } from '../ports/code-host.ts';
 import { SUBMITTED_REVIEW_FILE, SUGGESTED_COMMENTS_FILE, WRONG_FINDINGS_FILE } from '../board/review-comments.ts';
+import type { DocSource } from '../ports/doc-source.ts';
 import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
 import { failureOf } from './failure.ts';
 import { historyBefore } from './history.ts';
-import { buildPrompt, formatImplementTask, formatPrComments, type ImplementTask, type PeerPrompt } from './prompt.ts';
+import { buildPrompt, formatDesignPage, formatImplementTask, formatPrComments, type ImplementTask, type PeerPrompt } from './prompt.ts';
 import { parseProgress, type ProgressStep } from './progress.ts';
 import { readSessions, saveSession, savedSession, type Session } from './sessions.ts';
 import { usageLimit } from './usage.ts';
@@ -145,6 +146,9 @@ function readStatus(dir: string, key: string, sinceMs: number): RunStatus {
   }
 }
 
+// A peer design review's input, relative to .agent-work/<KEY>/ (docs/13 §5.2).
+const DESIGN_PAGE_INPUT = 'context/design-page.md';
+
 export interface CreateRunnerOptions {
   config: RunnerConfig;
   agents: AgentCliRegistry;
@@ -152,6 +156,8 @@ export interface CreateRunnerOptions {
   editor: Editor;
   // CODE_HOST=gh: a peer code review reads the PR link instead of a hand-typed branch. Absent = the none fallback.
   codeHost?: CodeHost | null;
+  // The Confluence page a peer design review reads (docs/13 §5.2). Absent = no design page can be read.
+  docSource?: DocSource | null;
   appendEvent: (ev: Record<string, unknown>) => void;
   onChange?: () => void;
   commandFor?: CommandFor;
@@ -175,6 +181,8 @@ interface StartOptions {
   pr?: string | null;
   review?: { what?: string | null; why?: string | null } | null;
   implement?: ImplementTask | null;
+  // The design review's Confluence link (docs/13 §5.2), read from the review card by the caller.
+  designUrl?: string | null;
   // Description warnings from the board (docs/13 §3): the first lines of the run log.
   warnings?: string[];
 }
@@ -198,7 +206,7 @@ interface RunState {
 }
 
 
-export function createRunner({ config, agents, vcs, editor, codeHost = null, appendEvent, onChange = () => {}, commandFor, typicalMsFor = () => null, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
+export function createRunner({ config, agents, vcs, editor, codeHost = null, docSource = null, appendEvent, onChange = () => {}, commandFor, typicalMsFor = () => null, trackerAccess = { via: 'none' }, now = () => Date.now() }: CreateRunnerOptions) {
   const command = commandFor ?? harnessCommand.bind(null, agents);
   const runs = new Map<string, RunState>(); // key -> { child, action, harness, startedAt, log, canceled, timedOut, lastOutputAt }
   const lastLog = new Map<string, string>(); // key -> log path of the latest run
@@ -222,7 +230,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     run.steps = parseProgress(text, run.seen, new Date(t).toISOString());
   }
 
-  async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch, warnings = [], pr = null, review = null, implement = null }: StartOptions) {
+  async function start({ key, title, action: actionId, note, session, target, mode = 'self', branch, warnings = [], pr = null, review = null, implement = null, designUrl = null }: StartOptions) {
     if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
     const known = ACTIONS[actionId];
     if (!known) throw new Error(`Hành động không có trong danh sách cho phép: ${actionId}`);
@@ -231,6 +239,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     if (!agent.enabled) throw new Error(`Agent ${action.skill} đang tắt — bật lại trong ⚙ Agents`);
     const isPeer = mode === 'peer';
     const peerCode = isPeer && !!action.diff;
+    const peerDesign = isPeer && target === 'design';
     // Peer code review (docs/13 §5.1): with CODE_HOST=gh the PR link decides the commit; the typed branch stays the
     // CODE_HOST=none fallback. Every remote call happens before the run guard, so two starts cannot pass it while awaiting.
     let prInfo: PullRequest | null = null;
@@ -243,6 +252,12 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     let previousFindings: string | null = null;
     let fullDiffLog: string | null = null;
     let fullDiffReason: string | null = null;
+    // Design review (docs/13 §5.2 step 2): the page is fetched before the run guard, like the PR calls.
+    let designPage: { url: string; title: string | null; markdown: string } | null = null;
+    if (peerDesign && designUrl) {
+      if (!docSource || !docSource.canRead(designUrl)) throw new Error(`Không đọc được trang design: ${designUrl} (DOC_SOURCE chưa cấu hình hoặc link ngoài host)`);
+      designPage = { url: designUrl, ...(await docSource.getPage(designUrl)) };
+    }
     const reviewWork = reviewWorkDir(key);
     if (peerCode && codeHost?.capabilities.pullRequests && pr) {
       const pulled = await codeHost.pullRequest(pr);
@@ -302,6 +317,10 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     // Extra peer-review inputs (docs/13 §5.1 step 4): the comments already on the PR and the linked implement task.
     if (prInfo) fs.writeFileSync(path.join(work, 'pr-comments.md'), formatPrComments(prComments));
     if (implement) fs.writeFileSync(path.join(work, 'implement-task.md'), formatImplementTask(implement));
+    if (designPage) {
+      fs.mkdirSync(path.dirname(path.join(work, DESIGN_PAGE_INPUT)), { recursive: true });
+      fs.writeFileSync(path.join(work, DESIGN_PAGE_INPUT), formatDesignPage(designPage));
+    }
     // The old findings, so the reviewer marks each Resolved / Still open (docs/13 §5.1a). A full re-review drops a
     // copy left by an earlier round, so the reviewer never marks findings this run did not ask about.
     if (previousFindings != null) fs.writeFileSync(path.join(work, 'previous-findings.md'), previousFindings);
@@ -315,10 +334,11 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
     const skillDir = path.join(config.skillsDir, action.skill);
     const skillText = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
     const inlineSkill = !cli.capabilities.readsOutsideCwd;
-    // A peer code review names only the inputs this run wrote (docs/13 §5.1 step 4).
+    // A peer review names only the inputs this run wrote (docs/13 §5.1 step 4, §5.2 step 3).
+    const implementInputs = implement ? ['implement-task.md'] : [];
     const peerInputs = peerCode
-      ? ['diff.patch', ...(prInfo ? ['pr-comments.md'] : []), ...(previousFindings != null ? ['previous-findings.md'] : []), ...(implement ? ['implement-task.md'] : [])]
-      : null;
+      ? ['diff.patch', ...(prInfo ? ['pr-comments.md'] : []), ...(previousFindings != null ? ['previous-findings.md'] : []), ...implementInputs]
+      : peerDesign ? [...(designPage ? [DESIGN_PAGE_INPUT] : []), ...implementInputs] : null;
     const promptAction: Action = peerInputs ? { ...action, inputs: peerInputs } : action;
     const peerPrompt: PeerPrompt | null = peerInputs
       ? {
@@ -328,6 +348,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, app
         why: review?.why ?? null,
         implementKey: implement?.key ?? null,
         comments: prInfo != null,
+        designPage: designPage != null,
         reReview: reReview ? { from: reReview.slice(0, 7), findings: previousFindings != null } : null,
         fullDiffReason,
         wrongFindings: fs.existsSync(path.join(work, WRONG_FINDINGS_FILE)),

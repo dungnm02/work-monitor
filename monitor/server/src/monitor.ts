@@ -3,7 +3,7 @@ import type { ServerResponse } from 'node:http';
 import { declPath, declSummary, readDeclarations } from '../../lib/harness-decl.js';
 import { appendEvent, readEvents } from '../../lib/events.js';
 import { buildBoard, phaseFor, stallInfo, typicalDuration, type BoardEvent, type Card, type RawIssue } from './board/board.ts';
-import { descriptionSections } from './board/description.ts';
+import { descriptionSections, designUrl } from './board/description.ts';
 import { calibration, capacity, daysOffFor, failedOutboxIds as restoredOutboxIds, localDate, timeBadge, weekOf } from './board/time.ts';
 import type { Config } from './config.ts';
 import { agentDocs } from './docs/agent-docs.ts';
@@ -45,7 +45,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
   let boardEvents: BoardEvent[] = []; // newest events, so a running row can carry its action's typical duration
 
   const runnerConfig = config.runner;
-  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, codeHost, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast(), typicalMsFor: (action) => typicalDuration(boardEvents, action) });
+  const runner = runnerConfig && createRunner({ config: runnerConfig, agents, vcs, editor, codeHost, docSource: docs, trackerAccess: adapter.agentAccess(), appendEvent: (ev) => appendEvent(ev, config.eventsPath), onChange: () => broadcast(), typicalMsFor: (action) => typicalDuration(boardEvents, action) });
 
   // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
   // The core joins the Jira part with the pages of every link the DocSource can read.
@@ -93,6 +93,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       what: sections?.what || null,
       why: sections?.why || null,
       implement: card?.implementKey ? implementSectionsOf(issues, card.implementKey) : null,
+      design: own ? designUrl(own.description, (url) => docs.canRead(url)) : null,
     };
   }
 

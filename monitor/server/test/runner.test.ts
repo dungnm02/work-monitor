@@ -9,6 +9,7 @@ import type { CommandAction, CommandFor, HarnessCommand, RunnerConfig } from '..
 import type { AgentTrackerAccess } from '../src/ports/issue-tracker.ts';
 import type { SpawnSpec } from '../src/ports/agent-cli.ts';
 import type { CodeHost, PullRequest, PullRequestComment } from '../src/ports/code-host.ts';
+import type { DocSource } from '../src/ports/doc-source.ts';
 import type { Action } from '../src/runner/actions.ts';
 import type { Session } from '../src/runner/sessions.ts';
 import { HARNESSES, QUERY } from '../../lib/harnesses/index.js';
@@ -67,10 +68,11 @@ interface SetupOptions {
   config?: Partial<RunnerConfig>;
   trackerAccess?: AgentTrackerAccess;
   codeHost?: CodeHost;
+  docSource?: DocSource;
   typicalMsFor?: (action: string) => number | null;
 }
 
-function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {}, trackerAccess, codeHost, typicalMsFor }: SetupOptions = {}) {
+function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {}, trackerAccess, codeHost, docSource, typicalMsFor }: SetupOptions = {}) {
   const { root, repo } = tempRepo();
   const events: RunEvent[] = [];
   let resolveEnd: (ev: RunEvent) => void = () => {};
@@ -84,6 +86,7 @@ function setup({ harness = 'gemini', commandFor = fakeCommand, config: extra = {
     commandFor,
     ...(trackerAccess ? { trackerAccess } : {}),
     ...(codeHost ? { codeHost } : {}),
+    ...(docSource ? { docSource } : {}),
     ...(typicalMsFor ? { typicalMsFor } : {}),
   });
   return { root, repo, events, ended, runner };
@@ -267,6 +270,51 @@ test('peer review: runs in the main repo with no worktree; the input names mode 
   const work = path.join(repo, '.agent-work', 'ABC-110');
   assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /Skill input: ABC-110 mode=peer target=design/);
   assert.equal(fs.existsSync(path.join(work, 'diff.patch')), false, 'design is a document: no diff, no branch needed');
+});
+
+// A fake DocSource: canRead answers the test's flag, getPage returns the page or rejects with the given message.
+function fakeDocSource(opts: { canRead?: boolean; page?: { title: string | null; markdown: string }; error?: string }): DocSource {
+  return {
+    kind: 'confluence-rest',
+    canRead: () => opts.canRead ?? true,
+    getPage: async () => {
+      if (opts.error) throw new Error(opts.error);
+      return opts.page ?? { title: null, markdown: '' };
+    },
+  };
+}
+
+const DESIGN_URL = 'https://acme.atlassian.net/wiki/spaces/FE/pages/101/Login';
+
+test('peer design review: the Confluence page is written to context/design-page.md and named in the prompt', async () => {
+  const { repo, runner, ended } = setup({ docSource: fakeDocSource({ page: { title: 'Đăng nhập SSO', markdown: '## Luồng\n\nBước 1' } }) });
+  const implement = { key: 'ABC-120', what: 'SSO', why: 'Users need it', analyze: 'Use OIDC' };
+  const info = await runner.start({ key: 'ABC-121', title: 'x', action: 'review', target: 'design', mode: 'peer', designUrl: DESIGN_URL, review: { what: 'Review design', why: 'Check the flow' }, implement });
+  await ended;
+  assert.equal(info.dir, repo, 'design review runs in the main repo');
+  const work = path.join(repo, '.agent-work', 'ABC-121');
+  assert.equal(fs.readFileSync(path.join(work, 'context', 'design-page.md'), 'utf8'), `# Đăng nhập SSO\n\nSource: ${DESIGN_URL}\n\n## Luồng\n\nBước 1\n`);
+  const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^Primary inputs: context\/design-page\.md, implement-task\.md \(in \.agent-work\/ABC-121\/\)\.$/m);
+  assert.match(prompt, /^The design page under review is in \.agent-work\/ABC-121\/context\/design-page\.md \(fetched from Confluence\)\. Review that page; do not open code\.$/m);
+  assert.match(prompt, /^Review sub-task What: Review design$/m);
+  assert.match(prompt, /^The linked implement task ABC-120 is summarized in \.agent-work\/ABC-121\/implement-task\.md/m);
+  assert.equal(fs.existsSync(path.join(work, 'diff.patch')), false, 'design is a document: no diff');
+});
+
+test('peer design review: a link the DocSource cannot read refuses the run before any run starts', async () => {
+  const { repo, events, runner } = setup({ docSource: fakeDocSource({ canRead: false }) });
+  await assert.rejects(runner.start({ key: 'ABC-122', title: 'x', action: 'review', target: 'design', mode: 'peer', designUrl: DESIGN_URL }), /Không đọc được trang design/);
+  assert.equal(events.length, 0, 'no run-start');
+  assert.equal(runner.isRunning('ABC-122'), false);
+  assert.equal(fs.existsSync(path.join(repo, '.agent-work')), false, 'nothing written');
+});
+
+test('peer design review: a failed page fetch refuses the run with its message', async () => {
+  const { repo, events, runner } = setup({ docSource: fakeDocSource({ error: 'Không có quyền đọc' }) });
+  await assert.rejects(runner.start({ key: 'ABC-123', title: 'x', action: 'review', target: 'design', mode: 'peer', designUrl: DESIGN_URL }), /Không có quyền đọc/);
+  assert.equal(events.length, 0, 'no run-start');
+  assert.equal(fs.existsSync(path.join(repo, '.agent-work')), false, 'nothing written');
 });
 
 test('peer code review: diffs the fetched PR branch against base, not the local checkout', async () => {

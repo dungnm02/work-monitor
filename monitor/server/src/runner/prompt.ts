@@ -30,6 +30,7 @@ export interface PeerPrompt {
   why?: string | null;
   implementKey?: string | null;
   comments?: boolean; // pr-comments.md was written
+  designPage: boolean; // context/design-page.md was written (docs/13 §5.2)
   // Re-review (docs/13 §5.1a): the diff starts at this short sha, and previous-findings.md may be there.
   reReview?: { from: string; findings: boolean } | null;
   // Why this re-review still reads the full PR diff (force-push, or a forced same-head run).
@@ -70,6 +71,11 @@ export function formatImplementTask(task: ImplementTask): string {
     section('Analyze', task.analyze),
   ].join('\n');
   return `# Implement task ${task.key}\n\n${sections}`;
+}
+
+// The Confluence page a design review reads (docs/13 §5.2 step 2): title, source link, then the page text.
+export function formatDesignPage(page: { url: string; title: string | null; markdown: string }): string {
+  return `# ${oneLine(page.title || page.url)}\n\nSource: ${page.url}\n\n${page.markdown.trimEnd()}\n`;
 }
 
 export interface PromptOptions {
@@ -126,6 +132,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
     peer.what ? `Review sub-task What: ${oneLine(peer.what)}` : '',
     peer.why ? `Review sub-task Why: ${oneLine(peer.why)}` : '',
     peer.comments ? `Existing comments on the PR are in .agent-work/${key}/pr-comments.md. Do not repeat them; cite "as @x noted" and say whether each was addressed.` : '',
+    peer.designPage ? `The design page under review is in .agent-work/${key}/context/design-page.md (fetched from Confluence). Review that page; do not open code.` : '',
     peer.implementKey ? `The linked implement task ${peer.implementKey} is summarized in .agent-work/${key}/implement-task.md (its Analyze sub-task's What/Why/Analyze).` : '',
     peer.reReview
       ? peer.reReview.findings
