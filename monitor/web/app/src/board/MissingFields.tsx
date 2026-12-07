@@ -1,32 +1,19 @@
+import type { Missing } from '@work-monitor/shared';
 import { CHIP } from '../app/ui';
 import { safeHttpUrl } from './format';
 
-// The card.missing shape of GET /api/state (docs/13 §3). Typed here as well as in the shared schema, so a board
-// build without the field (always possible while clients and server run different versions) still renders.
-export interface MissingItem {
-  field: string;
-  level: 'warn' | 'block';
-  reason: string;
-}
-
-export interface MissingEntry {
-  issue: string;
-  label: string;
-  url?: string | null;
-  items: MissingItem[];
-}
-
-export const missingOf = (card: object): MissingEntry[] => {
+// The card.missing shape of GET /api/state (docs/13 §3); a board build without the field still renders.
+export const missingOf = (card: object): Missing[] => {
   const value = (card as { missing?: unknown }).missing;
-  return Array.isArray(value) ? (value as MissingEntry[]) : [];
+  return Array.isArray(value) ? (value as Missing[]) : [];
 };
 
-const itemsOf = (missing: MissingEntry[]) => missing.flatMap((entry) => entry.items);
+const itemsOf = (missing: Missing[]) => missing.flatMap((entry) => entry.items);
 
-export const missingCount = (missing: MissingEntry[]): number => itemsOf(missing).length;
+export const missingCount = (missing: Missing[]): number => itemsOf(missing).length;
 
 // The accessible name of the chip: which sub-task misses which fields (the visible chip only carries the count).
-export function missingLabel(missing: MissingEntry[]): string {
+export function missingLabel(missing: Missing[]): string {
   return missing
     .filter((entry) => entry.items.length > 0)
     .map((entry) => `${entry.label} (${entry.issue}): ${entry.items.map((item) => item.reason).join(', ')}`)
@@ -34,7 +21,7 @@ export function missingLabel(missing: MissingEntry[]): string {
 }
 
 // "reason — issue on Jira" for every block item; null when a run may start.
-export function blockingReason(missing: MissingEntry[]): string | null {
+export function blockingReason(missing: Missing[]): string | null {
   const parts = missing.flatMap((entry) =>
     entry.items.filter((item) => item.level === 'block').map((item) => `${item.reason} — điền vào ${entry.issue} trên Jira`),
   );
@@ -42,7 +29,7 @@ export function blockingReason(missing: MissingEntry[]): string | null {
 }
 
 // A due sub-task misses a required field, from the board build (docs/13 §3). Icon and text, never colour alone.
-export function MissingChip({ missing }: { missing: MissingEntry[] }) {
+export function MissingChip({ missing }: { missing: Missing[] }) {
   const count = missingCount(missing);
   if (!count) return null;
   const block = itemsOf(missing).some((item) => item.level === 'block');
@@ -54,7 +41,7 @@ export function MissingChip({ missing }: { missing: MissingEntry[] }) {
 }
 
 // The drawer's overview: each due sub-task, its missing fields and a link to the sub-task on Jira.
-export function MissingList({ missing }: { missing: MissingEntry[] }) {
+export function MissingList({ missing }: { missing: Missing[] }) {
   const entries = missing.filter((entry) => entry.items.length > 0);
   if (!entries.length) return null;
   return (

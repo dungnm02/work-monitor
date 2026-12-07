@@ -1,10 +1,7 @@
-import type { BoardState } from '@work-monitor/shared';
+import type { BoardState, OutboxFailure } from '@work-monitor/shared';
 import { useState } from 'react';
 import { postJson } from '../api/client';
 import { BTN_SECONDARY } from '../app/ui';
-
-// Typed here because a worktree resolves @work-monitor/shared from the main checkout's node_modules, which may be older.
-type Failure = { id: string; key: string; type: 'worklog' | 'transition'; minutes?: number | null; to?: string | null; error: string; at: string; text: string };
 
 const SMALL_BUTTON = `${BTN_SECONDARY} !min-h-8 !px-2.5 !text-xs`;
 const DANGER_BANNER = 'rounded-xl bg-[#fee2e2] px-4 py-2.5 text-sm text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
@@ -16,10 +13,10 @@ export function JiraBanner({ state }: { state: BoardState }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const syncError = typeof state.jira?.syncError === 'string' ? state.jira.syncError : null;
   const error = [state.jira?.error, syncError].filter(Boolean).join(' · ');
-  const failures = (state.jira?.failures ?? []) as Failure[];
+  const failures = state.jira?.failures ?? [];
   if (!error && !failures.length) return null;
 
-  const act = async (kind: 'retry' | 'dismiss', failure: Failure) => {
+  const act = async (kind: 'retry' | 'dismiss', failure: OutboxFailure) => {
     setBusy(failure.id);
     setActionError(null);
     try {
