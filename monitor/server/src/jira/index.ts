@@ -15,6 +15,15 @@ export { restAdapter, toRaw } from './rest.ts';
 
 export type TransitionTarget = 'indeterminate' | 'done';
 
+// Review sub-tasks of mine outside the sprint (docs/13 §4). The sprint start is a YYYY-MM-DD string, or null with no active
+// sprint (then only the open ones). UNVERIFIED against the company Jira: statusCategoryChangedDate and the Jira Cloud
+// enhanced search endpoint (rest.ts) follow the public docs, not a check on the company site.
+export function reviewJql(sprintStart: string | null): string {
+  const open = 'statusCategory != Done';
+  const clause = sprintStart ? `(${open} OR statusCategoryChangedDate >= "${sprintStart}")` : open;
+  return `assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND ${clause}`;
+}
+
 export interface SprintData {
   sprint: Sprint | null;
   issues: RawIssue[];

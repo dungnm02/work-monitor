@@ -8,9 +8,11 @@ import type { RawIssue } from '../board/board.ts';
 import { DATE_RE, openFailures, type OutboxEventLike } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
-import { markedComment, type JiraAdapter, type OutboxFailure, type SprintData, type TransitionTarget, type WorklogInput } from './index.ts';
+import { markedComment, reviewJql, type JiraAdapter, type OutboxFailure, type SprintData, type TransitionTarget, type WorklogInput } from './index.ts';
 
 const SYNC_TIMEOUT_MS = 10 * 60 * 1000;
+// Where the agent puts the sprint start date (YYYY-MM-DD) in the review JQL: it is known only at run time.
+const REVIEW_START = '<sprint start date, YYYY-MM-DD>';
 
 // Sprint file issues are written by an agent: keep only what the board can read, and drop the rest.
 // A field that is absent stays absent; a present field of the wrong type becomes null.
@@ -107,8 +109,12 @@ export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, done
     ? `  - A line with "type":"transition" is a status change: call executeRead with name "listJiraIssueTransitions" for the "key", then pick the transition whose target status name equals one of ${names(progressStatuses)} (in that order) when "to" is "indeterminate", or one of ${names(doneStatuses)} (in that order) when "to" is "done" — compare names case-insensitively. Never pick another status of the same category. Call transitionJiraIssue with the picked transitionId. If no target status matches, the result is ok:false with error "no transition to <names>".`
     : `  - A line with "type":"transition" is a status change: move the Jira issue whose key is the "key" field to a status whose name equals one of ${names(progressStatuses)} (in that order) when "to" is "indeterminate", or one of ${names(doneStatuses)} (in that order) when "to" is "done" — compare names case-insensitively. Use the company Jira skill to find the transition. Never pick another status of the same category. If no target status matches, the result is ok:false with error "no transition to <names>". If the skill cannot transition issue at all, the result is ok:false with error "skill cannot transition issue".`;
   const sprint = mcp
-    ? `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. Then call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","issuelinks","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>. If there is no active sprint, write {"sprint": null, "issues": []}. Overwrite ${file} with JSON in exactly this shape:`
-    : `Step 2 — sprint. Find the active sprint and every issue in it assigned to me (sub-tasks included). Overwrite ${file} with JSON in exactly this shape:`;
+    ? [
+      `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. With no active sprint, the sprint is null and there is no sprint search. Otherwise call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","issuelinks","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>.`,
+      `Then call searchJiraIssuesUsingJql again with the same fields, jql \`${reviewJql(REVIEW_START)}\` (replace ${REVIEW_START} with the sprint's start date, YYYY-MM-DD, from listJiraBoardSprints; with no active sprint use \`${reviewJql(null)}\`), and page with nextPageToken until isLast. Add each issue it returns whose key is not listed yet. For each of those issues that has a parentKey, also add the parent as an entry (key, summary, subtask false, statusCategory, parentKey null, url) when its summary starts with "Review" and it is not listed yet.`,
+      `Overwrite ${file} with JSON in exactly this shape:`,
+    ].join(' ')
+    : `Step 2 — sprint. Find the active sprint (if there is none, the sprint is null) and every issue in it assigned to me (sub-tasks included). Also add every sub-task assigned to me whose title contains the word review and that is not in the sprint: the ones not Done, and the ones that became Done since the sprint start date (with no active sprint, only the ones not Done). For each of those, also add its parent when the parent's title starts with "Review" and it is not listed yet. Overwrite ${file} with JSON in exactly this shape:`;
   return [
     'You are running headless: no human can answer questions during this run.',
     ...reach,

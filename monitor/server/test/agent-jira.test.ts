@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { agentAdapter, buildSyncPrompt, normaliseIssues, SPRINT_SHAPE, type AgentAdapter, type McpConfig } from '../src/jira/agent.ts';
-import { adapterFromEnv } from '../src/jira/index.ts';
+import { adapterFromEnv, reviewJql } from '../src/jira/index.ts';
 import type { AgentCli, AgentRunRequest } from '../src/ports/agent-cli.ts';
 import { createAgentClis } from '../src/services/agent-cli/index.ts';
 
@@ -324,6 +324,22 @@ test('buildSyncPrompt with mcp names the granted Jira tools, never a harness too
   assert.match(p, /"issuelinks"/, 'the MCP search asks for links too');
   assert.doesNotMatch(p, /mcp__/);
   assert.doesNotMatch(p, /company Jira skill/);
+});
+
+test('buildSyncPrompt: MCP path reads the review sub-tasks outside the sprint with the review JQL', () => {
+  const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', mcp: MCP });
+  assert.ok(p.includes(`\`${reviewJql('<sprint start date, YYYY-MM-DD>')}\``), 'the JQL with the sprint start placeholder');
+  assert.match(p, /statusCategoryChangedDate >= "<sprint start date, YYYY-MM-DD>"/);
+  assert.ok(p.includes(`\`${reviewJql(null)}\``), 'the open-only JQL for no active sprint');
+  assert.match(p, /parentKey null, url\) when its summary starts with "Review"/);
+  assert.match(p, /the sprint is null/);
+});
+
+test('buildSyncPrompt: the company skill path asks for the same review sub-tasks in plain words', () => {
+  const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira' });
+  assert.match(p, /title contains the word review and that is not in the sprint/);
+  assert.match(p, /parent's title starts with "Review"/);
+  assert.doesNotMatch(p, /statusCategoryChangedDate/);
 });
 
 test('agentAdapter with mcp grants one mcp write grant and keeps the extra tools; the skill path grants the skill dir', () => {
