@@ -16,7 +16,7 @@ const { spawnSync } = require('child_process');
  * @property {string} nodeVersion
  * @property {(p: string) => boolean} exists
  * @property {(p: string) => string} readFile
- * @property {(cmd: string) => { ok: boolean, out: string }} run
+ * @property {(cmd: string, env?: Record<string, string>) => { ok: boolean, out: string }} run
  * @property {(env: NodeJS.ProcessEnv) => JiraAdapterLike} adapterFromEnv
  * @property {string} homedir
  * @property {(env: NodeJS.ProcessEnv) => Record<string, import('./lib/harness-decl.js').HarnessDecl>} readDecls
@@ -39,8 +39,8 @@ function defaultDeps() {
     nodeVersion: process.version,
     exists: (p) => fs.existsSync(p),
     readFile: (p) => fs.readFileSync(p, 'utf8'),
-    run: (cmd) => {
-      const r = spawnSync(cmd, { shell: true, encoding: 'utf8', timeout: 15000, windowsHide: true });
+    run: (cmd, env) => {
+      const r = spawnSync(cmd, { shell: true, encoding: 'utf8', timeout: 15000, windowsHide: true, env: { ...process.env, ...env } });
       return { ok: r.status === 0, out: `${r.stdout || ''}${r.stderr || ''}` };
     },
     adapterFromEnv: (env) => require('./server/src/jira/index.ts').adapterFromEnv(env),
@@ -162,6 +162,11 @@ function runnerChecks(env, deps) {
     checks.push({ name: 'Runner', level: 'fail', detail: `nhánh "${cfg.base}" không có trong repo`, fix: 'Đặt RUNNER_BASE_BRANCH trong monitor/.env' });
   } else {
     checks.push({ name: 'Runner', level: 'ok', detail: cfg.repo, fix: '' });
+    // Peer review fetches origin: a credential prompt has no terminal here, so it must fail instead of hanging.
+    const remoteOk = deps.run(`git -C "${cfg.repo}" ls-remote --heads origin`, { GIT_TERMINAL_PROMPT: '0' }).ok;
+    checks.push(remoteOk
+      ? { name: 'Git remote', level: 'ok', detail: 'origin đọc được', fix: '' }
+      : { name: 'Git remote', level: 'warn', detail: 'git không đọc được origin mà không hỏi mật khẩu — nút Review (peer review) sẽ lỗi', fix: 'Chạy `gh auth setup-git`, rồi thử `GIT_TERMINAL_PROMPT=0 git fetch origin`' });
   }
 
   const skill = path.join(cfg.skillsDir, 'plan-writer', 'SKILL.md');

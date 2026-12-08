@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { gitCli } from '../src/services/vcs/git-cli.ts';
+import { authHint, gitCli } from '../src/services/vcs/git-cli.ts';
 
 const VCS = gitCli();
 const { history } = VCS;
@@ -29,6 +29,12 @@ function seed() {
   const v3 = commitAll(dir, 'run 2 · review(design) · needs-fix') as string;
   return { dir, v1, v2, v3 };
 }
+
+test('authHint: a git credential failure gets the gh setup-git hint, other git errors get none', () => {
+  assert.match(authHint("git fetch lỗi: fatal: could not read Username for 'https://github.com': terminal prompts disabled"), /gh auth setup-git/);
+  assert.match(authHint('git fetch lỗi: remote: Authentication failed for https://github.com/x/y'), /gh auth setup-git/);
+  assert.equal(authHint("git fetch lỗi: fatal: couldn't find remote ref feature/x"), '');
+});
 
 test('ensureRepo: creates the repo and the local identity, but no .gitignore; a second call returns false', () => {
   const dir = tmp();

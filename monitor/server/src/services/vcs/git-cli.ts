@@ -18,10 +18,19 @@ function git(cwd: string, args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: MAX_BUFFER }).trim();
 }
 
+// Git's credential failures name no fix: point at the one that works for GitHub over HTTPS.
+const AUTH_ERROR_RE = /could not read Username|Authentication failed|terminal prompts disabled/i;
+const AUTH_HINT = ' — git chưa đăng nhập được GitHub; chạy `gh auth setup-git` rồi thử lại';
+export function authHint(msg: string): string {
+  return AUTH_ERROR_RE.test(msg) ? AUTH_HINT : '';
+}
+
 // Async git for request paths: a hung git rejects after timeoutMs (readable message) instead of blocking the server.
+// GIT_TERMINAL_PROMPT=0: a credential prompt would wait on a terminal nobody sees; git fails instead.
 function gitAsync(cwd: string, args: string[], { timeoutMs = ASYNC_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+    const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+    const child = execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: timeoutMs, windowsHide: true, env }, (err, stdout) => {
       if (err && err.killed) return reject(new Error(`git ${args[0]} quá ${Math.round(timeoutMs / 1000)} s — dừng`));
       if (err) return reject(new Error(`git ${args[0]} lỗi: ${String((err as { stderr?: string }).stderr || err.message).trim()}`));
       resolve(stdout.trim());
@@ -374,7 +383,8 @@ export function gitCli(): Vcs {
         try {
           await gitAsync(repo, ['fetch', 'origin', branch], { timeoutMs: FETCH_TIMEOUT_MS });
         } catch (e) {
-          throw new Error(`Không fetch được nhánh ${branch} từ origin: ${(e as Error).message}`);
+          const message = (e as Error).message;
+          throw new Error(`Không fetch được nhánh ${branch} từ origin: ${message}${authHint(message)}`);
         }
         return gitAsync(repo, ['diff', `${base}...FETCH_HEAD`, '--', ...exclude]);
       });
@@ -389,7 +399,8 @@ export function gitCli(): Vcs {
         try {
           await gitAsync(repo, ['fetch', 'origin', name], { timeoutMs: FETCH_TIMEOUT_MS });
         } catch (e) {
-          throw new Error(`Không fetch được ${name} từ origin: ${(e as Error).message}`);
+          const message = (e as Error).message;
+          throw new Error(`Không fetch được ${name} từ origin: ${message}${authHint(message)}`);
         }
       });
       prChain = job.then(() => {}, () => {});

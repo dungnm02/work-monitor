@@ -65,6 +65,27 @@ test('no settings file -> Hook claude warn with the install fix', async () => {
   assert.equal(hook.fix, 'node monitor/install-hooks.js claude');
 });
 
+test('origin readable without a prompt -> Git remote ok, asked with GIT_TERMINAL_PROMPT=0', async () => {
+  let promptEnv;
+  const checks = await runChecks({ RUNNER_REPO: '/repo' }, okDeps({
+    run: (cmd, env) => {
+      if (cmd.includes('ls-remote')) promptEnv = env;
+      return { ok: true, out: 'ok\n' };
+    },
+  }));
+  assert.equal(find(checks, 'Git remote').level, 'ok');
+  assert.equal(promptEnv?.GIT_TERMINAL_PROMPT, '0');
+});
+
+test('origin needs a credential prompt -> Git remote warn with the gh setup-git fix', async () => {
+  const checks = await runChecks({ RUNNER_REPO: '/repo' }, okDeps({
+    run: (cmd) => (cmd.includes('ls-remote') ? { ok: false, out: '' } : { ok: true, out: 'ok\n' }),
+  }));
+  const remote = find(checks, 'Git remote');
+  assert.equal(remote.level, 'warn');
+  assert.match(remote.fix, /gh auth setup-git/);
+});
+
 test('no RUNNER_REPO -> Runner warn, no Skills or Harness checks', async () => {
   const checks = await runChecks({}, okDeps());
   assert.equal(find(checks, 'Runner').level, 'warn');
