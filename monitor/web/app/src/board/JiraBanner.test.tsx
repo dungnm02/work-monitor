@@ -30,9 +30,20 @@ describe('JiraBanner failures', () => {
     vi.clearAllMocks();
   });
 
-  it('lists the failed Jira writes with Thử lại and Bỏ qua buttons', () => {
+  it('is collapsed to one line until Xem is pressed', () => {
     render(<JiraBanner state={failedState()} />);
     expect(screen.getByRole('region', { name: '2 việc Jira thất bại' })).toBeInTheDocument();
+    expect(screen.queryByText('Log 1.5h vào ABC-101 thất bại: mất mạng')).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Xem' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Ẩn' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByText('Log 1.5h vào ABC-101 thất bại: mất mạng')).toBeInTheDocument();
+  });
+
+  it('lists the failed Jira writes with Thử lại and Bỏ qua buttons once opened', () => {
+    render(<JiraBanner state={failedState()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem' }));
     expect(screen.getByText('Log 1.5h vào ABC-101 thất bại: mất mạng')).toBeInTheDocument();
     expect(screen.getByText('Chuyển ABC-110 sang Done thất bại: bị khoá')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Thử lại / })).toHaveLength(2);
@@ -41,6 +52,7 @@ describe('JiraBanner failures', () => {
 
   it('sends the retry and dismiss requests for the clicked failure', async () => {
     render(<JiraBanner state={failedState()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem' }));
     fireEvent.click(screen.getByRole('button', { name: /^Thử lại Log 1\.5h/ }));
     await waitFor(() => expect(postJson).toHaveBeenCalledWith('/api/outbox/retry', { id: 'o1' }));
     fireEvent.click(screen.getByRole('button', { name: /^Bỏ qua Chuyển ABC-110/ }));

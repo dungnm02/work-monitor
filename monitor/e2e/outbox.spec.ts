@@ -6,6 +6,7 @@ test('outbox failures: banner list, card flag, Thử lại and Bỏ qua', async 
   await page.goto('/');
   const banner = page.getByRole('region', { name: '2 việc Jira thất bại' });
   await expect(banner).toBeVisible();
+  await banner.getByRole('button', { name: 'Xem' }).click();
   const worklog = banner.getByRole('listitem').filter({ hasText: 'Log 1.5h vào ABC-101' });
   await expect(worklog).toContainText('Log 1.5h vào ABC-101 thất bại: Mất mạng khi gọi Jira');
   await expect(banner).toContainText('Chuyển ABC-110 sang Done thất bại: Bị khoá quyền');
