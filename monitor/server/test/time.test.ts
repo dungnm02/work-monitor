@@ -393,7 +393,7 @@ test('stepEnded: only real step ends prompt', () => {
   assert.equal(stepEnded('ai', c('doing', { waiting: { reason: 'Chờ review', since: 'T1' }, reason: 'Hết quota harness' })), null, 'a waiting card still respects the quota exclusion');
   assert.equal(stepEnded('ai', c('you', { urgent: true })), null, 'permission wait');
   assert.equal(stepEnded('ai', c('you', { reason: 'Hết quota harness — reset 3pm' })), null, 'usage limit');
-  assert.equal(stepEnded('ai', c('you', { reason: 'Đã huỷ analyze' })), 'A-1|T1', 'a cancel prompts');
+  assert.equal(stepEnded('ai', c('you', { reason: 'Đã huỷ Phân tích' })), 'A-1|T1', 'a cancel prompts');
   assert.equal(stepEnded('ai', c('you', { reason: 'Agent lỗi (exit 1) — xem Tiến độ', blocked: true })), 'A-1|T1', 'an agent error prompts');
   assert.equal(stepEnded('you', c('ai')), null);
   assert.equal(stepEnded('todo', c('doing')), null);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Card, DocLink, Flag, Phase, Proposal, Wip } from '../../../shared/src/state.ts';
 import { taskKeyFromBranch } from '../../../lib/task-key.js';
+import { ACTIONS } from '../runner/actions.ts';
 import { descriptionSections, missingFields, pullRequestUrl, type Missing, type SubtaskKind } from './description.ts';
 
 export { taskKeyFromBranch };
@@ -285,6 +286,9 @@ function implementKeyOf(issue: RawIssue): string | null {
 // events.jsonl lines written before the neutral events (docs/07 section 4): Claude hook names -> neutral names.
 const LEGACY_EVENTS: Record<string, string> = { UserPromptSubmit: 'prompt', Notification: 'waiting', Stop: 'stop' };
 
+// The action's button label (Phân tích, Code…) for card text; an unknown id is shown as it is.
+const actionLabel = (action: string | undefined): string => ACTIONS[action ?? '']?.label ?? action ?? '';
+
 // Map one local event to the column it implies. Returns null when the event does not move the card.
 function columnFromEvent(ev: EventLike): Implied | null {
   switch (LEGACY_EVENTS[ev.event] || ev.event) {
@@ -297,12 +301,12 @@ function columnFromEvent(ev: EventLike): Implied | null {
     case 'stop':
       return fromStatus(ev);
     case 'run-start':
-      return { column: 'ai', reason: `▶ ${ev.action} · ${ev.harness}`, waiting: null };
+      return { column: 'ai', reason: `▶ ${actionLabel(ev.action)} · ${ev.harness}`, waiting: null };
     case 'run-end':
       if (ev.status && ev.status.status) return fromStatus(ev);
-      if (ev.timedOut) return { column: 'you', reason: `Quá thời gian — đã dừng ${ev.action}`, blocked: true };
-      if (ev.canceled) return { column: 'you', reason: `Đã huỷ ${ev.action}` };
-      if (ev.exitCode === 0) return { column: 'you', reason: `${ev.action} xong (không có status) — xem Tiến độ` };
+      if (ev.timedOut) return { column: 'you', reason: `Quá thời gian — đã dừng ${actionLabel(ev.action)}`, blocked: true };
+      if (ev.canceled) return { column: 'you', reason: `Đã huỷ ${actionLabel(ev.action)}` };
+      if (ev.exitCode === 0) return { column: 'you', reason: `${actionLabel(ev.action)} xong (không có status) — xem Tiến độ` };
       if (ev.limit) return { column: 'you', reason: `Hết quota harness — ${ev.limit.resets ? `reset ${ev.limit.resets}` : 'thử lại sau'}` };
       return { column: 'you', reason: `Agent lỗi (exit ${ev.exitCode}) — xem Tiến độ`, blocked: true };
     case 'move': {

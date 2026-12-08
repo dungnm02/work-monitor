@@ -269,7 +269,7 @@ test('runner events: start -> AI column, end -> status / error / canceled', () =
   assert.deepEqual([c['ABC-101']!.column, c['ABC-101']!.step], ['you', 'P7']);
   assert.equal(c['ABC-102']!.blocked, true);
   assert.match(c['ABC-103']!.reason!, /huỷ/);
-  assert.deepEqual([c['ABC-105']!.column, c['ABC-105']!.reason], ['ai', '▶ plan · gemini']);
+  assert.deepEqual([c['ABC-105']!.column, c['ABC-105']!.reason], ['ai', '▶ Plan · gemini']);
 });
 
 test('usage-limit run-end -> you, not blocked, reset text verbatim', () => {
@@ -587,8 +587,14 @@ test('parsePhases: labels to ids, regex flag, bad input throws', () => {
 
 test('run-end timedOut: Chờ bạn, blocked, with the timeout reason (before the canceled branch)', () => {
   assert.deepEqual(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, timedOut: true, canceled: false }),
-    { column: 'you', reason: 'Quá thời gian — đã dừng implement', blocked: true });
-  assert.equal(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, canceled: true })!.reason, 'Đã huỷ implement');
+    { column: 'you', reason: 'Quá thời gian — đã dừng Code', blocked: true });
+  assert.equal(columnFromEvent({ event: 'run-end', action: 'implement', exitCode: null, canceled: true })!.reason, 'Đã huỷ Code');
+});
+
+test('card reasons use the action label, and an unknown action id is shown as it is', () => {
+  assert.equal(columnFromEvent({ event: 'run-start', action: 'analyze', harness: 'claude' })!.reason, '▶ Phân tích · claude');
+  assert.equal(columnFromEvent({ event: 'run-end', action: 'analyze', exitCode: 0 })!.reason, 'Phân tích xong (không có status) — xem Tiến độ');
+  assert.equal(columnFromEvent({ event: 'run-start', action: 'custom-step', harness: 'claude' })!.reason, '▶ custom-step · claude');
 });
 
 test('stallInfo: a hook prompt older than stallMin -> minutes; fresh, runner run, other column, manual move, no time -> null', () => {
