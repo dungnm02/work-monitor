@@ -6,7 +6,7 @@ import { CloseButton } from '../../app/CloseButton';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
 import { Editor } from '../../app/icons';
 import { useToast } from '../../app/toast';
-import { BTN_GHOST, BTN_PRIMARY } from '../../app/ui';
+import { BTN_GHOST, BTN_PRIMARY, TINT_DANGER } from '../../app/ui';
 
 interface SkillSection {
   heading: string;
@@ -27,7 +27,7 @@ interface SkillData {
 const rowsFor = (text: string) => Math.min(20, text.split('\n').length + 1);
 const headingText = (heading: string) => heading.replace(/^##\s*/, '');
 const FIELD = 'w-full resize-y';
-const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const ERROR_TINT = TINT_DANGER;
 
 // ✎ Sửa skill: the form keeps SKILL.md's structure. Locked sections are shown read-only and are sent back unchanged.
 export function SkillDialog({ request }: DialogProps<'skill'>) {

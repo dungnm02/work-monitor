@@ -1,12 +1,12 @@
 import { DiffModeEnum, DiffView } from '@git-diff-view/react';
 import '@git-diff-view/react/styles/diff-view.css';
 import { useMemo, useState } from 'react';
-import { PILL } from '../../app/ui';
+import { PILL, TINT_DANGER } from '../../app/ui';
 import { langOf } from './lang';
 import { countChanges, type DiffChunk, hunksOf, isWholeFile, shouldCollapse } from './parse';
 
 export type DiffLayout = 'side-by-side' | 'line-by-line';
-const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const ERROR_TINT = TINT_DANGER;
 
 // One file of the diff: a header row (path, counts) and, when expanded, the diff itself.
 // Collapsed files mount nothing, so a huge lockfile costs nothing until the user opens it.

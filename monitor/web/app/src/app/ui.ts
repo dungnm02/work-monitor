@@ -5,6 +5,8 @@ const BTN =
 export const BTN_PRIMARY = `${BTN} bg-accent text-on-accent hover:brightness-110`;
 export const BTN_SECONDARY = `${BTN} bg-chip text-text hover:brightness-95`;
 export const BTN_GHOST = `${BTN} bg-transparent text-muted hover:bg-chip`;
+// Error tint of a red notice or chip; the dark variant keeps the text readable on a dark panel.
+export const TINT_DANGER = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
 export const PILL = 'inline-flex items-center gap-1 rounded-lg px-2.5 py-0.5 text-xs font-semibold';
 // Chips on cards and status rows: 24 px high, so doc chips, phase chips and badges line up.
 export const CHIP = 'inline-flex h-6 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold';

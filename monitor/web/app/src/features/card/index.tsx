@@ -2,7 +2,7 @@ import type { Card } from '@work-monitor/shared';
 import { type DialogProps, type DialogRequest, useDialogActions } from '../../app/dialog';
 import { Clock } from '../../app/icons';
 import { CARD_GHOST } from '../../app/ui';
-import { CardStatus } from '../../board/Card';
+import { CardStatus, WaitingChip } from '../../board/Card';
 import { ContextRefresh } from '../../board/ContextRefresh';
 import { DocLinks } from '../../board/DocLinks';
 import { ago, safeHttpUrl } from '../../board/format';
@@ -34,15 +34,10 @@ function CardOverview({ card, open }: { card: Card; open: (request: DialogReques
           <b className="text-xs font-semibold text-muted">{key}</b>
         )}
         {card.time && <TimeBadge time={card.time} />}
+        {card.waiting && <WaitingChip waiting={card.waiting} />}
       </div>
       <PhaseStrip card={card} />
       <CardStatus card={card} />
-      <MissingList missing={missingOf(card)} />
-      <DocLinks card={card} />
-      <div className="flex justify-between gap-1.5 text-xs text-muted">
-        <span>{card.reason}</span>
-        <span>{ago(card.since)}</span>
-      </div>
       <div className="flex flex-wrap items-center gap-2">
         <CardActions card={card} />
         <ContextRefresh card={card} />
@@ -50,6 +45,12 @@ function CardOverview({ card, open }: { card: Card; open: (request: DialogReques
           <Clock />
           Giờ
         </button>
+      </div>
+      <MissingList missing={missingOf(card)} />
+      <DocLinks card={card} />
+      <div className="flex justify-between gap-1.5 text-xs text-muted">
+        <span>{card.reason}</span>
+        <span>{ago(card.since)}</span>
       </div>
     </div>
   );

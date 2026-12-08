@@ -1,10 +1,10 @@
 import type { BoardState, OutboxFailure } from '@work-monitor/shared';
 import { useState } from 'react';
 import { postJson } from '../api/client';
-import { BTN_SECONDARY } from '../app/ui';
+import { BTN_SECONDARY, TINT_DANGER } from '../app/ui';
 
 const SMALL_BUTTON = `${BTN_SECONDARY} !min-h-8 !px-2.5 !text-xs`;
-const DANGER_BANNER = 'rounded-xl bg-[#fee2e2] px-4 py-2.5 text-sm text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const DANGER_BANNER = `rounded-xl px-4 py-2.5 text-sm ${TINT_DANGER}`;
 
 // Shown when the last Jira read failed (the board keeps the last good sprint on screen) or a queued Jira write failed.
 // A failed write keeps its card flagged and its hours in the draft until the user retries or dismisses it.

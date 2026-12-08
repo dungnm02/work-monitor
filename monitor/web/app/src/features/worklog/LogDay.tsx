@@ -218,7 +218,7 @@ export function LogDayButton() {
     <>
       <button type="button" aria-label="Log ngày" title="Log giờ cả ngày" onClick={() => setOpen(true)} className={BTN_SECONDARY}>
         <Clock />
-        <span className="hidden xl:inline">Log ngày</span>
+        <span className="hidden 2xl:inline">Log ngày</span>
       </button>
       <LogDayDialog open={open} onOpenChange={setOpen} />
     </>

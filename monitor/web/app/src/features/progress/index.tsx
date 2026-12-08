@@ -62,6 +62,7 @@ function EstimateBar({ pct }: { pct: number }) {
   return (
     <div
       role="progressbar"
+      aria-label="Tiến độ agent"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
@@ -75,7 +76,15 @@ function EstimateBar({ pct }: { pct: number }) {
 // One segment per step: reached steps filled, the current one striped and moving, the rest on the track colour.
 function StepBar({ of, current }: { of: number; current: number }) {
   return (
-    <div role="progressbar" aria-valuemin={1} aria-valuemax={of} aria-valuenow={current} className="mt-2 flex gap-1">
+    <div
+      role="progressbar"
+      aria-label="Tiến độ agent"
+      aria-valuemin={1}
+      aria-valuemax={of}
+      aria-valuenow={current}
+      aria-valuetext={`Bước ${current}/${of}`}
+      className="mt-2 flex gap-1"
+    >
       {Array.from({ length: of }, (_, i) => {
         const step = i + 1;
         const tone = step === current ? 'bg-ai-line wm-now' : step < current ? 'bg-ai-line' : 'bg-ai-track';

@@ -267,7 +267,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       primary
       disabled={isBlocked(suggest)}
       title={`${skillOf(suggest)}${cont ? ' · Tiếp tục phiên trước' : ''}`}
-      onClick={() => setRequest({ key, action: suggest })}
+      onClick={() => setRequest({ key, action: suggest, label: label(suggest) })}
     >
       <Play />
       {`${cont ? '↻ ' : ''}${label(suggest)}`}
@@ -286,7 +286,7 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       <DropdownMenu.Item
         key={`${id}|${session ?? 'continue'}`}
         disabled={isBlocked(id)}
-        onSelect={() => setRequest({ key, action: id, session })}
+        onSelect={() => setRequest({ key, action: id, label: label(id), session })}
         className={isSuggested ? `${ITEM} font-bold` : ITEM}
       >
         {text}

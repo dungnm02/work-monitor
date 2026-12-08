@@ -158,7 +158,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
         </select>
       </label>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
-        <label className="flex flex-col gap-1.5 text-xs text-muted">
+        <label className="flex flex-col justify-end gap-1.5 text-xs text-muted">
           Ngày
           <select value={form.date} disabled={query.isFetching} onChange={(e) => setDate(e.target.value)} className={FIELD}>
             {draft.dates.map((d) => (
@@ -168,7 +168,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1.5 text-xs text-muted">
+        <label className="flex flex-col justify-end gap-1.5 text-xs text-muted">
           Số giờ *
           <input
             type="number"
@@ -184,7 +184,7 @@ export function WorklogDialog({ request }: DialogProps<'worklog'>) {
             className={FIELD}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-xs text-muted">
+        <label className="flex flex-col justify-end gap-1.5 text-xs text-muted">
           Đặt lại còn lại (giờ) — để trống: tự tính
           <input
             type="number"

@@ -3,13 +3,13 @@ import { useMemo, useState } from 'react';
 import type { DialogRequest } from '../../app/dialog';
 import { useDialogActions } from '../../app/dialog';
 import { Check } from '../../app/icons';
-import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, PILL } from '../../app/ui';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, PILL, TINT_DANGER } from '../../app/ui';
 
 const OPEN_KEY = 'wm.needsYouOpen';
-const DANGER_TAG = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const DANGER_TAG = TINT_DANGER;
 const YOU_TAG = 'bg-you text-you-line';
 const AI_TAG = 'bg-ai text-ai-line';
-const WIDE_SCREEN = '(min-width: 64rem)';
+const WIDE_SCREEN = '(min-width: 80rem)';
 
 interface NeedTag {
   tag: string;
@@ -160,6 +160,7 @@ export function NeedsYou({ state }: { state: BoardState }) {
         <button type="button" aria-label="Mở Cần bạn" className={`${BTN_GHOST} px-2`} onClick={() => setExpanded(true)}>
           Mở
         </button>
+        <h2 className="text-[13px] font-bold text-you-line [writing-mode:vertical-rl]">Cần bạn</h2>
         {count}
       </aside>
     );

@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, getJson, getText } from '../../api/client';
 import { type DialogProps, useDrawerWide } from '../../app/dialog';
 import { Doc } from '../../app/icons';
-import { BTN_SECONDARY, CARD_BTN, PILL } from '../../app/ui';
+import { BTN_SECONDARY, CARD_BTN, PILL, TINT_DANGER } from '../../app/ui';
 import { useBoardCard } from '../card/useBoardCard';
 import { splitDiff } from '../diff/parse';
 import { DecisionPanel } from './DecisionPanel';
@@ -14,7 +14,7 @@ import { headings, outline } from './sections';
 // The diff library is heavy: it loads only after "So với bản trước" is pressed.
 const FileDiff = lazy(() => import('../diff/FileDiff').then((m) => ({ default: m.FileDiff })));
 
-const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const ERROR_TINT = TINT_DANGER;
 const OLD_TINT = 'bg-[#fef3c7] text-[#92400e] dark:bg-[#451a03] dark:text-[#fcd34d]';
 const TOOL = 'min-h-8 rounded-lg px-2.5 text-xs font-semibold text-muted hover:bg-chip aria-pressed:bg-accent aria-pressed:text-on-accent';
 const PAGE = 20;

@@ -4,9 +4,9 @@ import { useRef, useState } from 'react';
 import { ApiError, postJson } from '../../api/client';
 import { STATE_KEY } from '../../api/useBoardState';
 import { type DialogProps, useDialogActions } from '../../app/dialog';
-import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, PILL } from '../../app/ui';
+import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, PILL, TINT_DANGER } from '../../app/ui';
 
-const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const ERROR_TINT = TINT_DANGER;
 const OK_TINT = 'bg-done text-done-ink';
 
 // Confirmed Jira sub-task changes (old board: openTransition, sendTransition). Nothing is written until the user confirms.

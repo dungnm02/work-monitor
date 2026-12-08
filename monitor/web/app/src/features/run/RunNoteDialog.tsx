@@ -22,6 +22,7 @@ interface PrReply {
 export interface RunRequest {
   key: string;
   action: string;
+  label?: string;
   session?: 'new';
 }
 
@@ -128,7 +129,7 @@ function NoteForm({
     >
       <div className="flex items-center gap-3">
         <Dialog.Title className="flex-1 text-[17px] font-bold">
-          {`${request.key} · ${request.action}${request.session === 'new' ? ' · phiên mới' : ''}`}
+          {`${request.key} · ${request.label ?? request.action}${request.session === 'new' ? ' · phiên mới' : ''}`}
         </Dialog.Title>
         <CloseButton onClick={onClose} />
       </div>

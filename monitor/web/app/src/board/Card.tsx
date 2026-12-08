@@ -26,6 +26,16 @@ function waitAge(since: string): string {
   return minutes >= 1440 ? `${Math.floor(minutes / 1440)} ngày` : `${Math.floor(minutes / 60)} giờ`;
 }
 
+// Parked card: shown on the board card and in the drawer's overview, so both say the card is waiting.
+export function WaitingChip({ waiting }: { waiting: NonNullable<CardData['waiting']> }) {
+  return (
+    <span className={`${CHIP} max-w-full whitespace-normal !h-auto py-0.5 text-left bg-others text-others-ink`} title={waiting.reason}>
+      <Clock className="h-3.5 w-3.5" />
+      {`Đang chờ · ${waiting.reason} · ${waitAge(waiting.since)}`}
+    </span>
+  );
+}
+
 // The status lines of a card: step, warnings, running state, queued and proposed transitions, fetch error.
 // The board card and the drawer's overview both render it, so the warnings show in both.
 export function CardStatus({ card }: { card: CardData }) {
@@ -75,7 +85,8 @@ function CardBody({ card }: { card: CardData }) {
     <b className="text-xs font-semibold text-muted">{card.key}</b>
   );
   // Reason (or repo / skill) and age share one row; nothing when both are empty.
-  const meta = [card.reason, card.repo || card.skill].filter(Boolean).join(' · ');
+  // A waiting card's reason is already on its waiting chip, so the footer leaves it out.
+  const meta = [card.waiting ? null : card.reason, card.repo || card.skill].filter(Boolean).join(' · ');
   const age = ago(card.since);
   return (
     <article
@@ -96,12 +107,7 @@ function CardBody({ card }: { card: CardData }) {
             {`🔴 ${card.risk.red} · ~${card.risk.minutes}m`}
           </span>
         )}
-        {card.waiting && (
-          <span className={`${CHIP} bg-others text-others-ink`} title={card.waiting.reason}>
-            <Clock className="h-3.5 w-3.5" />
-            {`Đang chờ · ${card.waiting.reason} · ${waitAge(card.waiting.since)}`}
-          </span>
-        )}
+        {card.waiting && <WaitingChip waiting={card.waiting} />}
         {card.step && !card.stepLabel && <span className={`${CHIP} bg-chip`}>{card.step}</span>}
         {card.blocked && <span className={`${CHIP} bg-chip`}>⛔ Kẹt</span>}
         {card.urgent && <span className={`${CHIP} bg-chip`}>🔥 Xin quyền</span>}
@@ -109,7 +115,7 @@ function CardBody({ card }: { card: CardData }) {
         {card.coverage && (
           <span
             role="img"
-            className={`${CHIP} max-w-full truncate bg-chip ${card.coverage.complete ? 'text-muted' : 'text-warn'}`}
+            className={`${CHIP} max-w-full whitespace-normal !h-auto py-0.5 text-left bg-chip ${card.coverage.complete ? 'text-muted' : 'text-warn'}`}
             aria-label={card.coverage.line}
           >
             {card.coverage.line}

@@ -2,7 +2,7 @@ import type { BoardState, Running } from '@work-monitor/shared';
 import { type ReactNode, useEffect, useState } from 'react';
 import { CloseButton } from '../../app/CloseButton';
 import { Activity } from '../../app/icons';
-import { BTN_SECONDARY } from '../../app/ui';
+import { BTN_SECONDARY, TINT_DANGER } from '../../app/ui';
 import { minutesSince } from '../../board/format';
 import { jsonEqual, useBoardSelect } from '../run/boardSelect';
 import { type ActivityItem, clearFinished, retryItem, setActivityOpen, useActivityState } from './store';
@@ -44,7 +44,7 @@ export function ActivityButton() {
       className={BTN_SECONDARY}
     >
       <Activity />
-      <span className="hidden xl:inline">{label}</span>
+      <span className="hidden 2xl:inline">{label}</span>
       {(running > 0 || unseen) && (
         <span aria-hidden="true" className="xl:hidden">
           {(running ? String(running) : '') + (unseen ? ' ⚠' : '')}
@@ -157,7 +157,7 @@ export function ActivityPanel() {
         {rows.map((row) => (
           <div
             key={row.key}
-            className={`flex items-start gap-2 rounded-xl px-3 py-2 text-xs ${row.tone === 'error' ? 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]' : 'bg-bg'}`}
+            className={`flex items-start gap-2 rounded-xl px-3 py-2 text-xs ${row.tone === 'error' ? TINT_DANGER : 'bg-bg'}`}
           >
             <span aria-hidden="true">{row.icon}</span>
             <div className="min-w-0 flex-1">

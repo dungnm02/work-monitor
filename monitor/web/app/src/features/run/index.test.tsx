@@ -293,7 +293,7 @@ describe('CardActions', () => {
     renderActions(abc101());
     fireEvent.click(screen.getByRole('button', { name: /Phân tích/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/ABC-101 · analyze/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/ABC-101 · Phân tích/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'xem link BA' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Chạy' }));
     await vi.waitFor(() => expect(postJson).toHaveBeenCalledTimes(1));

@@ -26,7 +26,10 @@ const HEADER_CHIP = 'inline-flex h-7 items-center gap-1.5 whitespace-nowrap roun
 function WipChip({ wip }: { wip: BoardState['wip'] }) {
   const tone = wip.over ? 'bg-danger text-on-accent' : wip.slots >= wip.limit ? 'bg-you text-you-line' : 'bg-chip text-text';
   return (
-    <span className={`${HEADER_CHIP} ${tone}`}>
+    <span
+      className={`${HEADER_CHIP} ${tone}`}
+      title="Slot: task đang làm (AI đang chạy + Bạn đang làm) / giới hạn WIP · Review: review đang làm / giới hạn"
+    >
       {`Slot ${wip.slots}/${wip.limit} · Review ${wip.reviews}/${wip.reviewLimit}${wip.over ? ' — VƯỢT GIỚI HẠN' : ''}`}
     </span>
   );
@@ -92,15 +95,19 @@ function SyncChip({ state, connected }: { state: BoardState | undefined; connect
   const failed = typeof jira.failed === 'number' ? jira.failed : 0;
 
   // Grey, not amber, when Jira never synced: amber reads as a connection still in progress.
-  const dot = !connected ? 'bg-danger' : syncing ? 'bg-warn' : lastSync ? 'bg-ok' : 'bg-line-strong';
+  // Before the first state the stream is still opening: say so, not "disconnected", on every page load.
+  const connecting = !connected && !state;
+  const dot = connecting ? 'bg-line-strong' : !connected ? 'bg-danger' : syncing ? 'bg-warn' : lastSync ? 'bg-ok' : 'bg-line-strong';
   const hhmm = lastSync ? `${String(lastSync.getHours()).padStart(2, '0')}:${String(lastSync.getMinutes()).padStart(2, '0')}` : '';
-  const text = !connected
-    ? 'Mất kết nối — đang thử lại'
-    : syncing
-      ? 'Đang đồng bộ…'
-      : lastSync
-        ? `Đồng bộ ${hhmm}${pending > 0 ? ` · ${pending} chờ gửi` : ''}${failed > 0 ? ` · ${failed} lỗi` : ''}`
-        : 'Chưa đồng bộ Jira';
+  const text = connecting
+    ? 'Đang kết nối…'
+    : !connected
+      ? 'Mất kết nối — đang thử lại'
+      : syncing
+        ? 'Đang đồng bộ…'
+        : lastSync
+          ? `Đồng bộ ${hhmm}${pending > 0 ? ` · ${pending} chờ gửi` : ''}${failed > 0 ? ` · ${failed} lỗi` : ''}`
+          : 'Chưa đồng bộ Jira';
   return (
     <span className={`${HEADER_CHIP} bg-chip text-muted`}>
       <span className={`inline-block h-2 w-2 rounded-full ${dot}`} aria-hidden="true" />
@@ -218,7 +225,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
               onClick={() => open({ kind: 'agents' })}
             >
               <Gear />
-              <span className="hidden xl:inline">Agents</span>
+              <span className="hidden 2xl:inline">Agents</span>
             </button>
           )}
           <button
@@ -229,7 +236,7 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
             onClick={() => open({ kind: 'report' })}
           >
             <Report />
-            <span className="hidden xl:inline">Báo cáo</span>
+            <span className="hidden 2xl:inline">Báo cáo</span>
           </button>
           <ActivityButton />
           <LogDayButton />

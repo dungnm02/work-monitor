@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { getText } from '../../api/client';
 import type { DialogProps } from '../../app/dialog';
 import { Diff } from '../../app/icons';
+import { TINT_DANGER } from '../../app/ui';
 import { type DiffLayout, FileDiff } from './FileDiff';
 import { splitDiff } from './parse';
 
@@ -11,7 +12,7 @@ const LAYOUTS: Array<{ value: DiffLayout; label: string }> = [
   { value: 'side-by-side', label: '2 cột' },
   { value: 'line-by-line', label: '1 cột' },
 ];
-const ERROR_TINT = 'bg-[#fee2e2] text-[#991b1b] dark:bg-[#450a0a] dark:text-[#fecaca]';
+const ERROR_TINT = TINT_DANGER;
 
 // The layout is remembered across dialogs, as the old board did (same stored values).
 function readLayout(): DiffLayout {
