@@ -10,7 +10,10 @@ async function openReport(page: Page) {
 
 async function openDoc(page: Page) {
   await page.locator('article[data-key="ABC-101"]').getByRole('button', { name: 'Màn hình đăng nhập bằng SSO' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /analysis\.md/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /analysis\.md/ })
+    .click();
   await expect(page.getByRole('heading', { name: DOC_TITLE })).toBeVisible();
 }
 

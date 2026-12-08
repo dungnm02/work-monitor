@@ -7,11 +7,7 @@ const COLUMNS = [
 
 export function Skeleton() {
   return (
-    <div
-      aria-busy="true"
-      className="grid gap-4 px-5 py-4"
-      style={{ gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(0, 1fr))` }}
-    >
+    <div aria-busy="true" className="grid gap-4 px-5 py-4" style={{ gridTemplateColumns: `repeat(${COLUMNS.length}, minmax(0, 1fr))` }}>
       <span className="sr-only">Đang tải…</span>
       {COLUMNS.map((col) => (
         <div key={col.id} className="flex min-h-[60vh] flex-col gap-3 rounded-2xl px-1" aria-hidden="true">

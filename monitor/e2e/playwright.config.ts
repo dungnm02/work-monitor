@@ -20,7 +20,8 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
-    command: 'node --experimental-strip-types --disable-warning=ExperimentalWarning monitor/e2e/prepare-fixtures.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning monitor/server.js',
+    command:
+      'node --experimental-strip-types --disable-warning=ExperimentalWarning monitor/e2e/prepare-fixtures.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning monitor/server.js',
     cwd: repoRoot,
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,

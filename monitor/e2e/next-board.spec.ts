@@ -3,17 +3,15 @@ import { expect, type Page, test } from '@playwright/test';
 // Sprint text and card keys per column, as the page shows them.
 async function snapshot(page: Page, sprintSelector: string) {
   const sprint = (await page.locator(sprintSelector).first().textContent())?.trim();
-  const columns = await page
-    .locator('section[data-col]')
-    .evaluateAll((sections) =>
-      Object.fromEntries(
-        sections.map((s) => [
-          s.getAttribute('data-col'),
-          // The new board puts cards with a review risk first (docs/13 §5.4 R8): the card set is compared, not the order.
-          [...s.querySelectorAll('article[data-key]')].map((a) => a.getAttribute('data-key')).sort(),
-        ]),
-      ),
-    );
+  const columns = await page.locator('section[data-col]').evaluateAll((sections) =>
+    Object.fromEntries(
+      sections.map((s) => [
+        s.getAttribute('data-col'),
+        // The new board puts cards with a review risk first (docs/13 §5.4 R8): the card set is compared, not the order.
+        [...s.querySelectorAll('article[data-key]')].map((a) => a.getAttribute('data-key')).sort(),
+      ]),
+    ),
+  );
   return { sprint, columns };
 }
 

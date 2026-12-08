@@ -127,9 +127,7 @@ export function DocDialog({ request }: DialogProps<'doc'>) {
           <Doc className="h-5 w-5" />
           {`${file} · ${key} (chỉ đọc)`}
         </h2>
-        {doc.isSuccess && !diff && (
-          <span className={`${PILL} bg-chip text-muted`}>{`đọc ~${minutes} phút`}</span>
-        )}
+        {doc.isSuccess && !diff && <span className={`${PILL} bg-chip text-muted`}>{`đọc ~${minutes} phút`}</span>}
         {versions.length >= 2 && (
           <select
             aria-label="Phiên bản"

@@ -34,7 +34,11 @@ export function CardStatus({ card }: { card: CardData }) {
   const proposals = card.proposals ?? [];
   return (
     <>
-      {card.running ? <RunProgress card={card} /> : card.stepLabel && <div className="text-xs font-medium">{`Bước: ${card.stepLabel} (${card.step})`}</div>}
+      {card.running ? (
+        <RunProgress card={card} />
+      ) : (
+        card.stepLabel && <div className="text-xs font-medium">{`Bước: ${card.stepLabel} (${card.step})`}</div>
+      )}
       <RunFailure card={card} />
       {card.phaseHint && <div className="text-xs font-semibold text-warn">{`⚠ ${card.phaseHint}`}</div>}
       {queued.length > 0 && <div className="text-xs font-semibold text-muted">{`⏳ Chờ đồng bộ: ${queued.map(labelOf).join(' · ')}`}</div>}
@@ -104,6 +108,7 @@ function CardBody({ card }: { card: CardData }) {
         <MissingChip missing={missingOf(card)} />
         {card.coverage && (
           <span
+            role="img"
             className={`${CHIP} max-w-full truncate bg-chip ${card.coverage.complete ? 'text-muted' : 'text-warn'}`}
             aria-label={card.coverage.line}
           >

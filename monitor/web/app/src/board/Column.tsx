@@ -32,7 +32,12 @@ export function Column({
         <h2 className="text-[13px] font-bold [writing-mode:vertical-rl]">{meta.name}</h2>
         <span className="text-xs font-semibold text-muted">{cards.length}</span>
         {done && (
-          <button type="button" aria-label={`Mở cột ${meta.name}`} className={`${BTN_GHOST} px-1.5 text-xs`} onClick={() => done.setOpen(true)}>
+          <button
+            type="button"
+            aria-label={`Mở cột ${meta.name}`}
+            className={`${BTN_GHOST} px-1.5 text-xs`}
+            onClick={() => done.setOpen(true)}
+          >
             ⟩
           </button>
         )}

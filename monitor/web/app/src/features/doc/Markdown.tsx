@@ -85,9 +85,7 @@ const components = {
   a: Link,
   img: Image,
   // Only inline code takes the chip look; block code keeps Streamdown's own UI (copy button, line numbers).
-  inlineCode: ({ children }: ComponentPropsWithoutRef<'code'>) => (
-    <code className="rounded bg-chip px-1 text-[0.9em]">{children}</code>
-  ),
+  inlineCode: ({ children }: ComponentPropsWithoutRef<'code'>) => <code className="rounded bg-chip px-1 text-[0.9em]">{children}</code>,
   h4: ({ children }: ComponentPropsWithoutRef<'h4'>) => <h6 className="mt-3 mb-1 text-sm font-semibold">{children}</h6>,
   p: ({ children }: ComponentPropsWithoutRef<'p'>) => <p className="my-2">{children}</p>,
   ul: ({ children }: ComponentPropsWithoutRef<'ul'>) => <ul className={`${LIST} list-disc`}>{children}</ul>,

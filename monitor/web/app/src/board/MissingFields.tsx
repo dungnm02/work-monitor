@@ -34,7 +34,7 @@ export function MissingChip({ missing }: { missing: Missing[] }) {
   if (!count) return null;
   const block = itemsOf(missing).some((item) => item.level === 'block');
   return (
-    <span className={`${CHIP} bg-chip ${block ? 'text-danger' : 'text-warn'}`} aria-label={missingLabel(missing)}>
+    <span role="img" className={`${CHIP} bg-chip ${block ? 'text-danger' : 'text-warn'}`} aria-label={missingLabel(missing)}>
       {`${block ? '⛔' : '⚠'} Thiếu: ${count} mục`}
     </span>
   );
@@ -58,8 +58,8 @@ export function MissingList({ missing }: { missing: Missing[] }) {
                 {entry.label} <span className="font-normal text-muted">({entry.issue})</span>
               </div>
               <ul className="list-disc pl-5">
-                {entry.items.map((item, i) => (
-                  <li key={`${item.field}:${i}`} className={item.level === 'block' ? 'text-danger' : 'text-warn'}>
+                {entry.items.map((item) => (
+                  <li key={`${item.field}:${item.reason}`} className={item.level === 'block' ? 'text-danger' : 'text-warn'}>
                     {item.reason}
                   </li>
                 ))}

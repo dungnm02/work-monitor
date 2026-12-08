@@ -67,31 +67,51 @@ describe('Header and banners', () => {
   it('shows the sync time and the unsent count', () => {
     const at = new Date(2026, 11, 1, 9, 5).toISOString();
     const state = { ...loadFixture(), jira: { adapter: 'mcp', error: null, lastSync: at, pending: 2 } };
-    render(<WithDialogs><Header state={state} connected /></WithDialogs>);
+    render(
+      <WithDialogs>
+        <Header state={state} connected />
+      </WithDialogs>,
+    );
     expect(screen.getByText('Đồng bộ 09:05 · 2 chờ gửi')).toBeInTheDocument();
   });
 
   it('adds the failed count to the sync chip', () => {
     const at = new Date(2026, 11, 1, 9, 5).toISOString();
     const state = { ...loadFixture(), jira: { adapter: 'agent', error: null, lastSync: at, pending: 1, failed: 2 } };
-    render(<WithDialogs><Header state={state} connected /></WithDialogs>);
+    render(
+      <WithDialogs>
+        <Header state={state} connected />
+      </WithDialogs>,
+    );
     expect(screen.getByText('Đồng bộ 09:05 · 1 chờ gửi · 2 lỗi')).toBeInTheDocument();
   });
 
   it('shows the disconnected chip while the connection is down', () => {
-    render(<WithDialogs><Header state={loadFixture()} connected={false} /></WithDialogs>);
+    render(
+      <WithDialogs>
+        <Header state={loadFixture()} connected={false} />
+      </WithDialogs>,
+    );
     expect(screen.getByText('Mất kết nối — đang thử lại')).toBeInTheDocument();
   });
 
   it('shows Đang đồng bộ… and the progress bar while Jira syncs', () => {
     const state = { ...loadFixture(), jira: { adapter: 'mcp', error: null, syncing: true } };
-    render(<WithDialogs><Header state={state} connected /></WithDialogs>);
+    render(
+      <WithDialogs>
+        <Header state={state} connected />
+      </WithDialogs>,
+    );
     expect(screen.getByText('Đang đồng bộ…', { selector: 'span.rounded-lg' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Đang đồng bộ' })).toBeInTheDocument();
   });
 
   it('shows Chưa đồng bộ Jira when connected with no sync info yet', () => {
-    render(<WithDialogs><Header state={loadFixture()} connected /></WithDialogs>);
+    render(
+      <WithDialogs>
+        <Header state={loadFixture()} connected />
+      </WithDialogs>,
+    );
     expect(screen.getByText('Chưa đồng bộ Jira')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
@@ -121,7 +141,11 @@ describe('Header and banners', () => {
     }
     vi.stubGlobal('ResizeObserver', CapturingResizeObserver);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(124);
-    const { unmount } = render(<WithDialogs><Header state={loadFixture()} connected /></WithDialogs>);
+    const { unmount } = render(
+      <WithDialogs>
+        <Header state={loadFixture()} connected />
+      </WithDialogs>,
+    );
     onResize();
     expect(document.documentElement.style.getPropertyValue('--header-h')).toBe('124px');
     unmount();

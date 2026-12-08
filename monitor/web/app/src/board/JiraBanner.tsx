@@ -36,7 +36,7 @@ export function JiraBanner({ state }: { state: BoardState }) {
         </div>
       )}
       {failures.length > 0 && (
-        <div role="region" aria-label={`${failures.length} việc Jira thất bại`} className={DANGER_BANNER}>
+        <section aria-label={`${failures.length} việc Jira thất bại`} className={DANGER_BANNER}>
           <div className="font-semibold">{`${failures.length} việc Jira thất bại`}</div>
           <ul className="mt-1 flex flex-col gap-1.5">
             {failures.map((failure) => (
@@ -64,7 +64,7 @@ export function JiraBanner({ state }: { state: BoardState }) {
             ))}
           </ul>
           {actionError && <div className="mt-1 text-xs font-semibold">{actionError}</div>}
-        </div>
+        </section>
       )}
     </div>
   );

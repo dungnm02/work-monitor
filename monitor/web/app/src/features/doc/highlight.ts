@@ -4,7 +4,25 @@ import { common, createLowlight } from 'lowlight';
 import type { CodeHighlighterPlugin, HighlightResult, HighlightToken } from 'streamdown';
 
 // Only the languages a doc uses get a grammar; anything else stays plain text.
-const LANGUAGES = ['ts', 'tsx', 'js', 'jsx', 'json', 'css', 'html', 'xml', 'bash', 'sh', 'shell', 'http', 'diff', 'markdown', 'md', 'yaml', 'yml'];
+const LANGUAGES = [
+  'ts',
+  'tsx',
+  'js',
+  'jsx',
+  'json',
+  'css',
+  'html',
+  'xml',
+  'bash',
+  'sh',
+  'shell',
+  'http',
+  'diff',
+  'markdown',
+  'md',
+  'yaml',
+  'yml',
+];
 
 const lowlight = createLowlight(common);
 lowlight.register('http', http);

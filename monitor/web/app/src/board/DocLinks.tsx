@@ -47,7 +47,12 @@ export function DocLinks({ card, limit }: { card: Card; limit?: number }) {
           const failed = typeof d.error === 'string' ? d.error : null;
           const original = safeHttpUrl(d.href);
           const button = (
-            <button type="button" className={PROJECT_BUTTON} title={failed ?? file} onClick={() => open({ kind: 'doc', key: card.key, file })}>
+            <button
+              type="button"
+              className={PROJECT_BUTTON}
+              title={failed ?? file}
+              onClick={() => open({ kind: 'doc', key: card.key, file })}
+            >
               <span className="truncate">{failed !== null ? `⚠ ${d.label || file}` : `📘 ${d.label || file}`}</span>
             </button>
           );

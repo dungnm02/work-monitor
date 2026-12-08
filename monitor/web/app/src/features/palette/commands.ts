@@ -70,7 +70,13 @@ export function buildCommands(state: BoardState | undefined, deps: CommandDeps):
       task.push({ id: `task:${key}:diff`, label: `Xem diff ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'diff', key }) });
     }
     if (card.running || card.lastRun || card.hasLog) {
-      task.push({ id: `task:${key}:progress`, label: `Xem tiến độ ${key}`, hint: key, group: 'Task', run: () => open({ kind: 'progress', key }) });
+      task.push({
+        id: `task:${key}:progress`,
+        label: `Xem tiến độ ${key}`,
+        hint: key,
+        group: 'Task',
+        run: () => open({ kind: 'progress', key }),
+      });
     }
     const url = safeHttpUrl(card.url);
     if (url) {
@@ -82,12 +88,7 @@ export function buildCommands(state: BoardState | undefined, deps: CommandDeps):
 
 // Lower case, no accents, đ→d, so "dang nhap" finds "Đăng nhập".
 export function normalizeText(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase();
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
 }
 
 const isWordChar = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
@@ -112,10 +113,12 @@ const GROUP_ORDER: Record<Command['group'], number> = { Board: 0, Task: 1 };
 export function filterCommands(commands: Command[], query: string): Command[] {
   const q = normalizeText(query).trim();
   if (!q) return commands;
-  return commands
-    .map((command, index) => ({ command, index, rank: matchRank(command, q) }))
-    .filter((m) => m.rank >= 0)
-    // Group first (Board, then Task) so each heading shows once, then the best match inside the group.
-    .sort((a, b) => GROUP_ORDER[a.command.group] - GROUP_ORDER[b.command.group] || a.rank - b.rank || a.index - b.index)
-    .map((m) => m.command);
+  return (
+    commands
+      .map((command, index) => ({ command, index, rank: matchRank(command, q) }))
+      .filter((m) => m.rank >= 0)
+      // Group first (Board, then Task) so each heading shows once, then the best match inside the group.
+      .sort((a, b) => GROUP_ORDER[a.command.group] - GROUP_ORDER[b.command.group] || a.rank - b.rank || a.index - b.index)
+      .map((m) => m.command)
+  );
 }

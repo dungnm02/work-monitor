@@ -7,9 +7,9 @@ import { useDialogActions } from '../../app/dialog';
 import { Diff, Editor, Log, Play, Stop } from '../../app/icons';
 import { useToast } from '../../app/toast';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, CARD_BTN, OVERLAY } from '../../app/ui';
-import { blockingReason, missingOf } from '../../board/MissingFields';
 import { COLS } from '../../board/columns';
 import { useCardMove } from '../../board/dnd/useCardMoves';
+import { blockingReason, missingOf } from '../../board/MissingFields';
 import { postTracked } from '../activity/store';
 import { jsonEqual, useBoardSelect } from './boardSelect';
 import { RunNoteDialog, type RunRequest } from './RunNoteDialog';
@@ -60,16 +60,44 @@ const SKILL_GROUP: Record<string, string> = {
 };
 const groupName = (skill: string): string => SKILL_GROUP[skill] ?? skill;
 
-function Btn({ onClick, title, primary, disabled, children }: { onClick: () => void; title?: string; primary?: boolean; disabled?: boolean; children: ReactNode }) {
+function Btn({
+  onClick,
+  title,
+  primary,
+  disabled,
+  children,
+}: {
+  onClick: () => void;
+  title?: string;
+  primary?: boolean;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <button type="button" title={title} disabled={disabled} onClick={onClick} className={`${primary ? BTN_PRIMARY : BTN_SECONDARY} ${CARD_BTN}`}>
+    <button
+      type="button"
+      title={title}
+      disabled={disabled}
+      onClick={onClick}
+      className={`${primary ? BTN_PRIMARY : BTN_SECONDARY} ${CARD_BTN}`}
+    >
       {children}
     </button>
   );
 }
 
 // Reason for parking a card as "đang chờ": a small dialog, Enter submits, Esc cancels (Radix closes on Esc).
-function WaitDialog({ keyName, open, onClose, onSubmit }: { keyName: string; open: boolean; onClose: () => void; onSubmit: (reason?: string) => void }) {
+function WaitDialog({
+  keyName,
+  open,
+  onClose,
+  onSubmit,
+}: {
+  keyName: string;
+  open: boolean;
+  onClose: () => void;
+  onSubmit: (reason?: string) => void;
+}) {
   return (
     <Dialog.Root
       open={open}
@@ -106,7 +134,15 @@ function WaitForm({ keyName, onClose, onSubmit }: { keyName: string; onClose: ()
       <Dialog.Title className="text-[17px] font-bold">{`Đánh dấu đang chờ · ${keyName}`}</Dialog.Title>
       <label className="flex flex-col gap-1.5 text-xs text-muted">
         Lý do chờ
-        <input autoFocus type="text" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={120} className="text-sm text-text" />
+        <input
+          // biome-ignore lint/a11y/noAutofocus: the dialog exists to type this one field
+          autoFocus
+          type="text"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={120}
+          className="text-sm text-text"
+        />
       </label>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onClose} className={BTN_GHOST}>
@@ -159,7 +195,8 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   // The server sends card.actions for every card; a card without it shows every action.
   const allowed = (id: string) => !card.actions || card.actions.includes(id);
   // CODE_HOST=gh and a PR link: the server reads the PR, so no branch is typed. Otherwise a code review asks for one.
-  const usesPr = (action: string) => action === 'review' && card.type === 'review' && card.reviewKind === 'code' && menu.codeHost === 'gh' && !!prOf(card);
+  const usesPr = (action: string) =>
+    action === 'review' && card.type === 'review' && card.reviewKind === 'code' && menu.codeHost === 'gh' && !!prOf(card);
   const needsBranch = (action: string) => action === 'review' && card.type === 'review' && card.reviewKind === 'code' && !usesPr(action);
   const label = (id: string) => menu.actions.find((a) => a.id === id)?.label ?? id;
   const skillOf = (id: string) => menu.actions.find((a) => a.id === id)?.skill ?? '';
@@ -226,7 +263,12 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
   const suggest = card.suggest && allowed(card.suggest) ? card.suggest : null;
   const cont = suggest !== null && resumable.includes(suggest);
   const primary = suggest ? (
-    <Btn primary disabled={isBlocked(suggest)} title={`${skillOf(suggest)}${cont ? ' · Tiếp tục phiên trước' : ''}`} onClick={() => setRequest({ key, action: suggest })}>
+    <Btn
+      primary
+      disabled={isBlocked(suggest)}
+      title={`${skillOf(suggest)}${cont ? ' · Tiếp tục phiên trước' : ''}`}
+      onClick={() => setRequest({ key, action: suggest })}
+    >
       <Play />
       {`${cont ? '↻ ' : ''}${label(suggest)}`}
     </Btn>
@@ -258,7 +300,9 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       {primary}
       {blocked && <span className="text-xs font-semibold text-danger">{`⛔ ${blocked}`}</span>}
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger data-act="run-menu" className={MENU}>⋯ Chạy agent</DropdownMenu.Trigger>
+        <DropdownMenu.Trigger data-act="run-menu" className={MENU}>
+          ⋯ Chạy agent
+        </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="start"
@@ -321,7 +365,15 @@ export function CardActions({ card, editor = true }: { card: Card; editor?: bool
       {log}
       {worktree}
       {note}
-      <WaitDialog keyName={key} open={waitOpen} onClose={() => setWaitOpen(false)} onSubmit={(reason) => { setWaitOpen(false); wait(true, reason); }} />
+      <WaitDialog
+        keyName={key}
+        open={waitOpen}
+        onClose={() => setWaitOpen(false)}
+        onSubmit={(reason) => {
+          setWaitOpen(false);
+          wait(true, reason);
+        }}
+      />
     </>
   );
 }

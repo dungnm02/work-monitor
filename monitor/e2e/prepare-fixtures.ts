@@ -7,7 +7,7 @@
 //   package-lock.json change, a source change and an untracked file (🔀 Diff with a collapsed lockfile);
 // - .tmp/fakebin: a fake `claude` (sh + .cmd) first on PATH, so ▶ in a test never starts a real agent.
 // CommonJS-format TS: monitor/e2e has no package.json "type", and its playwright.config.ts needs __dirname.
-'use strict';
+
 const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
 const fs = require('node:fs') as typeof import('node:fs');
 const path = require('node:path') as typeof import('node:path');
@@ -44,7 +44,15 @@ const failStart = new Date(Date.now() - 8 * 60e3).toISOString();
 const failEnd = new Date(Date.now() - 5 * 60e3).toISOString();
 const failMove = new Date(Date.now() - 4 * 60e3).toISOString();
 lines.push(
-  JSON.stringify({ source: 'runner', event: 'run-start', task: 'ABC-103', ts: failStart, cwd: docsRepo, action: 'implement', harness: 'claude' }),
+  JSON.stringify({
+    source: 'runner',
+    event: 'run-start',
+    task: 'ABC-103',
+    ts: failStart,
+    cwd: docsRepo,
+    action: 'implement',
+    harness: 'claude',
+  }),
   JSON.stringify({
     source: 'runner',
     event: 'run-end',
@@ -143,13 +151,16 @@ fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "fake claude: run ac
 fs.writeFileSync(path.join(bin, 'claude.cmd'), '@echo fake claude: run accepted\r\n@exit /b 0\r\n');
 // Fake gh for CODE_HOST=gh: `pr view` answers the PR of the mock review card ABC-112; no call reaches GitHub.
 const fakeGh = path.join(bin, 'fake-gh.js');
-fs.writeFileSync(fakeGh, [
-  'const args = process.argv.slice(2);',
-  "if (args[0] === 'pr' && args[1] === 'view') {",
-  "  process.stdout.write(JSON.stringify({ number: 95, title: 'Dark mode', headRefName: 'feature/ABC-095-dark-mode', baseRefName: 'main', url: 'https://github.com/acme/app/pull/95', author: { login: 'alice' }, isDraft: false, headRefOid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }));",
-  "} else if (args[0] === 'auth') { process.exit(0); }",
-  "else { process.stderr.write('fake gh: unsupported ' + args.join(' ') + '\\n'); process.exit(1); }",
-].join('\n'));
+fs.writeFileSync(
+  fakeGh,
+  [
+    'const args = process.argv.slice(2);',
+    "if (args[0] === 'pr' && args[1] === 'view') {",
+    "  process.stdout.write(JSON.stringify({ number: 95, title: 'Dark mode', headRefName: 'feature/ABC-095-dark-mode', baseRefName: 'main', url: 'https://github.com/acme/app/pull/95', author: { login: 'alice' }, isDraft: false, headRefOid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }));",
+    "} else if (args[0] === 'auth') { process.exit(0); }",
+    "else { process.stderr.write('fake gh: unsupported ' + args.join(' ') + '\\n'); process.exit(1); }",
+  ].join('\n'),
+);
 fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\nexec node "${fakeGh}" "$@"\n`, { mode: 0o755 });
 fs.writeFileSync(path.join(bin, 'gh.cmd'), `@node "${fakeGh}" %*\r\n@exit /b %ERRORLEVEL%\r\n`);
 
@@ -164,14 +175,17 @@ fs.writeFileSync(
 );
 
 // .tmp/docs-page.js: the DOCS_SCRIPT_PAGE fixture. Mock Jira links pages 101 and 102; 102 cannot be read.
-fs.writeFileSync(path.join(dir, 'docs-page.js'), [
-  "let s = '';",
-  "process.stdin.on('data', (d) => (s += d));",
-  "process.stdin.on('end', () => {",
-  "  const { url } = JSON.parse(s);",
-  "  if (url.includes('/pages/102/')) { process.stderr.write('Không có quyền đọc\\n'); process.exit(1); }",
-  "  const ok = url.includes('/pages/101/');",
-  "  const markdown = ok ? '## Đặc tả luồng đăng nhập\\n\\nCONTEXT_PAGE_MARKER\\n\\n```mermaid\\nflowchart TD\\n  A --> B\\n```' : '';",
-  "  process.stdout.write(JSON.stringify({ title: ok ? 'Đặc tả luồng đăng nhập' : url, markdown }));",
-  "});",
-].join('\n'));
+fs.writeFileSync(
+  path.join(dir, 'docs-page.js'),
+  [
+    "let s = '';",
+    "process.stdin.on('data', (d) => (s += d));",
+    "process.stdin.on('end', () => {",
+    '  const { url } = JSON.parse(s);',
+    "  if (url.includes('/pages/102/')) { process.stderr.write('Không có quyền đọc\\n'); process.exit(1); }",
+    "  const ok = url.includes('/pages/101/');",
+    "  const markdown = ok ? '## Đặc tả luồng đăng nhập\\n\\nCONTEXT_PAGE_MARKER\\n\\n```mermaid\\nflowchart TD\\n  A --> B\\n```' : '';",
+    "  process.stdout.write(JSON.stringify({ title: ok ? 'Đặc tả luồng đăng nhập' : url, markdown }));",
+    '});',
+  ].join('\n'),
+);

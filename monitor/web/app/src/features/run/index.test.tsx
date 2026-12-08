@@ -94,7 +94,11 @@ describe('CardActions', () => {
     expect(screen.queryByRole('button', { name: /Phân tích/ })).toBeNull();
     fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
     const menu = await screen.findByRole('menu');
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Code', 'Đánh dấu đang chờ…']);
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Code', 'Đánh dấu đang chờ…']);
   });
 
   it('asks for the PR branch before a code review and sends it trimmed', async () => {
@@ -150,7 +154,13 @@ describe('CardActions', () => {
 
   it('shows the PR instead of a branch for a code review when CODE_HOST=gh', async () => {
     getJson.mockResolvedValue({
-      pr: { number: 95, title: 'Dark mode', head: 'feature/ABC-095-dark-mode', headSha: 'a'.repeat(40), url: 'https://github.com/acme/app/pull/95' },
+      pr: {
+        number: 95,
+        title: 'Dark mode',
+        head: 'feature/ABC-095-dark-mode',
+        headSha: 'a'.repeat(40),
+        url: 'https://github.com/acme/app/pull/95',
+      },
       error: null,
     });
     renderActions(
@@ -232,12 +242,11 @@ describe('CardActions', () => {
     renderActions(abc101({ column: 'todo' }), stateWith(), move);
     fireEvent.keyDown(screen.getByRole('button', { name: /Chạy agent/ }), { key: 'Enter' });
     const group = within(await screen.findByRole('menu')).getByRole('group', { name: 'Chuyển sang' });
-    expect(within(group).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'AI đang chạy',
-      'Chờ bạn',
-      'Bạn đang làm',
-      'Xong',
-    ]);
+    expect(
+      within(group)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['AI đang chạy', 'Chờ bạn', 'Bạn đang làm', 'Xong']);
 
     fireEvent.click(within(group).getByRole('menuitem', { name: 'Chờ bạn' }));
 
@@ -304,14 +313,18 @@ describe('CardActions', () => {
   });
 
   it('disables Review on a review card with a block field and shows the reason', () => {
-    renderActions(reviewCard({
-      missing: [{
-        issue: 'ABC-112',
-        label: 'Review Implement — ABC-095 Dark mode',
-        url: 'https://jira.example/browse/ABC-112',
-        items: [{ field: 'pr', level: 'block', reason: 'Thiếu PR (link pull request)' }],
-      }],
-    }));
+    renderActions(
+      reviewCard({
+        missing: [
+          {
+            issue: 'ABC-112',
+            label: 'Review Implement — ABC-095 Dark mode',
+            url: 'https://jira.example/browse/ABC-112',
+            items: [{ field: 'pr', level: 'block', reason: 'Thiếu PR (link pull request)' }],
+          },
+        ],
+      }),
+    );
     expect(screen.getByRole('button', { name: 'Review code' })).toBeDisabled();
     expect(screen.getByText('⛔ Thiếu PR (link pull request) — điền vào ABC-112 trên Jira')).toBeInTheDocument();
   });

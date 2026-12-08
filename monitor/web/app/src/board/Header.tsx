@@ -53,7 +53,9 @@ function RunnerPill({ runner }: { runner: Runner }) {
         ...(runner.reviewHarness ? [`review: ${runner.reviewHarness}${mark(runner.reviewHarness)}`] : []),
       ]
     : skills.map((a) => `${a.name}: ${a.harness ?? '—'}${mark(a.harness)}`);
-  const details = unscoped.map((h) => `${h}: quyền do harness tự quyết — ${info[h]?.summary || 'chưa khai báo (monitor/AGENT-SETUP.md bước 5b)'}`);
+  const details = unscoped.map(
+    (h) => `${h}: quyền do harness tự quyết — ${info[h]?.summary || 'chưa khai báo (monitor/AGENT-SETUP.md bước 5b)'}`,
+  );
   return (
     <Popover.Root>
       <Popover.Trigger className={`${HEADER_CHIP} bg-chip text-muted`}>{trigger}</Popover.Trigger>
@@ -186,7 +188,11 @@ export function Header({ state, connected }: { state: BoardState | undefined; co
         className="relative mx-5 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[20px] bg-panel px-5 py-3 shadow-card"
       >
         {syncing && (
-          <span role="progressbar" aria-label="Đang đồng bộ" className="absolute inset-x-0 bottom-0 h-[3px] animate-pulse rounded-b-[20px] bg-accent" />
+          <span
+            role="progressbar"
+            aria-label="Đang đồng bộ"
+            className="absolute inset-x-0 bottom-0 h-[3px] animate-pulse rounded-b-[20px] bg-accent"
+          />
         )}
         <div className="flex flex-col">
           <h1 className="text-[17px] font-bold">Work Monitor</h1>

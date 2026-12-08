@@ -50,7 +50,7 @@ describe('LogDay', () => {
   });
   afterEach(cleanup);
 
-  it('lists the day\'s cards, checked, with the hours prefilled, and totals the checked ones', async () => {
+  it("lists the day's cards, checked, with the hours prefilled, and totals the checked ones", async () => {
     await openWithRows();
     expect(api.getJson).toHaveBeenCalledWith('/api/worklog-day', expect.anything(), expect.anything());
     expect(screen.getByLabelText('Chọn ABC-101')).toBeChecked();
@@ -85,14 +85,21 @@ describe('LogDay', () => {
     );
   });
 
-  it('sends the checked cards one at a time, each to itself with the work dialog\'s body', async () => {
+  it("sends the checked cards one at a time, each to itself with the work dialog's body", async () => {
     const answers: Array<() => void> = [];
     api.postJson.mockImplementation(() => new Promise((resolve) => answers.push(() => resolve({ ok: true }))));
     await openWithRows();
 
     fireEvent.click(screen.getByRole('button', { name: 'Ghi 2 mục lên Jira' }));
     await vi.waitFor(() => expect(api.postJson).toHaveBeenCalledTimes(1));
-    expect(api.postJson.mock.calls[0]?.[1]).toEqual({ key: 'ABC-101', target: 'ABC-101', date: DATE, hours: 1.5, remaining: null, comment: '' });
+    expect(api.postJson.mock.calls[0]?.[1]).toEqual({
+      key: 'ABC-101',
+      target: 'ABC-101',
+      date: DATE,
+      hours: 1.5,
+      remaining: null,
+      comment: '',
+    });
     expect(screen.getByRole('button', { name: 'Ghi 2 mục lên Jira' })).toBeDisabled();
 
     await act(async () => answers[0]?.());

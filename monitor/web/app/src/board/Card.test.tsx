@@ -42,8 +42,18 @@ describe('Card', () => {
   });
 
   const missing = [
-    { issue: 'ABC-108', label: 'Design', url: 'https://jira.example/browse/ABC-108', items: [{ field: 'design', level: 'warn' as const, reason: 'Thiếu Design (link Confluence)' }] },
-    { issue: 'ABC-112', label: 'Review Implement — ABC-095 Dark mode', url: 'https://jira.example/browse/ABC-112', items: [{ field: 'pr', level: 'block' as const, reason: 'Thiếu PR (link pull request)' }] },
+    {
+      issue: 'ABC-108',
+      label: 'Design',
+      url: 'https://jira.example/browse/ABC-108',
+      items: [{ field: 'design', level: 'warn' as const, reason: 'Thiếu Design (link Confluence)' }],
+    },
+    {
+      issue: 'ABC-112',
+      label: 'Review Implement — ABC-095 Dark mode',
+      url: 'https://jira.example/browse/ABC-112',
+      items: [{ field: 'pr', level: 'block' as const, reason: 'Thiếu PR (link pull request)' }],
+    },
   ];
 
   it('warns with a ⚠ chip that names the sub-tasks and fields, and turns ⛔ with a block item', () => {

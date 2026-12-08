@@ -38,8 +38,8 @@ test('agents: a model change is saved and still there after reload', async ({ pa
   await expect
     .poll(
       async () =>
-        (await (await page.request.get('/api/state')).json()).runner.agents.find((a: { name: string }) => a.name === 'reviewer')
-          .model || '',
+        (await (await page.request.get('/api/state')).json()).runner.agents.find((a: { name: string }) => a.name === 'reviewer').model ||
+        '',
     )
     .toBe('');
 });

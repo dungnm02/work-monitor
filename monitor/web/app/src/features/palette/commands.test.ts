@@ -80,7 +80,9 @@ describe('buildCommands', () => {
   it('toasts the reason when the refresh fails', async () => {
     vi.mocked(postJson).mockResolvedValueOnce({ ok: false, reason: 'Jira down' });
     const d = deps();
-    buildCommands(loadFixture(), d).find((c) => c.id === 'board:refresh')?.run();
+    buildCommands(loadFixture(), d)
+      .find((c) => c.id === 'board:refresh')
+      ?.run();
     await vi.waitFor(() => expect(d.toast).toHaveBeenCalledWith('Jira down'));
   });
 });
