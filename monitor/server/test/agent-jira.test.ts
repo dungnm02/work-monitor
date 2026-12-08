@@ -329,7 +329,7 @@ test('buildSyncPrompt with mcp names the granted Jira tools, never a harness too
 test('buildSyncPrompt: MCP path reads the review sub-tasks outside the sprint with the review JQL', () => {
   const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', mcp: MCP });
   assert.ok(p.includes(`\`${reviewJql('<sprint start date, YYYY-MM-DD>')}\``), 'the JQL with the sprint start placeholder');
-  assert.match(p, /statusCategoryChangedDate >= "<sprint start date, YYYY-MM-DD>"/);
+  assert.match(p, /resolved >= "<sprint start date, YYYY-MM-DD>" OR updated >= "<sprint start date, YYYY-MM-DD>"/);
   assert.ok(p.includes(`\`${reviewJql(null)}\``), 'the open-only JQL for no active sprint');
   assert.match(p, /parentKey null, url\) when its summary starts with "Review"/);
   assert.match(p, /the sprint is null/);
@@ -339,7 +339,7 @@ test('buildSyncPrompt: the company skill path asks for the same review sub-tasks
   const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira' });
   assert.match(p, /title contains the word review and that is not in the sprint/);
   assert.match(p, /parent's title starts with "Review"/);
-  assert.doesNotMatch(p, /statusCategoryChangedDate/);
+  assert.doesNotMatch(p, /resolved >=|updated >=/);
 });
 
 test('agentAdapter with mcp grants one mcp write grant and keeps the extra tools; the skill path grants the skill dir', () => {

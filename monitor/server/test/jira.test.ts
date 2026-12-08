@@ -174,7 +174,7 @@ test('rest getSprint: review sub-tasks outside the sprint + their Review parent;
   assert.equal(classify(issues.find((i) => i.key === 'ABC-300')!), 'review');
   const searchUrls = calls.filter((c) => c.url.includes('/search/jql')).map((c) => decodeURIComponent(c.url));
   assert.equal(searchUrls.length, 2, 'paged with nextPageToken until isLast');
-  assert.ok(searchUrls[0]!.includes('statusCategoryChangedDate >= "2026-11-30"'), 'sprint start date part in the JQL');
+  assert.ok(searchUrls[0]!.includes('resolved >= "2026-11-30" OR updated >= "2026-11-30"'), 'sprint start date part in the JQL');
   assert.ok(searchUrls[1]!.includes('nextPageToken=T2'));
   assert.ok(searchUrls[0]!.includes('maxResults=100'));
   assert.ok(calls.filter((c) => c.url.includes('/worklog?')).some((c) => c.url.includes('/issue/ABC-300/worklog')), 'worklogs also read for the added issues');
@@ -192,7 +192,7 @@ test('rest getSprint: no active sprint still returns the open review sub-tasks',
   assert.deepEqual(issues.map((i) => i.key), ['ABC-300', 'ABC-310']);
   const jql = decodeURIComponent(calls.find((c) => c.url.includes('/search/jql'))!.url);
   assert.ok(jql.includes('statusCategory != Done'));
-  assert.ok(!jql.includes('statusCategoryChangedDate'), 'no sprint start, so no Done-since clause');
+  assert.ok(!jql.includes('updated >='), 'no sprint start, so no Done-since clause');
 });
 
 test('toRaw: loggedTotal = aggregatetimespent (incl. subtasks), else timespent (WM-20)', () => {
