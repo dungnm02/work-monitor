@@ -18,7 +18,8 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 - `.agents/skills/<name>/SKILL.md` — the 6 LLM agent skills. **Single source of truth.**
 - `.claude/skills` — a junction to `.agents/skills` (git-ignored). Never edit files through it.
 - `.claude/agents/implementer.md` — Claude Code subagent (Haiku) that codes a settled change and runs the checks; holds the clean-code rules.
-- New docs go in `docs/`, numbered in stage order (next: `15-...md`).
+- `docs/15-can-kiem-chung.md` — queue of things coded but not yet checked in a real environment (company Jira/Confluence, real harness). The user's agent reads it and checks the `OPEN` entries.
+- New docs go in `docs/`, numbered in stage order (next: `16-...md`).
 - `monitor/` — the Work Monitor: board server (`npm start`) in TypeScript under `monitor/server/src` (config, http, routes, board, jira, runner, context, docs, agents, ports, services), run with Node type stripping (`--experimental-strip-types`, Node ≥ 22.12; the npm scripts pass the flag, `monitor/server.js` re-execs itself with it if missing). Server tests: `monitor/server/test/*.test.ts`; hook-path JS (`monitor/hooks/*`, `monitor/lib/*`, `doctor.js`, `install-hooks.js`) stays plain JS with `// @ts-check`, tests for it in `monitor/test/*.test.js`. Claude Code hook, agent runner (headless skills in per-task git worktrees), harness adapters in `monitor/lib/harnesses/` (one file per agent CLI, contract in docs/07-harness-adapters.md), Jira adapters, `npm test`.
 - `monitor/web/app/` — the new UI (Vite + React + TypeScript, builds to `monitor/web/dist`); `monitor/e2e/` — Playwright tests (`npm run e2e`).
 - npm dependencies are allowed in `monitor/web`, `monitor/e2e`; say why in the commit body when adding one. No CDN. `monitor/hooks/*`, `monitor/lib/hook-event.js`, `monitor/lib/events.js`, `monitor/lib/harnesses/*`, `monitor/lib/harness-decl.js`, `monitor/doctor.js`, `monitor/install-hooks.js` stay plain JS with no dependencies.
@@ -35,6 +36,7 @@ A workspace for redesigning a frontend developer's daily task / code-review work
 3. Edit skills only under `.agents/skills/`. Keep the `name:` in frontmatter equal to the folder name. Keep the section headings and the `## Report status (Work Monitor)` section intact: the board's skill form and status parser rely on them.
 4. Prefer the smallest change; do not add tools or files the current step does not need.
 5. Unverified facts about third-party tools (harness hooks, CLI flags) must be marked as unverified in docs.
+   Also add each one to `docs/15-can-kiem-chung.md` as an `OPEN` entry (what, how to check, expected) in the same commit.
 6. Run `npm test` after changing anything under `monitor/`; run `npm run e2e` too when the web UI changed.
 
 ## Commit rules
