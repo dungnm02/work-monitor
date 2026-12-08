@@ -40,6 +40,7 @@ test('rest adapter: active sprint, paginated issues, raw mapping, basic auth', a
   const calls = stubFetch([
     [/\/board\/42\/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'Sprint 48', startDate: '2026-11-30', endDate: '2026-12-06' }] })],
     [/\/sprint\/7\/issue/, page],
+    [/\/search\/jql/, () => ({ issues: [], isLast: true })],
     [/\/myself$/, () => ({ accountId: 'me' })],
     [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
   ]);
@@ -62,6 +63,7 @@ test('rest adapter: time fields fetched and mapped, custom start field', async (
   const routes = (startField: string): [RegExp, (url: string) => unknown][] => [
     [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
     [/\/sprint\/7\/issue/, () => timed(startField)],
+    [/\/search\/jql/, () => ({ issues: [], isLast: true })],
     [/\/myself$/, () => ({ accountId: 'me' })],
     [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
   ];
@@ -90,6 +92,7 @@ test('rest getSprint: myWorklogs = my worklogs since local Monday; other authors
   const calls = stubFetch([
     [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
     [/\/sprint\/7\/issue/, () => ({ total: 1, issues: [issue('ABC-1', 'T', false, 'indeterminate')] })],
+    [/\/search\/jql/, () => ({ issues: [], isLast: true })],
     [/\/myself$/, () => ({ accountId: 'me' })],
     [/\/worklog\?startedAfter=/, () => ({
       total: 3,
@@ -128,10 +131,68 @@ test('rest getSprint: at most 4 worklog reads in flight', async () => {
 });
 
 test('rest adapter: no active sprint and HTTP errors', async () => {
-  stubFetch([[/sprint\?state=active/, () => ({ values: [] })]]);
+  stubFetch([[/sprint\?state=active/, () => ({ values: [] })], [/\/search\/jql/, () => ({ issues: [], isLast: true })]]);
   assert.deepEqual(await restAdapter(cfg).getSprint(), { sprint: null, issues: [] });
   stubFetch([]);
   await assert.rejects(restAdapter(cfg).getSprint(), /Jira 404/);
+});
+
+// A review sub-task as the search result carries it: its parent with summary and status category (docs/13 §4).
+const reviewSub = (key: string, parent: { key: string; summary: string; cat: string }) => ({
+  key,
+  fields: {
+    summary: `Review Design — ${key}`,
+    issuetype: { subtask: true },
+    status: { statusCategory: { key: 'new' } },
+    parent: { key: parent.key, fields: { summary: parent.summary, status: { statusCategory: { key: parent.cat } } } },
+  },
+});
+
+test('rest getSprint: review sub-tasks outside the sprint + their Review parent; dedupe; non-Review parent skipped', async () => {
+  const reviewPage1 = {
+    issues: [
+      reviewSub('ABC-2', { key: 'ABC-1', summary: 'Task Implement', cat: 'indeterminate' }),
+      reviewSub('ABC-300', { key: 'ABC-310', summary: 'Review Implement — ABC-9', cat: 'new' }),
+      reviewSub('ABC-301', { key: 'ABC-320', summary: 'Task Implement X', cat: 'new' }),
+    ],
+    nextPageToken: 'T2',
+    isLast: false,
+  };
+  const reviewPage2 = { issues: [reviewSub('ABC-302', { key: 'ABC-310', summary: 'Review Implement — ABC-9', cat: 'new' })], isLast: true };
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'Sprint 48', startDate: '2026-11-30T00:00:00.000+07:00', endDate: '2026-12-06T23:59:59.000+07:00' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 2, issues: [issue('ABC-1', 'Task', false, 'indeterminate'), issue('ABC-2', 'Review Design — ABC-2', true, 'indeterminate')] })],
+    [/\/search\/jql/, (url) => (url.includes('nextPageToken=T2') ? reviewPage2 : reviewPage1)],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const { sprint, issues } = await restAdapter(cfg).getSprint();
+  assert.equal(sprint!.name, 'Sprint 48');
+  assert.deepEqual(issues.map((i) => i.key).sort(), ['ABC-1', 'ABC-2', 'ABC-300', 'ABC-301', 'ABC-302', 'ABC-310'], 'the sprint keys once, the outside review sub-tasks, the Review parent; not ABC-320');
+  assert.deepEqual(issues.find((i) => i.key === 'ABC-310'), { key: 'ABC-310', summary: 'Review Implement — ABC-9', subtask: false, statusCategory: 'new', parentKey: null, url: 'https://acme.atlassian.net/browse/ABC-310' });
+  assert.equal(classify(issues.find((i) => i.key === 'ABC-310')!), null, 'the Review parent is a container, not a card');
+  assert.equal(classify(issues.find((i) => i.key === 'ABC-300')!), 'review');
+  const searchUrls = calls.filter((c) => c.url.includes('/search/jql')).map((c) => decodeURIComponent(c.url));
+  assert.equal(searchUrls.length, 2, 'paged with nextPageToken until isLast');
+  assert.ok(searchUrls[0]!.includes('statusCategoryChangedDate >= "2026-11-30"'), 'sprint start date part in the JQL');
+  assert.ok(searchUrls[1]!.includes('nextPageToken=T2'));
+  assert.ok(searchUrls[0]!.includes('maxResults=100'));
+  assert.ok(calls.filter((c) => c.url.includes('/worklog?')).some((c) => c.url.includes('/issue/ABC-300/worklog')), 'worklogs also read for the added issues');
+});
+
+test('rest getSprint: no active sprint still returns the open review sub-tasks', async () => {
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [] })],
+    [/\/search\/jql/, () => ({ issues: [reviewSub('ABC-300', { key: 'ABC-310', summary: 'Review Implement — ABC-9', cat: 'new' })], isLast: true })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const { sprint, issues } = await restAdapter(cfg).getSprint();
+  assert.equal(sprint, null);
+  assert.deepEqual(issues.map((i) => i.key), ['ABC-300', 'ABC-310']);
+  const jql = decodeURIComponent(calls.find((c) => c.url.includes('/search/jql'))!.url);
+  assert.ok(jql.includes('statusCategory != Done'));
+  assert.ok(!jql.includes('statusCategoryChangedDate'), 'no sprint start, so no Done-since clause');
 });
 
 test('toRaw: loggedTotal = aggregatetimespent (incl. subtasks), else timespent (WM-20)', () => {

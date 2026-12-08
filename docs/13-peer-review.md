@@ -71,6 +71,8 @@ Một sub-task là thẻ review khi thoả cả hai điều kiện:
 
 Thẻ review nào thiếu liên kết vẫn hiện trên board, kèm cảnh báo "Thiếu liên kết relates to tới task implement". `implementKey` (đoán theo tên) bị bỏ.
 
+**Thẻ review nằm ngoài sprint.** Task cha "Review…" và các sub-task review thường không nằm trong sprint, và không có OE: người review chỉ log time lên chúng, nên board không cảnh báo "thiếu OE" cho thẻ review. Ngoài các issue trong sprint, board lấy thêm các sub-task review được giao cho bạn mà chưa Done, cộng những cái đã Done kể từ ngày bắt đầu sprint (hoặc chỉ các cái chưa Done khi không có sprint đang chạy), cùng task cha có tên bắt đầu bằng "Review…" để đề xuất trạng thái cho cha. Truy vấn dùng: `assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND (statusCategory != Done OR statusCategoryChangedDate >= "<ngày bắt đầu sprint>")`. Bộ lọc `\breview\b` của board vẫn là lớp lọc cuối. **Chưa kiểm chứng trên Jira công ty:** truy vấn, trường `statusCategoryChangedDate` và endpoint tìm kiếm của Jira Cloud (`/rest/api/3/search/jql`).
+
 **Thay đổi ở port IssueTracker:** mỗi issue thêm trường `links: { type: string; key: string }[]`. Trường `type` là tên loại liên kết trên Jira, ví dụ `Relates`.
 
 | Adapter | Lấy liên kết từ |

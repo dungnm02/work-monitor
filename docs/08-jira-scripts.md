@@ -63,7 +63,8 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
 - Thời gian tính bằng **giây**. Ngày theo dạng `YYYY-MM-DD`. Trường nào không đọc được thì để `null`.
 - `links` (không bắt buộc, mặc định `[]`): mọi liên kết issue của issue đó, cả hai chiều. Mỗi phần tử có `type` là tên loại liên kết trên Jira (ví dụ `Relates`) và `key` là issue còn lại. Phần tử thiếu `type` hoặc `key` bị bỏ; `links` sai kiểu thành `[]`. Monitor không bao giờ lỗi vì `links`.
 - `myWorklogs` **không bắt buộc**: worklog của **chính bạn** từ thứ Hai tuần này. `started` giữ nguyên định dạng worklog của Jira (có offset), `minutes` là số phút đã log, `comment` là nội dung worklog **giữ nguyên** (kể cả mã `[wm:...]` nếu có). Không có thì `[]` hoặc bỏ trường. Board trừ các phút này khỏi giờ nháp của ngày tương ứng, nên script nên trả đủ; sai định dạng thì từng worklog bị bỏ.
-- Không có sprint đang chạy thì trả `{ "sprint": null, "issues": [] }`.
+- **Sub-task review ngoài sprint:** script cũng trả sub-task review được giao cho bạn nhưng không nằm trong sprint (tên chứa từ "review"): mọi cái chưa Done, cộng những cái đã Done kể từ ngày bắt đầu sprint, cùng task cha nếu tên cha bắt đầu bằng "Review". Thẻ review không có OE, nên chỉ có `remaining`, `logged` và `myWorklogs` (nếu có). Truy vấn gợi ý, **chưa kiểm chứng trên Jira công ty** (xem docs/13 §4): `assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND (statusCategory != Done OR statusCategoryChangedDate >= "<ngày bắt đầu sprint>")`. Issue đã có trong sprint thì không lặp lại.
+- Không có sprint đang chạy thì trả `{ "sprint": null, "issues": [<sub-task review chưa Done>] }`: `sprint` là `null`, và chỉ các sub-task review còn mở được trả về.
 - Monitor lọc kết quả như adapter `agent`: bỏ issue không có `key`, trường sai kiểu thành `null`.
 - Stdout không phải JSON, hoặc không có mảng `issues`, thì monitor báo `Script sprint trả về sai định dạng` và board giữ sprint đọc được lần trước.
 

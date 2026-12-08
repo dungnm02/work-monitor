@@ -1,10 +1,10 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
 import type { IssueLink, MyWorklog, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
-import { localDate, mondayOnOrBefore } from '../board/time.ts';
+import { DATE_RE, localDate, mondayOnOrBefore } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
-import { markedComment, type JiraAdapter, type TransitionTarget, type WorklogInput } from './index.ts';
+import { markedComment, reviewJql, type JiraAdapter, type TransitionTarget, type WorklogInput } from './index.ts';
 
 export interface RestConfig {
   base?: string;
@@ -24,7 +24,7 @@ interface JiraIssueJson {
     summary?: string;
     issuetype?: { subtask?: boolean };
     status?: { statusCategory?: { key?: string } };
-    parent?: { key?: string };
+    parent?: JiraParentJson;
     description?: unknown;
     timeoriginalestimate?: number | null;
     timeestimate?: number | null;
@@ -35,6 +35,19 @@ interface JiraIssueJson {
     comment?: { comments?: { author?: { displayName?: string }; created?: string; body?: unknown }[] };
     [customField: string]: unknown;
   };
+}
+
+// fields.parent: its key, and its summary and status category when the search result carries them.
+interface JiraParentJson {
+  key?: string;
+  fields?: { summary?: string; status?: { statusCategory?: { key?: string } } };
+}
+
+// One page of GET /search/jql (enhanced search): nextPageToken until isLast.
+interface JiraSearchPage {
+  issues?: JiraIssueJson[];
+  nextPageToken?: string;
+  isLast?: boolean;
 }
 
 // One entry of fields.issuelinks; only a type name and one issue key are read.
@@ -64,6 +77,29 @@ function commentText(body: unknown): string {
   const o = body as { text?: unknown; content?: unknown };
   if (typeof o.text === 'string') return o.text;
   return Array.isArray(o.content) ? o.content.map(commentText).join('') : '';
+}
+
+// Container tasks are titled "Review…" (docs/13 §4): the review parent of a review sub-task is fetched for its status.
+const REVIEW_TITLE_RE = /^review/i;
+
+// The fields the sprint read and the review read both ask for.
+const issueFields = (startField: string): string =>
+  `summary,status,issuetype,parent,description,issuelinks,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}`;
+
+// The "Review…" parent of a review sub-task as a minimal raw issue (a container: the board does not show it as a card).
+// Null when the search result lacks the parent's key, title or status category, or the title is not "Review…".
+function reviewParentOf(parent: JiraParentJson | undefined, root: string): RawIssue | null {
+  const f = parent?.fields;
+  const category = f?.status?.statusCategory?.key;
+  if (!parent?.key || !f?.summary || !category || !REVIEW_TITLE_RE.test(f.summary)) return null;
+  return {
+    key: parent.key,
+    summary: f.summary,
+    subtask: false,
+    statusCategory: category as StatusCategory,
+    parentKey: null,
+    url: `${root}/browse/${parent.key}`,
+  };
 }
 
 // 00:00 local of the started day, in ms: the lower bound of the dedupe read.
@@ -132,6 +168,29 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
     return out;
   };
 
+  // Review sub-tasks assigned to me outside the sprint (open, or Done since the sprint start), each with its "Review…"
+  // parent (docs/13 §4). Enhanced search GET /rest/api/3/search/jql: UNVERIFIED against the company Jira.
+  const addOutsideReviews = async (issues: RawIssue[], sprintStart: string | null): Promise<void> => {
+    const listed = new Set(issues.map((i) => i.key));
+    const add = (issue: RawIssue): void => {
+      if (listed.has(issue.key)) return;
+      listed.add(issue.key);
+      issues.push(issue);
+    };
+    const jql = encodeURIComponent(reviewJql(sprintStart));
+    let token: string | undefined;
+    do {
+      const tokenParam = token ? `&nextPageToken=${encodeURIComponent(token)}` : '';
+      const page = await get<JiraSearchPage>(`/rest/api/3/search/jql?jql=${jql}&fields=${issueFields(startField)}&maxResults=100${tokenParam}`);
+      for (const it of page.issues || []) {
+        add(toRaw(it, root, startField));
+        const parent = reviewParentOf(it.fields?.parent, root);
+        if (parent) add(parent);
+      }
+      token = page.isLast ? undefined : page.nextPageToken;
+    } while (token);
+  };
+
   return {
     name: 'rest',
     agentAccess: () => ({ via: 'context-files' }),
@@ -189,14 +248,18 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
     async getSprint() {
       const sprints = await get<{ values?: { id: number; name: string; startDate?: string; endDate?: string }[] }>(`/rest/agile/1.0/board/${boardId}/sprint?state=active`);
       const s = sprints.values && sprints.values[0];
-      if (!s) return { sprint: null, issues: [] };
       const issues: RawIssue[] = [];
-      const jql = encodeURIComponent('assignee = currentUser()');
-      for (let startAt = 0; ; startAt += 100) {
-        const page = await get<{ issues?: JiraIssueJson[]; total?: number }>(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=summary,status,issuetype,parent,description,issuelinks,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}&maxResults=100&startAt=${startAt}`);
-        for (const it of page.issues || []) issues.push(toRaw(it, root, startField));
-        if (startAt + 100 >= (page.total || 0)) break;
+      if (s) {
+        const jql = encodeURIComponent('assignee = currentUser()');
+        for (let startAt = 0; ; startAt += 100) {
+          const page = await get<{ issues?: JiraIssueJson[]; total?: number }>(`/rest/agile/1.0/sprint/${s.id}/issue?jql=${jql}&fields=${issueFields(startField)}&maxResults=100&startAt=${startAt}`);
+          for (const it of page.issues || []) issues.push(toRaw(it, root, startField));
+          if (startAt + 100 >= (page.total || 0)) break;
+        }
       }
+      // Review sub-tasks outside the sprint are read with or without an active sprint (open ones only without).
+      const startDay = s?.startDate?.slice(0, 10);
+      await addOutsideReviews(issues, startDay && DATE_RE.test(startDay) ? startDay : null);
       // One /myself for the whole read, then the worklogs of every issue, four requests at a time.
       const me = issues.length ? await get<{ accountId?: string }>('/rest/api/3/myself') : null;
       if (me) {
@@ -209,7 +272,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
           if (list.length) issue.myWorklogs = list;
         });
       }
-      const sprint: Sprint = { name: s.name, start: s.startDate || null, end: s.endDate || null };
+      const sprint: Sprint | null = s ? { name: s.name, start: s.startDate || null, end: s.endDate || null } : null;
       return { sprint, issues };
     },
   };

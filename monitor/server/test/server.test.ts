@@ -545,6 +545,7 @@ async function fakeJira(t: TestContext, { failKey = null }: { failKey?: string |
     const u = new URL(req.url ?? '/', 'http://x');
     if (u.pathname === '/rest/agile/1.0/board/1/sprint') return json(200, { values: [{ id: 7, name: 'Sprint T' }] });
     if (u.pathname === '/rest/agile/1.0/sprint/7/issue') return json(200, { total: issues.length, issues });
+    if (u.pathname === '/rest/api/3/search/jql') return json(200, { issues: [], isLast: true });
     if (u.pathname === '/rest/api/3/myself') return json(200, { accountId: 'me' });
     if (/^\/rest\/api\/3\/issue\/[^/]+\/worklog$/.test(u.pathname)) return json(200, { worklogs: [], total: 0 });
     const m = /^\/rest\/api\/3\/issue\/([^/]+)\/transitions$/.exec(u.pathname);
