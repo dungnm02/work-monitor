@@ -27,6 +27,8 @@ export function reviewJql(sprintStart: string | null): string {
 export interface SprintData {
   sprint: Sprint | null;
   issues: RawIssue[];
+  // Linked implement tasks and their sub-tasks for peer review context; never shown as cards.
+  related?: RawIssue[];
 }
 
 export interface WorklogInput {

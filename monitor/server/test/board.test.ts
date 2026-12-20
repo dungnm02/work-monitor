@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf, typicalDuration } from '../src/board/board.ts';
+import { classify, buildBoard, canMove, taskKeyFromBranch, baLinks, confluenceUrls, parsePhases, STEP_LABELS, STEP_PHASE, ACTION_PHASE, columnFromEvent, stallInfo, staleOf, typicalDuration, implementKeyOf } from '../src/board/board.ts';
 import { gitCli } from '../src/services/vcs/git-cli.ts';
 import { suggestAction } from '../src/runner/index.ts';
-import type { Board, BoardEvent, Card, RawIssue, Sprint, StatusCategory } from '../src/board/board.ts';
+import type { Board, BoardEvent, Card, IssueLink, RawIssue, Sprint, StatusCategory } from '../src/board/board.ts';
 
 const VCS = gitCli();
 const { ensure: ensureRepo, commitAll } = VCS.history;
 const newestCommit = VCS.history.headOf;
 
-const mock = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../mock/sprint.json', import.meta.url)), 'utf8')) as { sprint: Sprint; issues: RawIssue[] };
+const mock = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../mock/sprint.json', import.meta.url)), 'utf8')) as { sprint: Sprint; issues: RawIssue[]; related?: RawIssue[] };
 const board = (events: BoardEvent[] = [], issues: RawIssue[] = mock.issues) => buildBoard({ sprint: mock.sprint, issues, events });
 const col = (b: Board, key: string) => b.cards.find((c) => c.key === key)!?.column;
 
@@ -22,8 +22,11 @@ test('classify: only parent tasks and in-progress review sub-tasks become cards'
   assert.equal(byKey['ABC-101'], 'task');
   assert.equal(byKey['ABC-106'], null, 'Analyze sub-task hidden');
   assert.equal(byKey['ABC-110'], null, 'Task Review parent is a container');
+  assert.equal(byKey['ABC-119'], null, 'Task Review parent is a container');
+  assert.equal(byKey['ABC-120'], null, 'Task Review parent is a container');
   assert.equal(byKey['ABC-111'], 'review', 'review sub-task in progress');
   assert.equal(byKey['ABC-112'], 'review', 'review sub-task still To Do is a card too');
+  assert.equal(byKey['ABC-118'], 'review', 'review sub-task still To Do is a card too');
 });
 
 test('classify: the whole word "review"; "Preview" is not a review, "fix" is excluded', () => {
@@ -348,10 +351,10 @@ test('WIP: 3rd card is blocked, moves inside the WIP area are fine', () => {
 
 test('WIP: at most one review even when a slot is free', () => {
   const issues = mock.issues.map((i) => (i.key === 'ABC-101' ? { ...i, statusCategory: 'new' as const } : i));
-  const extraReview: RawIssue = { key: 'ABC-120', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'new' };
+  const extraReview: RawIssue = { key: 'ABC-121', summary: 'Review Implement — ABC-099', subtask: true, statusCategory: 'new' };
   const b = board([], [...issues, extraReview]);
   assert.equal(b.wip.slots, 1);
-  const r = canMove(b, 'ABC-120', 'doing');
+  const r = canMove(b, 'ABC-121', 'doing');
   assert.equal(r.ok, false);
   assert.match(r.reason!, /review/i);
   assert.equal(canMove(b, 'ABC-102', 'doing').ok, true);
@@ -806,30 +809,63 @@ test('review: done column with the sub-task and parent already Done -> nothing; 
   assert.deepEqual(reviewCard(orphan, done, 'RV-4').proposals!, [{ issue: 'RV-4', label: 'Review Design — ABC-096', to: 'done' }]);
 });
 
-test('review: implementKey is the first relates-to link that is not the parent; a review without one warns', () => {
+test('review: implementKey comes from the Review parent links, never the sub-task links; a review without one warns', () => {
+  const reviewContainer = (key: string, summary: string, links?: IssueLink[]): RawIssue =>
+    ({ key, summary, subtask: false, statusCategory: 'new', ...(links ? { links } : {}) });
   const issues: RawIssue[] = [
-    reviewParent(),
-    { ...reviewSub('RV-2', 'Review Design — design page', 'new'), links: [{ type: 'Blocks', key: 'ABC-1' }, { type: 'Relates', key: 'RV-1' }, { type: 'relates', key: 'ABC-095' }] },
-    reviewSub('RV-3', 'Review Implement — ABC-090 code', 'new'),
+    // Parent link resolves: non-Relates links, the parent key and the sub-task key are skipped; first Relates wins.
+    reviewContainer('RV-1', 'Review ABC-090 avatar', [
+      { type: 'Blocks', key: 'ABC-1' },
+      { type: 'Relates', key: 'RV-1' },
+      { type: 'Relates', key: 'RV-2' },
+      { type: 'relates', key: 'ABC-095' },
+      { type: 'Relates', key: 'ABC-096' },
+    ]),
+    reviewSub('RV-2', 'Review Design — design page', 'new'),
+    // Parent without links: the sub-task's own Relates link is ignored.
+    reviewContainer('RV-4', 'Review ABC-070 login'),
+    { ...reviewSub('RV-5', 'Review Implement — ABC-070 login', 'new', 'RV-4'), links: [{ type: 'Relates', key: 'ABC-070' }] },
+    // A non-Review parent's Relates link is ignored too.
+    { key: 'RV-6', summary: 'Task Implement ABC-096', subtask: false, statusCategory: 'new', links: [{ type: 'Relates', key: 'ABC-096' }] },
+    reviewSub('RV-7', 'Review Code — code', 'new', 'RV-6'),
     task('RV-9'),
   ];
+  const warn = [{ id: 'no-implement-link', level: 'warn', text: 'Thiếu liên kết relates to tới task implement' }];
+  assert.equal(implementKeyOf(issues[1]!, issues[0]), 'ABC-095', 'direct call: first Relates on the parent, case-insensitive');
+  assert.equal(implementKeyOf(issues[1]!, undefined), null, 'no parent -> null');
+
   const b = buildBoard({ sprint: {} as Sprint, issues, events: [] });
   const linked = b.cards.find((c) => c.key === 'RV-2')!;
-  assert.equal(linked.implementKey, 'ABC-095', 'case-insensitive, skips the Task Review parent and other link types');
+  assert.equal(linked.implementKey, 'ABC-095', 'skips own/sub-task keys and non-Relates link types');
   assert.deepEqual(linked.flags, []);
-  const missing = b.cards.find((c) => c.key === 'RV-3')!;
-  assert.equal(missing.implementKey, null);
-  assert.deepEqual(missing.flags, [{ id: 'no-implement-link', level: 'warn', text: 'Thiếu liên kết relates to tới task implement' }]);
+  const ownLink = b.cards.find((c) => c.key === 'RV-5')!;
+  assert.equal(ownLink.implementKey, null, 'the sub-task own link is ignored when the parent has none');
+  assert.deepEqual(ownLink.flags, warn);
+  const nonReview = b.cards.find((c) => c.key === 'RV-7')!;
+  assert.equal(nonReview.implementKey, null, 'a non-Review parent link is ignored');
+  assert.deepEqual(nonReview.flags, warn);
   const plainTask = b.cards.find((c) => c.key === 'RV-9')!;
   assert.equal(plainTask.implementKey, null);
   assert.deepEqual(plainTask.flags, []);
 });
 
-test('review: the mock sprint links each review to the task it reviews', () => {
+test('review: the mock sprint links each review to the task it reviews via its Review parent', () => {
   const b = board();
   assert.equal(b.cards.find((c) => c.key === 'ABC-111')!.implementKey, 'ABC-090');
   assert.equal(b.cards.find((c) => c.key === 'ABC-112')!.implementKey, 'ABC-095');
+  assert.equal(b.cards.find((c) => c.key === 'ABC-118')!.implementKey, 'ABC-096');
   assert.deepEqual(b.cards.find((c) => c.key === 'ABC-111')!.flags, []);
+  assert.equal(b.cards.some((c) => c.key === 'ABC-119' || c.key === 'ABC-120'), false, 'Review containers are not cards');
+  assert.deepEqual(mock.related?.map((i) => [i.key, i.subtask, i.parentKey ?? null]), [
+    ['ABC-090', false, null],
+    ['ABC-091', true, 'ABC-090'],
+    ['ABC-095', false, null],
+    ['ABC-097', true, 'ABC-095'],
+    ['ABC-096', false, null],
+    ['ABC-098', true, 'ABC-096'],
+  ]);
+  assert.ok(mock.related!.filter((i) => i.subtask).every((i) => /^\*What needs to be done:\*[\s\S]+\*Why it must be done:\*[\s\S]+\*Analyze:\*/.test(String(i.description))), 'each Analyze sub-task has What/Why/Analyze');
+  assert.equal(b.cards.some((c) => c.key.startsWith('ABC-09')), false, 'related context never becomes cards');
 });
 
 test('review: the card carries the first PR-shaped URL of its PR section; task cards have none', () => {

@@ -278,9 +278,12 @@ function classify(issue: RawIssue, opts: ClassifyOpts = DEFAULT_CLASSIFY): 'task
   return parentReviewRegex.test(issue.summary) && !excluded ? null : 'task';
 }
 
-// The task a review sub-task reviews: its first relates-to link that is not the review's own Task Review parent.
-function implementKeyOf(issue: RawIssue): string | null {
-  return (issue.links || []).find((l) => /relat/i.test(l.type) && l.key !== issue.parentKey)?.key || null;
+// The implement task a review sub-task reviews: the first relates-to link on its Task Review parent container.
+// Only that parent carries the link in Jira; the sub-task's own links are never read.
+function implementKeyOf(issue: RawIssue, parent?: RawIssue | null): string | null {
+  if (!parent || parent.subtask || !PARENT_REVIEW_RE.test(parent.summary)) return null;
+  const skip = new Set([issue.key, parent.key]);
+  return (parent.links || []).find((l) => /relat/i.test(l.type) && !skip.has(l.key))?.key || null;
 }
 
 // events.jsonl lines written before the neutral events (docs/07 section 4): Claude hook names -> neutral names.
@@ -539,9 +542,9 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const phase = pickPhase(step, phases, { action: run?.action, actionNewer });
     const isTask = type === 'task';
     const reviewKind = isTask ? null : reviewKindOf(issue.summary);
-    const implementKey = isTask ? null : implementKeyOf(issue);
     const reviewParent = isTask ? null : issue.parentKey || null;
     const parentIssue = reviewParent ? issuesByKey.get(reviewParent) : undefined;
+    const implementKey = isTask ? null : implementKeyOf(issue, parentIssue);
     const siblings = reviewParent ? reviewSubs.get(reviewParent) || [] : [];
     const missing = isTask
       ? missingForTask(issue, {
@@ -851,4 +854,4 @@ function staleOf(dir: string, file: string | null | undefined, newestCommit: (di
   return stale.length ? `dựa trên ${stale.join(', ')} cũ` : null;
 }
 
-export { WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, proposalsFor, stallInfo, canMove, priority, baLinks, confluenceUrls, staleOf, typicalDuration };
+export { WIP_COLUMNS, PHASES, STEP_PHASE, ACTION_PHASE, STEP_LABELS, classify, phaseFor, parsePhases, columnFromEvent, buildBoard, implementKeyOf, proposalsFor, stallInfo, canMove, priority, baLinks, confluenceUrls, staleOf, typicalDuration };
