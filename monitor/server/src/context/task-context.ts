@@ -29,6 +29,7 @@ export interface ContextSubtask {
   key: string;
   label: string;
   kind?: 'related'; // a review card's linked implement task tree, not this task's own phase sub-tasks
+  implement?: boolean; // the linked implement task itself, not one of its sub-tasks
   description?: string | null;
   comments?: ContextComment[];
   error?: string | null;
@@ -60,6 +61,7 @@ export interface ContextFile {
 export interface ContextIndex {
   fetchedAt: string;
   files: { file: string; title: string | null; url: string | null; error: string | null }[];
+  implementKey?: string;
 }
 
 export type ContextStatus = 'none' | 'fetching' | 'ok' | 'error';
@@ -111,15 +113,9 @@ function subtaskSection(s: ContextSubtask): string {
 
 export const IMPLEMENT_TASK_LABEL = 'Implement task';
 
-// The heading monitor writes in jira.md for the linked implement task of a review card.
-export function implementContextHeading(implementKey: string): string {
-  return `## Related ${IMPLEMENT_TASK_LABEL} · ${implementKey}`;
-}
-
-// True when the cached jira.md has the exact heading monitor writes for the linked implement task (not Jira text).
-export function hasImplementContext(text: string, implementKey: string): boolean {
-  const heading = implementContextHeading(implementKey);
-  return text.split(/\r?\n/).some((line) => line === heading);
+// True when the cached task's index records the linked implement task as its Related implement key.
+export function hasImplementContext(index: Pick<ContextIndex, 'implementKey'> | null | undefined, implementKey: string): boolean {
+  return !!index && index.implementKey === implementKey;
 }
 
 // Context data -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
@@ -150,9 +146,11 @@ export function renderContext({ key, description, comments = [], pages = [], sub
 export function writeContext(root: string, key: string, data: ContextData, now: Date = new Date()): ContextIndex {
   if (!KEY_RE.test(key || '')) throw new Error(`Mã task không hợp lệ: ${key}`);
   const files = renderContext({ ...data, key });
+  const implementKey = data.subtasks?.find((s) => s.implement)?.key;
   const index: ContextIndex = {
     fetchedAt: now.toISOString(),
     files: files.map(({ file, title, url, error }) => ({ file, title, url, error })),
+    ...(implementKey ? { implementKey } : {}),
   };
   fs.mkdirSync(root, { recursive: true });
   const stamp = `${process.pid}-${Date.now()}`;
@@ -228,17 +226,18 @@ function linksOf(ctx: IssueContext): string[] {
 export async function gatherContext(
   { tracker, docs }: ContextSources,
   key: string,
-  subtasks: { key: string; label: string; kind?: 'related' }[] = [],
+  subtasks: { key: string; label: string; kind?: 'related'; implement?: boolean }[] = [],
 ): Promise<GatheredContext> {
   const parent = await tracker.getIssueContext(key);
   const subs: (ContextSubtask & { links: string[] })[] = [];
   for (const s of subtasks) {
     const kind = s.kind ? { kind: s.kind } : {};
+    const implement = s.implement ? { implement: true } : {};
     try {
       const r = await tracker.getIssueContext(s.key);
-      subs.push({ key: s.key, label: s.label, ...kind, description: r.description || '', comments: r.comments || [], error: null, links: linksOf(r) });
+      subs.push({ key: s.key, label: s.label, ...kind, ...implement, description: r.description || '', comments: r.comments || [], error: null, links: linksOf(r) });
     } catch (e) {
-      subs.push({ key: s.key, label: s.label, ...kind, description: null, comments: [], error: (e as Error).message || String(e), links: [] });
+      subs.push({ key: s.key, label: s.label, ...kind, ...implement, description: null, comments: [], error: (e as Error).message || String(e), links: [] });
     }
   }
   const pages: ContextPage[] = [];
@@ -255,7 +254,15 @@ export async function gatherContext(
     description: parent.description,
     comments: parent.comments || [],
     pages,
-    subtasks: subs.map(({ key, label, kind, description, comments, error }) => ({ key, label, ...(kind ? { kind } : {}), description, comments, error })),
+    subtasks: subs.map(({ key, label, kind, implement, description, comments, error }) => ({
+      key,
+      label,
+      ...(kind ? { kind } : {}),
+      ...(implement ? { implement } : {}),
+      description,
+      comments,
+      error,
+    })),
   };
 }
 

@@ -124,8 +124,9 @@ function addExclude(file: string, line: string): void {
 }
 
 // Cached task context (context/task-context.ts) -> <worktree>/.agent-work/<KEY>/context/, replaced on every run.
-// Returns { fetchedAt } when the copy is there; { fetchedAt: null, warning } when copying failed. Never throws.
-export function copyContext(root: string, key: string, dir: string): { fetchedAt: string | null; warning?: string } {
+// Returns { fetchedAt, implementKey? } from the index it read when the copy is there; { fetchedAt: null, warning }
+// when copying failed. Never throws.
+export function copyContext(root: string, key: string, dir: string): { fetchedAt: string | null; implementKey?: string; warning?: string } {
   const index = root ? readIndex(root, key) : null;
   if (!index) return { fetchedAt: null };
   const dest = path.join(dir, '.agent-work', key, 'context');
@@ -133,7 +134,7 @@ export function copyContext(root: string, key: string, dir: string): { fetchedAt
     fs.rmSync(dest, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.cpSync(path.join(root, key), dest, { recursive: true });
-    return { fetchedAt: index.fetchedAt };
+    return { fetchedAt: index.fetchedAt, ...(index.implementKey ? { implementKey: index.implementKey } : {}) };
   } catch (e) {
     return { fetchedAt: null, warning: (e as Error).message };
   }

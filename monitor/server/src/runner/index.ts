@@ -350,11 +350,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     const work = path.join(dir, '.agent-work', key);
     // A review card's cached context may carry the linked implement task tree under Related sections.
     let implementContext = false;
-    if (isPeer && implement) {
-      try {
-        implementContext = hasImplementContext(fs.readFileSync(path.join(work, 'context', 'jira.md'), 'utf8'), implement.key);
-      } catch { /* no cached context */ }
-    }
+    if (isPeer && implement) implementContext = hasImplementContext(ctx, implement.key);
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     // A new round starts without the last round's suggestions or submission; wrong-findings.json is kept on purpose.
     if (prHeadSha) for (const name of [SUGGESTED_COMMENTS_FILE, SUBMITTED_REVIEW_FILE, BLIND_REVIEW_FILE, COMPARE_FILE]) fs.rmSync(path.join(work, name), { force: true });
@@ -376,7 +372,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     // Extra peer-review inputs (docs/13 §5.1 step 4): the comments already on the PR and the linked implement task.
     if (prInfo) fs.writeFileSync(path.join(work, 'pr-comments.md'), formatPrComments(prComments));
     if (implement) fs.writeFileSync(path.join(work, 'implement-task.md'), formatImplementTask(implement));
-    else {
+    else if (isPeer) {
       // A stale implement context from an earlier round must not be read by this run's reviewer.
       try { fs.rmSync(path.join(work, 'implement-task.md'), { force: true }); } catch { /* a locked stale file must not block the run */ }
     }

@@ -19,7 +19,7 @@ import { listAgents } from './agents/agents.ts';
 import { ACTIONS, suggestAction } from './runner/actions.ts';
 import { createRunner } from './runner/index.ts';
 import { reviewCoverage } from './runner/tour-files.ts';
-import { contextDocs, createContextQueue, gatherContext, hasImplementContext, IMPLEMENT_TASK_LABEL, readContextFile, readIndex, type ContextQueue, type ContextStatus } from './context/task-context.ts';
+import { contextDocs, createContextQueue, gatherContext, hasImplementContext, IMPLEMENT_TASK_LABEL, readIndex, type ContextQueue, type ContextStatus } from './context/task-context.ts';
 
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
@@ -67,14 +67,21 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     if (!card) return [];
     if (card.type === 'task') return (card.phases || []).map((p) => ({ key: p.key, label: p.label }));
     if (card.type !== 'review' || !card.implementKey) return [];
-    const related = jira.related || [];
-    const implement = related.find((i) => i.key === card.implementKey);
+    const issues = contextIssues();
+    const implement = issues.find((i) => i.key === card.implementKey);
     if (!implement) return [];
     const labelOf = (issue: RawIssue) => phaseFor(issue, config.classify)?.label || String(issue.summary || '').replace(/\s+/g, ' ').trim().replace(/^#+\s*/, '') || 'Sub-task';
-    return [
-      { key: implement.key, label: IMPLEMENT_TASK_LABEL, kind: 'related' as const },
-      ...related.filter((i) => i.parentKey === card.implementKey).map((i) => ({ key: i.key, label: labelOf(i), kind: 'related' as const })),
-    ];
+    const seen = new Set<string>();
+    const out: { key: string; label: string; kind: 'related'; implement?: boolean }[] = [];
+    for (const s of [
+      { key: implement.key, label: IMPLEMENT_TASK_LABEL, kind: 'related' as const, implement: true },
+      ...issues.filter((i) => i.parentKey === card.implementKey).map((i) => ({ key: i.key, label: labelOf(i), kind: 'related' as const })),
+    ]) {
+      if (seen.has(s.key)) continue;
+      seen.add(s.key);
+      out.push(s);
+    }
+    return out;
   }
 
   function state() {
@@ -234,12 +241,12 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     const rank = (c: Card) => (CONTEXT_ORDER.includes(c.column) ? CONTEXT_ORDER.indexOf(c.column) : CONTEXT_ORDER.length);
     const cards = state().cards.filter((c) => c.column !== 'done').sort((a, b) => rank(a) - rank(b));
     for (const c of cards) {
-      if (!readIndex(config.contextRoot, c.key)) { contextQueue.enqueue(c.key); continue; } // enqueue refuses keys already queued or failed
+      const index = readIndex(config.contextRoot, c.key);
+      if (!index) { contextQueue.enqueue(c.key); continue; } // enqueue refuses keys already queued or failed
       // A review cache from before the Related tree existed: re-fetch once when the implement tree is now resolvable.
       if (c.type !== 'review' || !c.implementKey) continue;
       if (contextSubtasksOf(c.key).length === 0) continue;
-      const jiraFile = readContextFile(config.contextRoot, c.key, 'jira.md');
-      if (jiraFile && !hasImplementContext(jiraFile.toString('utf8'), c.implementKey)) contextQueue.enqueue(c.key);
+      if (!hasImplementContext(index, c.implementKey)) contextQueue.enqueue(c.key);
     }
   }
 

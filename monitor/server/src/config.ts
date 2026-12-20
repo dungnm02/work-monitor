@@ -259,7 +259,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     wip: { limit: Number(env.WIP_LIMIT || 2), reviewLimit: Number(env.WIP_REVIEW_LIMIT || 1) },
     // Minutes an interactive AI session may stay without a new message before the card warns (warning only).
     stallMin: Number(env.WATCH_STALL_MIN) > 0 ? Number(env.WATCH_STALL_MIN) : 20,
-    classify: jira.kind === 'rest' ? jira.classify : classifyFromEnv(env),
+    classify: jira.kind === 'rest' || jira.kind === 'agent' ? jira.classify : classifyFromEnv(env),
     jiraBaseUrl: env.JIRA_BASE_URL,
     jira,
     docs: docsConfigFromEnv(env),

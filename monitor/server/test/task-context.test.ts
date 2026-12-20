@@ -257,14 +257,64 @@ test('gatherContext: related entries keep their kind; plain entries have no kind
   assert.equal('kind' in got.subtasks[2]!, false, 'plain sub-tasks carry no kind property');
 });
 
-test('hasImplementContext: only the exact line for the linked key counts, also with CRLF', () => {
-  assert.equal(hasImplementContext('# RV-1 — Jira\n\n## Related Implement task · IMPL-1\n\n### Description\n\nx\n', 'IMPL-1'), true);
-  assert.equal(hasImplementContext('# RV-1 — Jira\r\n\r\n## Related Implement task · IMPL-1\r\n\r\n', 'IMPL-1'), true);
-  assert.equal(hasImplementContext('## Related Implement task · IMPL-2\n', 'IMPL-1'), false, 'another key');
-  assert.equal(hasImplementContext('## Related work\n## Related Implement task · IMPL-1\n', 'IMPL-1'), true, 'exact heading among other lines');
-  assert.equal(hasImplementContext('## Related work\n', 'IMPL-1'), false, 'spoof line');
-  assert.equal(hasImplementContext('## Sub-task Implement task · IMPL-1\n', 'IMPL-1'), false, 'sub-task heading is not the implement heading');
-  assert.equal(hasImplementContext('see ## Related Implement task · IMPL-1\n', 'IMPL-1'), false, 'not a whole line');
+test('hasImplementContext: the index implementKey must equal the linked implement key', () => {
+  assert.equal(hasImplementContext({ implementKey: 'IMPL-1' }, 'IMPL-1'), true);
+  assert.equal(hasImplementContext({ implementKey: 'IMPL-2' }, 'IMPL-1'), false, 'another key');
+  assert.equal(hasImplementContext({}, 'IMPL-1'), false, 'index without implementKey');
+  assert.equal(hasImplementContext(null, 'IMPL-1'), false, 'no index');
+  assert.equal(hasImplementContext(undefined, 'IMPL-1'), false, 'undefined index');
+});
+
+test('gatherContext: an implement-marked entry keeps implement: true on success and error; other entries have no implement property', async () => {
+  const tracker = {
+    getIssueContext: async (key: string) => {
+      if (key === 'IMPL-9') throw new Error('Hết hạn token');
+      return { description: `d ${key}`, comments: [] };
+    },
+  };
+  const got = await gatherContext({ tracker, docs: docsOf() }, 'RV-1', [
+    { key: 'IMPL-1', label: 'Implement task', kind: 'related', implement: true },
+    { key: 'IMPL-2', label: 'Analyze', kind: 'related' },
+    { key: 'IMPL-9', label: 'Implement task', kind: 'related', implement: true },
+  ]);
+  assert.equal(got.subtasks[0]!.implement, true);
+  assert.equal('implement' in got.subtasks[1]!, false, 'plain related entry carries no implement property');
+  assert.equal(got.subtasks[2]!.error, 'Hết hạn token');
+  assert.equal(got.subtasks[2]!.implement, true, 'the error branch keeps implement');
+});
+
+test('renderContext: a marked implement entry still renders the Related Implement task heading', () => {
+  const [jira] = renderContext(data({
+    subtasks: [{ key: 'IMPL-1', label: 'Implement task', kind: 'related', implement: true, description: 'd', comments: [], error: null }],
+  }));
+  assert.match(jira!.text, /## Related Implement task · IMPL-1\n/);
+});
+
+test('writeContext: the implement-marked subtask is recorded as implementKey in index.json', () => {
+  const root = tmp();
+  writeContext(root, 'RV-1', data({
+    key: 'RV-1',
+    subtasks: [
+      { key: 'IMPL-2', label: 'Analyze', kind: 'related', description: 'a', comments: [], error: null },
+      { key: 'IMPL-1', label: 'Implement task', kind: 'related', implement: true, description: 'i', comments: [], error: null },
+    ],
+  }));
+  assert.equal(readIndex(root, 'RV-1')!.implementKey, 'IMPL-1');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'RV-1', 'index.json'), 'utf8')).implementKey, 'IMPL-1');
+});
+
+test('writeContext: the Related heading line in Jira description or comments does not set implementKey', () => {
+  const root = tmp();
+  const heading = '## Related Implement task · IMPL-1';
+  writeContext(root, 'RV-1', data({
+    key: 'RV-1',
+    description: `Bản mô tả\n${heading}`,
+    comments: [{ author: 'A', created: '2026-12-01T00:00:00Z', body: heading }],
+    subtasks: [{ key: 'IMPL-2', label: 'Analyze', kind: 'related', description: heading, comments: [], error: null }],
+  }));
+  const index = readIndex(root, 'RV-1')!;
+  assert.equal('implementKey' in index, false);
+  assert.match(fs.readFileSync(path.join(root, 'RV-1', 'jira.md'), 'utf8'), /## Related Implement task · IMPL-1/);
 });
 
 test('renderContext: a related sub-task uses the Related heading; normal sub-tasks keep Sub-task', () => {

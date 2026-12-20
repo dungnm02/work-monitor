@@ -1,0 +1,37 @@
+# Verification evidence — re-review fixes (review card Related context via issues+related and index metadata)
+# Date: 2026-12-20
+# Base commit: 17d837e (main) + uncommitted changes for this fix round
+
+Scope:
+- Review-card context gathering resolves the linked implement tree from `issues` + `related` (deduped by key), so a linked implement task already in the active sprint no longer silently loses the Related cache sections.
+- Cached implement context is recorded as `implementKey` in the task context `index.json` at fetch time; monitor auto re-fetch and the peer-review prompt sentence check that metadata, not a literal heading line in `jira.md` (Jira description/comment text can no longer fake Related context). This supersedes the heading-detection description in docs/evidence/2026-12-20-context-followups-checks.txt (historical record for base 7f418d1).
+- Small cleanups: copyContext returns implementKey from the index it already read; DEFAULT_CLASSIFY exported from board.ts and reused by rest/agent; config reuses jira.classify for agent; stale implement-task.md cleanup only on peer runs; docs 09/13/15, reviewer SKILL untrusted-input note, live evidence summary OPEN→BLOCKED.
+
+Review rounds:
+- Full read-only re-review of origin/main..main (4 commits, 39 files): 0 blocker, 0 major. Minors fixed here (implement task in issues, heading spoof). Remaining notes addressed in docs (M3 K11 fetch volume, M4 untrusted Related content, N1/N2/N3/N6, prompt comment, re-link test).
+- Read-only review of this fix diff: 1 major (DEFAULT_CLASSIFY parentReviewRegex optional → 2 TS18048), resolved; re-review clean.
+
+Command: npm test
+Exit: 0
+Server tests: # tests 660, # pass 659, # fail 0, # cancelled 0, # skipped 1, # todo 0
+Web tests: Test Files 43 passed (43), Tests 373 passed (373)
+Shared tests: Test Files 1 passed (1), Tests 8 passed (8)
+
+Command: npm run typecheck
+Exit: 0
+web tsc --noEmit: passed
+server tsc -p monitor/server/tsconfig.json: passed
+
+Command: npm run lint
+Exit: 0
+Checked 144 files in 56ms. No fixes applied.
+
+Command: npm run e2e
+Exit: 0
+Result: 55 passed (1.1m); raw output in docs/evidence/2026-12-20-rereview-fixes-e2e.txt
+
+Command: npm run demo:check
+Exit: 0
+Result: 8 passed (12.9s); raw output in docs/evidence/2026-12-20-rereview-fixes-e2e.txt
+
+Live env checks (docs/15 K8–K11): unchanged from 17d837e; no real company Jira/Cloud profile in this environment, K8–K10 stay BLOCKED and K11 OPEN.

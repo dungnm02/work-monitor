@@ -86,5 +86,5 @@ connection is configured/reachable from this machine's profiles.
   Blocked: would require running a real sync/review with a real company Jira + agent CLI
   (a write/sync action), which this read-only task explicitly forbids.
 
-All three remain OPEN in docs/15-can-kiem-chung.md. Covered by unit tests / mock fixtures
+All three remain unverified and are marked BLOCKED in docs/15-can-kiem-chung.md. Covered by unit tests / mock fixtures
 instead (see docs/evidence/2026-12-20-context-followups-checks.txt and e2e evidence).

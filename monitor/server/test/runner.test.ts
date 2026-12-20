@@ -1846,7 +1846,7 @@ test('peer design review: a cached review context with Related sections adds the
     description: 'Review task',
     comments: [],
     pages: [],
-    subtasks: [{ key: 'ABC-159', label: 'Implement task', kind: 'related', description: 'Implement đầy đủ', comments: [], error: null }],
+    subtasks: [{ key: 'ABC-159', label: 'Implement task', kind: 'related', implement: true, description: 'Implement đầy đủ', comments: [], error: null }],
   });
   const { repo, runner, events } = setup({ config: { contextRoot: ctxRoot }, docSource: fakeDocSource({}) });
   const implement = { key: 'ABC-159', what: 'SSO', why: 'Users need it', analyze: 'Use OIDC' };
@@ -1873,12 +1873,12 @@ test('peer design review: a cached review context without Related sections does 
   assert.doesNotMatch(prompt, /under the Related sections/);
 });
 
-test('peer design review: only the exact Related Implement heading for the linked key adds the implement context sentence', async () => {
+test('peer design review: Jira text with the Related Implement heading for the linked key does not fake Related context', async () => {
   const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
   writeContext(ctxRoot, 'ABC-164', {
-    description: 'Review task\n## Related work\n## Related Implement task · ABC-999',
+    description: 'Review task\n## Related Implement task · ABC-165',
     comments: [
-      { author: 'A', created: '2026-11-30T09:00:00+07:00', body: '## Related Implement task · ABC-998\n## Related work' },
+      { author: 'A', created: '2026-11-30T09:00:00+07:00', body: '## Related Implement task · ABC-165\n## Related work' },
     ],
     pages: [],
     subtasks: [],

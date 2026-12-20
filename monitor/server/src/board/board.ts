@@ -204,7 +204,7 @@ interface MissingEntry {
 type HoursFn = (s: number | null | undefined) => number | null;
 
 const PARENT_REVIEW_RE = /^review/i;
-const DEFAULT_CLASSIFY: ClassifyOpts = { reviewRegex: /\breview\b/i, parentReviewRegex: PARENT_REVIEW_RE, excludeRegex: /fix/i };
+export const DEFAULT_CLASSIFY: ClassifyOpts & { parentReviewRegex: RegExp } = { reviewRegex: /\breview\b/i, parentReviewRegex: PARENT_REVIEW_RE, excludeRegex: /fix/i };
 // Shown on a review card whose relates-to link is missing (docs/13 §4): the card stays, the warning says why.
 const NO_IMPLEMENT_LINK: Flag = { id: 'no-implement-link', level: 'warn', text: 'Thiếu liên kết relates to tới task implement' };
 

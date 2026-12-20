@@ -1,6 +1,6 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
 import type { ClassifyOpts, IssueLink, MyWorklog, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
-import { classify, implementKeyOf } from '../board/board.ts';
+import { classify, DEFAULT_CLASSIFY, implementKeyOf } from '../board/board.ts';
 import { DATE_RE, localDate, mondayOnOrBefore } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
@@ -82,16 +82,13 @@ function commentText(body: unknown): string {
   return Array.isArray(o.content) ? o.content.map(commentText).join('') : '';
 }
 
-// Container tasks are titled "Review…" (docs/13 §4): the review parent of a review sub-task is fetched for its status.
-const REVIEW_TITLE_RE = /^review/i;
-
 // The fields the sprint read and the review read both ask for.
 const issueFields = (startField: string): string =>
   `summary,status,issuetype,parent,description,issuelinks,timeoriginalestimate,timeestimate,timespent,aggregatetimespent,duedate,${startField}`;
 
 // The "Review…" parent of a review sub-task as a minimal raw issue (a container: the board does not show it as a card).
 // Null when the search result lacks the parent's key, title or status category, or the title is not "Review…".
-function reviewParentOf(parent: JiraParentJson | undefined, root: string, parentReviewRegex = REVIEW_TITLE_RE): RawIssue | null {
+function reviewParentOf(parent: JiraParentJson | undefined, root: string, parentReviewRegex: RegExp = DEFAULT_CLASSIFY.parentReviewRegex): RawIssue | null {
   const f = parent?.fields;
   const category = f?.status?.statusCategory?.key;
   if (!parent?.key || !f?.summary || !category || !parentReviewRegex.test(f.summary)) return null;
@@ -136,7 +133,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
     if (!v) throw new Error(`Thiếu biến môi trường ${k}`);
   }
   const root = String(base).replace(/\/$/, '');
-  const parentReviewRegex = classifyOpts?.parentReviewRegex || REVIEW_TITLE_RE;
+  const parentReviewRegex = classifyOpts?.parentReviewRegex || DEFAULT_CLASSIFY.parentReviewRegex;
   const headers = { Authorization: 'Basic ' + Buffer.from(`${email}:${token}`).toString('base64'), Accept: 'application/json' };
   const get = async <T>(url: string): Promise<T> => {
     const res = await fetch(root + url, { headers });
@@ -181,7 +178,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       listed.add(issue.key);
       issues.push(issue);
     };
-    const reviewRegex = classifyOpts?.reviewRegex ?? /\breview\b/i;
+    const reviewRegex = classifyOpts?.reviewRegex ?? DEFAULT_CLASSIFY.reviewRegex;
     // Only a broad JQL (no summary clause) needs a local filter; with a summary term keep the old behavior.
     const broad = reviewSummaryTerm(reviewRegex) === null;
     const jql = encodeURIComponent(reviewJql(sprintStart, reviewRegex));

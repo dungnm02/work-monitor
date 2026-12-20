@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import type { ClassifyOpts, RawIssue } from '../board/board.ts';
+import { DEFAULT_CLASSIFY, type ClassifyOpts, type RawIssue } from '../board/board.ts';
 import { DATE_RE, openFailures, type OutboxEventLike } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
@@ -101,16 +101,11 @@ interface SyncPromptInput {
   classify?: ClassifyOpts;
 }
 
-// Board defaults (board.ts) when buildSyncPrompt is called without classify rules.
-const DEFAULT_REVIEW_REGEX = /\breview\b/i;
-const DEFAULT_PARENT_REVIEW_REGEX = /^review/i;
-const DEFAULT_EXCLUDE_REGEX = /fix/i;
-
 // mcp: null = the company skill path (unchanged); { server, site, boardId, startField } = the MCP path.
 export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES, classify }: SyncPromptInput): string {
-  const reviewRegex = classify?.reviewRegex || DEFAULT_REVIEW_REGEX;
-  const parentReviewRegex = classify?.parentReviewRegex || DEFAULT_PARENT_REVIEW_REGEX;
-  const excludeRegex = classify?.excludeRegex || DEFAULT_EXCLUDE_REGEX;
+  const reviewRegex = classify?.reviewRegex || DEFAULT_CLASSIFY.reviewRegex;
+  const parentReviewRegex = classify?.parentReviewRegex || DEFAULT_CLASSIFY.parentReviewRegex;
+  const excludeRegex = classify?.excludeRegex || DEFAULT_CLASSIFY.excludeRegex;
   const reviewRe = reviewRegex.toString();
   const parentRe = parentReviewRegex.toString();
   const excludeRe = excludeRegex.toString();

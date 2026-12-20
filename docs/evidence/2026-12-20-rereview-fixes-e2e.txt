@@ -1,0 +1,135 @@
+
+Work Monitor E2E verification - 2026-12-20
+Directory: C:\Users\admin\Documents\Projects\work-monitor
+Base commit: 17d837e + uncommitted changes (server-only logic + docs/skills/reviewer SKILL text; no web app source changes)
+Node: v22.21.1
+npm: 10.9.4
+Platform: win32
+
+Uncommitted files (git status --short at run time):
+ M .agents/skills/reviewer/SKILL.md
+ M docs/09-context-and-versioning.md
+ M docs/13-peer-review.md
+ M docs/15-can-kiem-chung.md
+ M docs/evidence/2026-12-20-context-followups-live.txt
+ M monitor/server/src/board/board.ts
+ M monitor/server/src/config.ts
+ M monitor/server/src/context/task-context.ts
+ M monitor/server/src/jira/agent.ts
+ M monitor/server/src/jira/rest.ts
+ M monitor/server/src/monitor.ts
+ M monitor/server/src/runner/index.ts
+ M monitor/server/src/runner/prompt.ts
+ M monitor/server/src/runner/worktree.ts
+ M monitor/server/test/review-inputs.test.ts
+ M monitor/server/test/runner.test.ts
+ M monitor/server/test/task-context.test.ts
+
+
+=== SCENARIO 1: Full browser E2E ===
+COMMAND: npm run e2e
+WORKDIR: C:\Users\admin\Documents\Projects\work-monitor
+EXIT_CODE: 0
+RESULT: 55 passed (1.1m)
+RAW STDOUT+STDERR:
+
+> e2e
+> playwright test -c monitor/e2e --grep-invert @perf
+
+[WebServer] (node:27624) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 55 tests using 1 worker
+
+(node:9688) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 [chromium] › monitor\e2e\agents.spec.ts:19:1 › agents: a model change is saved and still there after reload (1.1s)
+  ok  2 [chromium] › monitor\e2e\agents.spec.ts:47:1 › skill editor: locked Report status is read-only and cancel leaves the skill alone (1.4s)
+  ok  3 [chromium] › monitor\e2e\board.spec.ts:3:1 › old board renders the mock sprint (157ms)
+  ok  4 [chromium] › monitor\e2e\checklist.spec.ts:25:1 › header: sprint, WIP, connection and 🔔 are there; ↻ reloads and answers with a toast (300ms)
+  ok  5 [chromium] › monitor\e2e\checklist.spec.ts:36:1 › ⚙ Agents: harness, model and Bật per agent; a switch goes off and on again (698ms)
+  ok  6 [chromium] › monitor\e2e\checklist.spec.ts:55:1 › 📋 Báo cáo opens the report; ⏳ Tiến trình lists finished work and clears it (760ms)
+  ok  7 [chromium] › monitor\e2e\checklist.spec.ts:77:1 › card: phase strip, step label, time badge, cached context and ✦ doc render on ABC-101 (569ms)
+  ok  8 [chromium] › monitor\e2e\checklist.spec.ts:92:1 › card: ▶ suggested action asks for a note and Huỷ starts nothing; ⋯ menu groups by agent (341ms)
+  ok  9 [chromium] › monitor\e2e\checklist.spec.ts:105:1 › card: 🔀 Diff renders on the card with a worktree, 📝 Editor only in the drawer; ⏱ Giờ opens the worklog form (1.4s)
+  ok 10 [chromium] › monitor\e2e\checklist.spec.ts:124:1 › transition: ABC-101 proposal opens the confirm dialog; closing it writes nothing (638ms)
+  ok 11 [chromium] › monitor\e2e\checklist.spec.ts:135:1 › days off: five Mon–Fri boxes of the week (255ms)
+  ok 12 [chromium] › monitor\e2e\checklist.spec.ts:145:1 › security: POST needs the token and a local Origin; no third-party requests from the page (284ms)
+  ok 13 [chromium] › monitor\e2e\checklist.spec.ts:170:1 › security: the board does not answer on a non-loopback address (4.3s)
+  ok 14 [chromium] › monitor\e2e\context.spec.ts:13:1 › the context shows as 📘 docs, and the page the doc source cannot read as ⚠ (601ms)
+  ok 15 [chromium] › monitor\e2e\context.spec.ts:23:1 › a context page opens in the doc dialog with its text and a mermaid diagram (585ms)
+  ok 16 [chromium] › monitor\e2e\context.spec.ts:31:1 › ↻ Tài liệu in the drawer fetches again and the docs are still there afterwards (820ms)
+  ok 17 [chromium] › monitor\e2e\diff.spec.ts:5:3 › 🔀 Diff dialog › source files open, the lockfile collapses, and the layout choice is kept across opens (705ms)
+  ok 18 [chromium] › monitor\e2e\doc.spec.ts:16:1 › a 200 KB doc shows its content in the dialog (944ms)
+  ok 19 [chromium] › monitor\e2e\doc.spec.ts:21:1 › doc, close, another doc, fast: always the right doc (3.1s)
+  ok 20 [chromium] › monitor\e2e\doc.spec.ts:36:1 › a doc with a mermaid block draws an SVG diagram (929ms)
+  ok 21 [chromium] › monitor\e2e\doc.spec.ts:41:1 › a readable doc shows the four alerts, a reading chip, highlighted code and closed details (1.3s)
+  ok 22 [chromium] › monitor\e2e\doc.spec.ts:59:1 › a doc opens wide with a table of contents, and stays wide after reload (1.8s)
+  ok 23 [chromium] › monitor\e2e\drawer.spec.ts:12:1 › a card title opens the drawer on Tổng quan; Giờ shows the worklog form; Đóng closes it (1.1s)
+  ok 24 [chromium] › monitor\e2e\log-report.spec.ts:26:1 › report, Esc at once, report again: the text and the copy title show (x10) (1.3s)
+  ok 25 [chromium] › monitor\e2e\log-report.spec.ts:40:1 › report closed during a slow clipboard, then reopened: the new copy result is the one shown (x5) (7.7s)
+  ok 26 [chromium] › monitor\e2e\log-report.spec.ts:61:1 › doc, Esc at once, then report: the report shows and the doc is gone (x10) (3.2s)
+  ok 27 [chromium] › monitor\e2e\log-report.spec.ts:75:1 › report, then doc while the clipboard is slow: the doc stays and the late copy changes nothing (x5) (8.4s)
+  ok 28 [chromium] › monitor\e2e\needs-you.spec.ts:5:1 › Cần bạn lists what needs you, and an action opens its dialog (241ms)
+  ok 29 [chromium] › monitor\e2e\next-board.spec.ts:18:1 › the new board at / shows the same sprint and cards as /legacy (364ms)
+  ok 30 [chromium] › monitor\e2e\next-board.spec.ts:33:1 › /assets 404s path traversal (8ms)
+  ok 31 [chromium] › monitor\e2e\next-board.spec.ts:46:1 › /next/ redirects to the new board at / (114ms)
+  ok 32 [chromium] › monitor\e2e\outbox.spec.ts:5:1 › outbox failures: banner list, card flag, Thử lại and Bỏ qua (386ms)
+  ok 33 [chromium] › monitor\e2e\palette.spec.ts:9:1 › Ctrl+K opens the palette, a typed card key shows it, Enter on Log giờ opens the worklog dialog (1.1s)
+  ok 34 [chromium] › monitor\e2e\progress.spec.ts:10:1 › a failed run shows its reason on the card and in the Tiến độ tab (601ms)
+  ok 35 [chromium] › monitor\e2e\review-flow.spec.ts:5:3 › review card › shows only the review action, and a code review shows its PR instead of a branch (392ms)
+  ok 36 [chromium] › monitor\e2e\review-flow.spec.ts:26:3 › review card › a code review missing its PR cannot run and lists the field in the drawer (555ms)
+  ok 37 [chromium] › monitor\e2e\review-flow.spec.ts:48:3 › review card › a peer-review patch opens from the drawer Diff tab (613ms)
+  ok 38 [chromium] › monitor\e2e\review-tabs.spec.ts:22:1 › the review drawer lists Tour and Comment after Diff (295ms)
+  ok 39 [chromium] › monitor\e2e\review-tabs.spec.ts:28:1 › Tour: groups in order, Đã hiểu survives a reload, Nâng lên 🔴 toggles a green hunk (1.3s)
+  ok 40 [chromium] › monitor\e2e\review-tabs.spec.ts:59:1 › Comment: Review mù hides the findings until Mở kết quả AI; a row unticks and marks Sai with a reason (1.3s)
+  ok 41 [chromium] › monitor\e2e\run.spec.ts:8:3 › run actions › ⋯ Chạy agent asks for a note, starts the run, and the activity panel lists it (1.2s)
+  ok 42 [chromium] › monitor\e2e\run.spec.ts:29:3 › run actions › a refused run shows the server reason in the panel, and Thử lại sends it again (391ms)
+  ok 43 [chromium] › monitor\e2e\run.spec.ts:44:3 › run actions › Huỷ in the note dialog starts nothing (375ms)
+  ok 44 [chromium] › monitor\e2e\run.spec.ts:58:3 › run actions › 📝 Editor opens the worktree and the panel records it (1.4s)
+  ok 45 [chromium] › monitor\e2e\run.spec.ts:72:3 › run actions › 🔔 can be pressed without a page error (206ms)
+  ok 46 [chromium] › monitor\e2e\runner-fixture.spec.ts:4:1 › runner fixture: runner enabled, ABC-102 has a worktree diff with the lockfile (66ms)
+  ok 47 [chromium] › monitor\e2e\transition-move.spec.ts:15:1 › ABC-101 proposes two sub-task changes: confirm sends both and shows each result (699ms)
+  ok 48 [chromium] › monitor\e2e\transition-move.spec.ts:50:1 › a drag that starts in the run note does not move ABC-101 (695ms)
+  ok 49 [chromium] › monitor\e2e\transition-move.spec.ts:82:1 › a menu move puts keyboard focus back on the moved card (292ms)
+  ok 50 [chromium] › monitor\e2e\transition-move.spec.ts:102:1 › marking ABC-101 waiting shows its chip and frees a WIP slot; Hết chờ clears it (546ms)
+  ok 51 [chromium] › monitor\e2e\transition-move.spec.ts:134:1 › a days-off box is saved and still ticked after a reload; it is put back afterwards (506ms)
+  ok 52 [chromium] › monitor\e2e\transition-move.spec.ts:162:1 › starting Phân tích on ABC-105 proposes Analyze and the parent In Progress; confirm sends both (1.6s)
+  ok 53 [chromium] › monitor\e2e\worklog.spec.ts:32:1 › log 1.5 h on ABC-101: success toast, and the worklog event is recorded (689ms)
+  ok 54 [chromium] › monitor\e2e\worklog.spec.ts:43:1 › double click on Log sends one request to Jira (1.2s)
+  ok 55 [chromium] › monitor\e2e\worklog.spec.ts:58:1 › more than 1.5 × OE of the target shows the warning before Log (1.1s)
+
+  55 passed (1.1m)
+
+
+=== SCENARIO 2: Demo check ===
+COMMAND: npm run demo:check
+WORKDIR: C:\Users\admin\Documents\Projects\work-monitor
+EXIT_CODE: 0
+RESULT: 8 passed (12.9s)
+RAW STDOUT+STDERR:
+
+> demo:check
+> playwright test -c monitor/demo
+
+[WebServer] (node:22792) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:20360) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:12548) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 8 tests using 1 worker
+
+(node:4100) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [chromium] › monitor\demo\ui.spec.ts:21:1 › doc wide + TOC (1.1s)
+  ok 2 [chromium] › monitor\demo\ui.spec.ts:50:1 › zoom (1.9s)
+  ok 3 [chromium] › monitor\demo\ui.spec.ts:84:1 › doc history: versions, diff and stale chip (2.0s)
+  ok 4 [chromium] › monitor\demo\ui.spec.ts:124:1 › diff ignore (907ms)
+  ok 5 [chromium] › monitor\demo\ui.spec.ts:139:1 › review patch (809ms)
+  ok 6 [chromium] › monitor\demo\ui.spec.ts:152:1 › PR branch suggestions (559ms)
+  ok 7 [chromium] › monitor\demo\ui.spec.ts:182:1 › agents UI (1.3s)
+  ok 8 [chromium] › monitor\demo\ui.spec.ts:216:1 › review design card (760ms)
+
+  8 passed (12.9s)

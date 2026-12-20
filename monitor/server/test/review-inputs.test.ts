@@ -167,6 +167,7 @@ test('review card context includes the linked implement task tree under Related 
   const root = monitor.config.contextRoot;
   const index = readIndex(root, 'RV-2');
   assert.ok(index, 'context cached for the review card');
+  assert.equal(index.implementKey, 'IMPL-1');
   const jira = fs.readFileSync(path.join(root, 'RV-2', 'jira.md'), 'utf8');
   assert.match(jira, /## Related Implement task · IMPL-1\n/);
   assert.match(jira, /## Related Analyze · IMPL-2\n/);
@@ -180,10 +181,106 @@ test('review card context includes the linked implement task tree under Related 
 
   const plain = readIndex(root, 'RV-31');
   assert.ok(plain, 'context cached for the review card without a link');
+  assert.equal('implementKey' in plain, false, 'a plain review card has no implementKey');
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'RV-31', 'jira.md'), 'utf8'), /## Related /);
 
   const keys = monitor.state().cards.map((c) => c.key);
   for (const key of ['IMPL-1', 'IMPL-2']) assert.equal(keys.includes(key), false, `${key} is related context, not a card`);
+});
+
+test('a review card linked implement tree is found when the implement task and its sub-tasks are in issues', async () => {
+  const data: SprintData = {
+    sprint: null,
+    issues: [
+      issue('RV-5', 'Review Bộ lọc mới', { links: [{ type: 'Relates', key: 'IMPL-5' }] }),
+      issue('RV-6', 'Review code Bộ lọc mới', { subtask: true, parentKey: 'RV-5', description: REVIEW_DESCRIPTION }),
+      issue('IMPL-5', 'Bộ lọc mới'),
+      issue('IMPL-6', 'Analyze Bộ lọc mới', { subtask: true, parentKey: 'IMPL-5', description: ANALYZE_DESCRIPTION }),
+    ],
+    related: [],
+  };
+  const context = {
+    'RV-6': { description: REVIEW_DESCRIPTION, comments: [] },
+    'IMPL-5': { description: 'Mô tả implement', comments: [] },
+    'IMPL-6': { description: ANALYZE_DESCRIPTION, comments: [] },
+  };
+  const monitor = await monitorWith(data, { context });
+  await monitor.contextQueue!.idle();
+  const root = monitor.config.contextRoot;
+  const jira = fs.readFileSync(path.join(root, 'RV-6', 'jira.md'), 'utf8');
+  assert.match(jira, /## Related Implement task · IMPL-5\n/);
+  assert.match(jira, /## Related Analyze · IMPL-6\n/);
+  assert.equal(readIndex(root, 'RV-6')?.implementKey, 'IMPL-5');
+});
+
+test('a review card child present in both issues and related yields one Related section', async () => {
+  const analyze = issue('IMPL-9', 'Analyze Bộ lọc trùng', { subtask: true, parentKey: 'IMPL-8', description: ANALYZE_DESCRIPTION });
+  const data: SprintData = {
+    sprint: null,
+    issues: [
+      issue('RV-8', 'Review Bộ lọc trùng', { links: [{ type: 'Relates', key: 'IMPL-8' }] }),
+      issue('RV-9', 'Review code Bộ lọc trùng', { subtask: true, parentKey: 'RV-8', description: REVIEW_DESCRIPTION }),
+      issue('IMPL-8', 'Bộ lọc trùng'),
+      analyze,
+    ],
+    related: [analyze],
+  };
+  const context = {
+    'RV-9': { description: REVIEW_DESCRIPTION, comments: [] },
+    'IMPL-8': { description: 'Mô tả implement', comments: [] },
+    'IMPL-9': { description: ANALYZE_DESCRIPTION, comments: [] },
+  };
+  const monitor = await monitorWith(data, { context });
+  await monitor.contextQueue!.idle();
+  const jira = fs.readFileSync(path.join(monitor.config.contextRoot, 'RV-9', 'jira.md'), 'utf8');
+  const headings = jira.split(/\r?\n/).filter((l) => l.startsWith('## Related '));
+  assert.equal(headings.filter((l) => l === '## Related Implement task · IMPL-8').length, 1);
+  assert.equal(headings.filter((l) => l === '## Related Analyze · IMPL-9').length, 1);
+});
+
+test('a cached review card whose Jira text contains the Related heading is still re-fetched once', async () => {
+  const context = {
+    'RV-2': { description: REVIEW_DESCRIPTION, comments: [] },
+    'IMPL-1': { description: 'Mô tả implement', comments: [] },
+    'IMPL-2': { description: ANALYZE_DESCRIPTION, comments: [] },
+  };
+  const monitor = await monitorWith(sprint, {
+    context,
+    seed: (tmp) => writeContext(path.join(tmp, 'context'), 'RV-2', {
+      description: 'Bản cache cũ\n## Related Implement task · IMPL-1',
+      comments: [],
+      pages: [],
+    }),
+  });
+  await monitor.contextQueue!.idle();
+  const jira = fs.readFileSync(path.join(monitor.config.contextRoot, 'RV-2', 'jira.md'), 'utf8');
+  assert.doesNotMatch(jira, /Bản cache cũ/);
+  assert.match(jira, /## Related Implement task · IMPL-1\n/);
+  assert.match(jira, /## Related Analyze · IMPL-2\n/);
+  assert.equal(readIndex(monitor.config.contextRoot, 'RV-2')?.implementKey, 'IMPL-1');
+});
+
+test('a cached review card linked to a different implement key is re-fetched once with the new tree', async () => {
+  const context = {
+    'RV-21': { description: REVIEW_DESCRIPTION, comments: [] },
+    'IMPL-3': { description: 'Mô tả implement mới', comments: [] },
+  };
+  const monitor = await monitorWith(sprint, {
+    context,
+    seed: (tmp) => writeContext(path.join(tmp, 'context'), 'RV-21', {
+      description: 'Cache cũ',
+      comments: [],
+      pages: [],
+      subtasks: [{ key: 'IMPL-1', label: 'Implement task', kind: 'related', implement: true, description: 'Old', comments: [], error: null }],
+    }),
+  });
+  await monitor.contextQueue!.idle();
+  const root = monitor.config.contextRoot;
+  const jira = fs.readFileSync(path.join(root, 'RV-21', 'jira.md'), 'utf8');
+  assert.doesNotMatch(jira, /Cache cũ/);
+  assert.match(jira, /## Related Implement task · IMPL-3\n/);
+  assert.doesNotMatch(jira, /## Related Implement task · IMPL-1/);
+  assert.equal(readIndex(root, 'RV-21')?.implementKey, 'IMPL-3');
 });
 
 test('a review card cache without Related sections is re-fetched automatically', async () => {

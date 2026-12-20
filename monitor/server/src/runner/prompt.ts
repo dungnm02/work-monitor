@@ -41,7 +41,7 @@ export interface PeerPrompt {
   what?: string | null;
   why?: string | null;
   implementKey?: string | null;
-  implementContext?: boolean; // the review card's context/jira.md carries Related sections of the implement tree
+  implementContext?: boolean; // the review card's cached context index records the linked implement key
   comments?: boolean; // pr-comments.md was written
   designPage: boolean; // context/design-page.md was written (docs/13 §5.2)
   // Re-review (docs/13 §5.1a): the diff starts at this short sha, and previous-findings.md may be there.
