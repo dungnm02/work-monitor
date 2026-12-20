@@ -314,6 +314,48 @@ test('pendingTransitions: issue -> to of unfinished transition lines (newest win
   assert.equal(a.pendingTransitions().size, 0, 'all done');
 });
 
+test('getSprint: related is normalised and omitted when absent or empty', async () => {
+  const file = tmpFile();
+  const a = agentAdapter({ file, agent: claude });
+  fs.writeFileSync(file, JSON.stringify({ sprint: null, issues: [], related: [
+    { key: 'ABC-9', summary: 'Implement', oe: 'x', links: [{ type: 'Relates', key: 'ABC-1' }, { type: 5, key: 'ABC-2' }, null] },
+    null,
+    { summary: 'no key' },
+  ] }));
+  const withRelated = await a.getSprint();
+  assert.deepEqual(withRelated.related, [{ key: 'ABC-9', summary: 'Implement', oe: null, links: [{ type: 'Relates', key: 'ABC-1' }] }]);
+  assert.deepEqual(withRelated.issues, []);
+  fs.writeFileSync(file, JSON.stringify({ sprint: null, issues: [], related: 'nope' }));
+  assert.deepEqual(await a.getSprint(), { sprint: null, issues: [] });
+  fs.writeFileSync(file, JSON.stringify({ sprint: null, issues: [], related: [] }));
+  assert.deepEqual(await a.getSprint(), { sprint: null, issues: [] });
+});
+
+test('buildSyncPrompt: both branches ask for full links on every review parent and a top-level related tree', () => {
+  for (const mcp of [null, MCP]) {
+    const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', mcp });
+    assert.match(p, /Review parent/);
+    assert.match(p, /full "links" array/);
+    assert.match(p, /also for review sub-tasks already in the sprint/);
+    assert.match(p, /fetch the parent issue's links|fetch the parent's links/);
+    assert.match(p, /the first relates-to link/);
+    assert.match(p, /all its sub-tasks \(including Analyze, with their descriptions\)/);
+    assert.match(p, /only entries whose key is not already listed in "issues"/);
+    assert.match(p, /never add missing or other entries to "issues"/);
+    assert.match(p, /use \[\] when there are none/);
+  }
+});
+
+test('SPRINT_SHAPE documents the top-level related array', () => {
+  assert.match(SPRINT_SHAPE, /"related": \[/);
+  assert.match(SPRINT_SHAPE, /never shown as cards/);
+  assert.match(SPRINT_SHAPE, /Analyze/);
+  assert.match(SPRINT_SHAPE, /the first relates-to link/);
+  assert.match(SPRINT_SHAPE, /only entries whose key is not already in "issues"/);
+  assert.match(SPRINT_SHAPE, /never add missing or other entries to "issues"/);
+  assert.match(SPRINT_SHAPE, /use \[\] when there are none/i);
+});
+
 test('buildSyncPrompt with mcp names the granted Jira tools, never a harness tool string', () => {
   const p = buildSyncPrompt({ file: '/w/sprint.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira', mcp: MCP });
   assert.match(p, /Jira tools granted to this run \(MCP server atlassian\)/);
@@ -331,7 +373,7 @@ test('buildSyncPrompt: MCP path reads the review sub-tasks outside the sprint wi
   assert.ok(p.includes(`\`${reviewJql('<sprint start date, YYYY-MM-DD>')}\``), 'the JQL with the sprint start placeholder');
   assert.match(p, /resolved >= "<sprint start date, YYYY-MM-DD>" OR updated >= "<sprint start date, YYYY-MM-DD>"/);
   assert.ok(p.includes(`\`${reviewJql(null)}\``), 'the open-only JQL for no active sprint');
-  assert.match(p, /parentKey null, url\) when its summary starts with "Review"/);
+  assert.match(p, /parentKey null, url, links\) when its summary starts with "Review"/);
   assert.match(p, /the sprint is null/);
 });
 

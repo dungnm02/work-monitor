@@ -6,7 +6,7 @@
 
 Task implement và task review là hai task riêng trên Jira:
 - **Task implement** (task cha) có các sub-task theo pha: Analyze, Design, Plan, Code…
-- **Task review** (task cha có tên "Review…") có các sub-task review: review design và review code. Mỗi sub-task review có quan hệ **relates to** tới task implement mà nó review.
+- **Task review** (task cha có tên "Review…") có các sub-task review: review design và review code. Task review có quan hệ **relates to** tới task implement mà nó review. Các sub-task review thuộc task review và **không tự mang liên kết**.
 
 Hiện tại board đang có 5 vấn đề:
 1. **Nhận diện review sai trong một số trường hợp.** Board chỉ dựa vào tên: regex `/review/i` khớp cả "Preview".
@@ -67,20 +67,22 @@ Cột là **pha** của sub-task (`JIRA_PHASES`, mặc định Analyze, Design, 
 
 Một sub-task là thẻ review khi thoả cả hai điều kiện:
 - Tên có **từ** review đứng riêng (`\breview\b`, không phân biệt hoa thường) và không có từ fix.
-- Có quan hệ relates to tới một issue. Issue đó là **task implement** mà sub-task review.
+- Task cha "Review…" của nó có quan hệ relates to tới một issue. Issue đó là **task implement** mà sub-task review. `implementKey` chỉ đọc từ `links` của task cha (liên kết relates **đầu tiên** trên task cha), không bao giờ từ `links` của chính sub-task.
 
-Thẻ review nào thiếu liên kết vẫn hiện trên board, kèm cảnh báo "Thiếu liên kết relates to tới task implement". `implementKey` (đoán theo tên) bị bỏ.
+Thẻ review nào mà task cha thiếu liên kết vẫn hiện trên board, kèm cảnh báo "Thiếu liên kết relates to tới task implement". `implementKey` (đoán theo tên) bị bỏ.
 
 **Thẻ review nằm ngoài sprint.** Task cha "Review…" và các sub-task review thường không nằm trong sprint, và không có OE: người review chỉ log time lên chúng, nên board không cảnh báo "thiếu OE" cho thẻ review. Ngoài các issue trong sprint, board lấy thêm các sub-task review được giao cho bạn mà chưa Done, cộng những cái đã Done kể từ ngày bắt đầu sprint (hoặc chỉ các cái chưa Done khi không có sprint đang chạy), cùng task cha có tên bắt đầu bằng "Review…" để đề xuất trạng thái cho cha. Truy vấn dùng: `assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND (statusCategory != Done OR resolved >= "<ngày bắt đầu sprint>" OR updated >= "<ngày bắt đầu sprint>")`. Bộ lọc `\breview\b` của board vẫn là lớp lọc cuối. Jira công ty là Server/DC: không có trường `statusCategoryChangedDate` của Cloud, nên dùng `resolved` (ngày Done khi workflow đặt resolution) và `updated` (bắt thẻ Done không có resolution). Công ty lấy dữ liệu qua adapter `script`; adapter `rest` (API v3, `/rest/api/3/search/jql`) chỉ dành cho Jira Cloud. Truy vấn mới chưa kiểm chứng: docs/15 K5.
 
-**Thay đổi ở port IssueTracker:** mỗi issue thêm trường `links: { type: string; key: string }[]`. Trường `type` là tên loại liên kết trên Jira, ví dụ `Relates`.
+**Task cha phải có `links`.** Mọi adapter trả task cha "Review…" kèm `links` cho mọi sub-task review, kể cả sub-task đã nằm trong sprint (task cha có thể không được giao cho bạn nên không có trong sprint). Sprint payload cũng có thể có trường tuỳ chọn `related`: task implement được liên kết và các sub-task pha của nó (Analyze, Design, Implement, Self test), lấy qua liên kết relates **đầu tiên** trên task cha. `related` không bao giờ hiện thành thẻ; board chỉ dùng What/Why/Analyze của sub-task Analyze trong `issues` và `related` để dựng `implement-task.md` cho review code/design (không dùng description của chính task implement).
 
-| Adapter | Lấy liên kết từ |
+**Thay đổi ở port IssueTracker:** mỗi issue thêm trường `links: { type: string; key: string }[]`, sprint payload thêm trường tuỳ chọn `related?: RawIssue[]`. Trường `type` là tên loại liên kết trên Jira, ví dụ `Relates`.
+
+| Adapter | Lấy `links` và `related` từ |
 |---|---|
-| rest | Thêm `issuelinks` vào `fields=` của truy vấn sprint. Lấy `type.name` và `inwardIssue`/`outwardIssue`.key |
-| script | Hợp đồng JSON (docs/08) thêm `links` (không bắt buộc, mặc định là `[]`) |
-| agent (công ty) | `SPRINT_SHAPE` thêm `links`. Description đổi thành "plain text, keep every URL, line breaks and section headings" |
-| mock | Fixture thêm liên kết cho các thẻ review |
+| rest | Thêm `issuelinks` vào `fields=` của truy vấn sprint. Lấy `type.name` và `inwardIssue`/`outwardIssue`.key. Với mọi sub-task review, bảo đảm task cha "Review…" có trong kết quả kèm `links` (gọi `/rest/api/3/issue/<key>?fields=issuelinks`, hoặc lấy tối thiểu các trường cần thiết nếu thiếu). Lấy task implement từ liên kết relates **đầu tiên** trên task cha và các sub-task của nó (`GET` issue + `/rest/api/3/search/jql` với JQL `parent = <KEY>`) vào `related` |
+| script | Hợp đồng JSON (docs/08) thêm `links` trên task cha "Review…" (bắt buộc với mọi sub-task review) và `related` ở cấp cao nhất (không bắt buộc, mặc định là `[]`) |
+| agent (công ty) | `SPRINT_SHAPE` thêm `links` và `related` ở cấp cao nhất. Prompt sync hỏi thêm `links` trên task cha "Review…" và `related` (cả đường MCP và skill công ty). Description đổi thành "plain text, keep every URL, line breaks and section headings" |
+| mock | Fixture có task cha "Review…" kèm liên kết và `related` |
 
 ## 5. Luồng peer-review mới
 
@@ -91,7 +93,7 @@ Thẻ review nào thiếu liên kết vẫn hiện trên board, kèm cảnh báo
 4. Đầu vào cho reviewer gồm:
    - `diff.patch` (diff của PR);
    - What/Why của sub-task review;
-   - What/Why/Analyze của **task implement được liên kết** (phần description của sub-task Analyze);
+   - What/Why/Analyze của **task implement được liên kết** (phần description của sub-task Analyze), dựng từ `issues` và `related` của sprint; không dựng được thì thẻ có cờ cảnh báo "Thiếu Analyze của task implement <KEY>" và log run ghi cảnh báo, run vẫn chạy;
    - `pr-comments.md`: comment theo dòng, các review và comment chung đã có trên PR (`CodeHost.pullRequestComments`). Reviewer không nêu lại ý đã có; đồng ý thì trỏ lại ("as @x noted in …"); kiểm tra comment cũ đã được sửa chưa.
 5. Với `CODE_HOST=none`, board không đọc được link PR. Trường hợp này giữ cách hiện tại: người dùng gõ hoặc chọn nhánh, rồi board lấy diff bằng git. Board ghi rõ là đang dùng chế độ dự phòng.
 
@@ -115,7 +117,7 @@ Giữ đến khi sub-task review chuyển Done (Jira báo done, hoặc kéo sang
 ### 5.2 Review design
 1. Board đọc link Confluence trong mục **Design**. Thiếu, hoặc link nằm ngoài host đọc được, thì ⛔.
 2. Board gọi `DocSource.getPage(url)` để lấy nội dung trang, ghi thành `context/design-page.md` trong thư mục làm việc của run.
-3. Đầu vào cho reviewer gồm: trang design, What/Why của sub-task review, và What/Why/Analyze cùng BA/UI của task implement được liên kết.
+3. Đầu vào cho reviewer gồm: trang design, What/Why của sub-task review, và What/Why/Analyze của task implement được liên kết, lấy từ sub-task Analyze trong `issues` và `related` của sprint. Thiếu Analyze thì thẻ có cờ cảnh báo "Thiếu Analyze của task implement <KEY>" và log run ghi cảnh báo, run vẫn chạy.
 4. Run không cần mở code.
 
 ### 5.3 Đóng review
@@ -152,7 +154,7 @@ Người dùng luôn review song song với AI. Khi có nhiều PR, dễ bỏ re
 
 | Port | Thay đổi |
 |---|---|
-| IssueTracker | `links` trên mỗi issue (mục 4) |
+| IssueTracker | `links` trên mỗi issue, `related` trong sprint payload (mục 4) |
 | CodeHost | Thêm `pullRequest(urlOrNumber)` (`gh pr view`), `pullRequestComments(number)` (đọc), `submitReview(number, { body, event: 'COMMENT' \| 'REQUEST_CHANGES', comments: [{ path, line, body }] })` (ghi; capability `review: true`). Bản `none` trả `unsupported` |
 | Vcs | Thêm `fetchBranch(repo, branch)` và `reviewWorktree(repo, root, key, ref)`: worktree ở trạng thái detached, tạo lại được, xoá được |
 | DocSource | Không đổi (`page(url)` đã có) |
@@ -167,7 +169,7 @@ Phần lõi chỉ gọi các port, không biết `gh` hay Confluence là gì. Te
 | Bước | Nội dung | Kiểm tra |
 |---|---|---|
 | R0 | `descriptionSections` và `missingFields`, kèm bảng quy tắc ở mục 3 | Unit test với description dạng wiki markup, ADF đã chuyển sang text, có N/A, thiếu mục |
-| R1 | `links` trong IssueTracker (rest, script, agent, mock), nhận diện review bằng `\breview\b` + relates to, bỏ `implementKey` | Test classify (bắt được "Preview"), test adapter, fixture e2e |
+| R1 | `links` trong IssueTracker (rest, script, agent, mock), nhận diện review bằng `\breview\b` + liên kết relates trên task cha, bỏ `implementKey` | Test classify (bắt được "Preview"), test adapter, fixture e2e |
 | R2 | UI: chip ⚠, danh sách thiếu trong drawer, chặn ⛔, cảnh báo ✅ trong log run | e2e và kiểm a11y |
 | R3 | Review code từ PR: `CodeHost.pullRequest`, worktree review (giữ đến Done), đầu vào từ task được liên kết, `pr-comments.md` | `gh` giả trong e2e, test runner |
 | R3b | Review phần thay đổi: lưu SHA đã review, diff `SHA cũ..head`, findings cũ, xử lý force-push | test runner với repo giả có 2 vòng commit |

@@ -1,0 +1,41 @@
+# Verification evidence — review parent relates link + related implement context
+# Date: 2026-12-20
+# Base commit: b10bf07 (foundation: parent-link implementKey + SprintData.related + mock fixture)
+
+Command: npm test
+Exit: 0
+Server tests: # tests 628, # pass 627, # fail 0, # cancelled 0, # skipped 1, # todo 0
+Web tests: Test Files 43 passed (43), Tests 369 passed (369)
+Shared tests: Test Files 1 passed (1), Tests 8 passed (8)
+
+Command: npm run typecheck
+Exit: 0
+web tsc --noEmit: passed
+server tsc -p monitor/server/tsconfig.json: passed
+
+Command: npm run lint
+Exit: 0
+biome check monitor/web/app monitor/e2e: Checked 144 files in 192ms. No fixes applied.
+
+Command: npm run e2e
+Exit: 0 (run before and after reviewer follow-ups)
+Result: 55 passed, 0 failed
+Raw output: docs/evidence/2026-12-20-review-parent-related-e2e.txt (appended runs, exit codes included)
+
+Command: npm run demo:check
+Exit: 1 (known pre-existing failure unrelated to this change)
+Result: 7 passed, 1 failed — monitor/demo/ui.spec.ts:157 "PR branch suggestions" expected 5
+menuitems in role group "Chuyển sang", received 4. The web/UI code is unchanged by
+this diff; the 5-column board yields 4 move targets for a To-do card. Because this
+assertion aborts before the branch list checks, the demo datalist branch options for
+ABC-112 were not reached in demo:check; the same parent-derived implementKey is
+covered by monitor/e2e/review-flow.spec.ts (passed) and pr-branch.test.ts (passed).
+Raw output: docs/evidence/2026-12-20-review-parent-related-e2e.txt (first section)
+
+Known residual findings from re-review (not fixed in this milestone):
+- rest.ts adapter uses DEFAULT_CLASSIFY rules for review detection/parent gating,
+  while board uses config.classify; only affects custom JIRA_*_REGEX configs.
+- routes/runs.ts warning call site is covered via pure reviewRunWarnings test plus
+  review-inputs tests, not a direct route-level test.
+- Unverified on real Jira/harness: docs/15 K8 (company script), K9 (Jira Cloud REST),
+  K10 (agent sync prompt) are OPEN.

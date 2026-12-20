@@ -64,13 +64,19 @@ export const SPRINT_SHAPE = `{
       "links": [{ "type": "Relates", "key": "ABC-095" }],
       "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30",
       "myWorklogs": [{ "started": "2026-12-01T09:00:00.000+0700", "minutes": 30, "comment": "what was done" }] }
+  ],
+  "related": [
+    { "key": "ABC-090", "summary": "Implement ...", "subtask": false, "statusCategory": "indeterminate",
+      "parentKey": null, "url": "https://jira.example/browse/ABC-090", "description": "the implement task and its sub-tasks, descriptions kept",
+      "links": [] }
   ]
 }
 Times are seconds (original estimate, remaining estimate, time spent, time spent incl. sub-tasks). Dates are YYYY-MM-DD.
 statusCategory: "new" = to do, "indeterminate" = in progress / review, "done" = done. Use null for anything you cannot read.
-links: every issue link of the issue, in both directions; "type" is the Jira link type name (e.g. "Relates"), "key" the other issue. Use [] when the issue has none.
+links: every issue link of the issue, in both directions; "type" is the Jira link type name (e.g. "Relates"), "key" the other issue. Use [] when the issue has none. Every review sub-task's Review parent is an entry in "issues" with its full links array.
 myWorklogs: only my worklogs since Monday of this week — "started" as Jira returns it, "minutes" logged, "comment" the
-worklog text kept as Jira has it (including any [wm:...] marker); use [] when there are none.`;
+worklog text kept as Jira has it (including any [wm:...] marker); use [] when there are none.
+related: top-level only: for each Review parent, take the first relates-to link in its "links" to an implement task; put that implement task and all its sub-tasks (including Analyze, with their descriptions), same issue shape, in "related", and only entries whose key is not already in "issues" (never add missing or other entries to "issues"); never shown as cards; use [] when there are none.`;
 
 // Atlassian MCP tools live in the claude adapter: the core only asks for a neutral mcp grant (docs/11 4.3).
 
@@ -111,10 +117,10 @@ export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, done
   const sprint = mcp
     ? [
       `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. With no active sprint, the sprint is null and there is no sprint search. Otherwise call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","issuelinks","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>.`,
-      `Then call searchJiraIssuesUsingJql again with the same fields, jql \`${reviewJql(REVIEW_START)}\` (replace ${REVIEW_START} with the sprint's start date, YYYY-MM-DD, from listJiraBoardSprints; with no active sprint use \`${reviewJql(null)}\`), and page with nextPageToken until isLast. Add each issue it returns whose key is not listed yet. For each of those issues that has a parentKey, also add the parent as an entry (key, summary, subtask false, statusCategory, parentKey null, url) when its summary starts with "Review" and it is not listed yet.`,
+      `Then call searchJiraIssuesUsingJql again with the same fields, jql \`${reviewJql(REVIEW_START)}\` (replace ${REVIEW_START} with the sprint's start date, YYYY-MM-DD, from listJiraBoardSprints; with no active sprint use \`${reviewJql(null)}\`), and page with nextPageToken until isLast. Add each issue it returns whose key is not listed yet. For each review sub-task, also add its Review parent as an entry in "issues" with its full "links" array (key, summary, subtask false, statusCategory, parentKey null, url, links) when its summary starts with "Review" and it is not listed yet — also for review sub-tasks already in the sprint, and fetch the parent issue's links if the search result only gives a minimal parent. Then build "related": for each Review parent, take the first relates-to link in its "links" to an implement task, fetch that implement task and all its sub-tasks (including Analyze, with their descriptions); add to "related" only entries whose key is not already listed in "issues" (never add missing or other entries to "issues"), same issue shape; use [] when there are none.`,
       `Overwrite ${file} with JSON in exactly this shape:`,
     ].join(' ')
-    : `Step 2 — sprint. Find the active sprint (if there is none, the sprint is null) and every issue in it assigned to me (sub-tasks included). Also add every sub-task assigned to me whose title contains the word review and that is not in the sprint: the ones not Done, and the ones that became Done since the sprint start date (with no active sprint, only the ones not Done). For each of those, also add its parent when the parent's title starts with "Review" and it is not listed yet. Overwrite ${file} with JSON in exactly this shape:`;
+    : `Step 2 — sprint. Find the active sprint (if there is none, the sprint is null) and every issue in it assigned to me (sub-tasks included). Also add every sub-task assigned to me whose title contains the word review and that is not in the sprint: the ones not Done, and the ones that became Done since the sprint start date (with no active sprint, only the ones not Done). For each review sub-task, also add its Review parent to "issues" with its full "links" array when the parent's title starts with "Review" and it is not listed yet — also for review sub-tasks already in the sprint, and fetch the parent issue's links if you do not have them yet. Then build "related": for each Review parent, take the first relates-to link in its "links" to an implement task, fetch that implement task and all its sub-tasks (including Analyze, with their descriptions); add to "related" only entries whose key is not already listed in "issues" (never add missing or other entries to "issues"), same issue shape; use [] when there are none. Overwrite ${file} with JSON in exactly this shape:`;
   return [
     'You are running headless: no human can answer questions during this run.',
     ...reach,
@@ -232,9 +238,10 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
     agentAccess: () => (mcp ? { via: 'tools', tools: [{ kind: 'mcp', server: mcp.server, access: 'read' }], site: mcp.site } : { via: 'none' }),
     async getSprint(): Promise<SprintData> {
       if (!fs.existsSync(file)) throw new Error('Chưa đồng bộ — bấm "Tải lại sprint" để agent lấy sprint từ Jira');
-      const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { sprint?: SprintData['sprint']; issues?: unknown } | null;
+      const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { sprint?: SprintData['sprint']; issues?: unknown; related?: unknown } | null;
       if (!data || !Array.isArray(data.issues)) throw new Error('File sprint sai định dạng: ' + file);
-      return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
+      const related = normaliseIssues(data.related);
+      return { sprint: data.sprint || null, issues: normaliseIssues(data.issues), ...(related.length ? { related } : {}) };
     },
     async logWork(key: string, { minutes, started, comment, remainingMinutes, marker }: WorklogInput) {
       const id = crypto.randomUUID();

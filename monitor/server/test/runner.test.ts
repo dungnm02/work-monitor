@@ -302,6 +302,23 @@ test('peer design review: the Confluence page is written to context/design-page.
   assert.equal(fs.existsSync(path.join(work, 'diff.patch')), false, 'design is a document: no diff');
 });
 
+test('peer review: a run without implement removes the stale implement-task.md from an earlier round', async () => {
+  const { repo, events, runner } = setup();
+  const waitEnds = async (n: number) => { while (events.filter((e) => e.event === 'run-end').length < n) await sleep(20); };
+  const implement = { key: 'ABC-095', what: 'Dark mode', why: 'Users need it', analyze: 'Use the theme provider' };
+  await runner.start({ key: 'ABC-150', title: 'x', action: 'review', target: 'design', mode: 'peer', implement });
+  await waitEnds(1);
+  const work = path.join(repo, '.agent-work', 'ABC-150');
+  assert.match(fs.readFileSync(path.join(work, 'implement-task.md'), 'utf8'), /^# Implement task ABC-095$/m);
+  assert.match(fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8'), /implement-task\.md/);
+
+  await runner.start({ key: 'ABC-150', title: 'x', action: 'review', target: 'design', mode: 'peer' });
+  await waitEnds(2);
+  assert.equal(fs.existsSync(path.join(work, 'implement-task.md')), false, 'stale implement context is removed');
+  const prompt = fs.readFileSync(path.join(work, 'prompt.txt'), 'utf8');
+  assert.doesNotMatch(prompt, /implement-task\.md/);
+});
+
 test('peer design review: a link the DocSource cannot read refuses the run before any run starts', async () => {
   const { repo, events, runner } = setup({ docSource: fakeDocSource({ canRead: false }) });
   await assert.rejects(runner.start({ key: 'ABC-122', title: 'x', action: 'review', target: 'design', mode: 'peer', designUrl: DESIGN_URL }), /Không đọc được trang design/);

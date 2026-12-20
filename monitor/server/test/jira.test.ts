@@ -195,6 +195,206 @@ test('rest getSprint: no active sprint still returns the open review sub-tasks',
   assert.ok(!jql.includes('updated >='), 'no sprint start, so no Done-since clause');
 });
 
+test('rest getSprint: minimal Review parent links fetched; linked implement + sub-tasks go to related once', async () => {
+  const parentLinks = { key: 'ABC-310', fields: { issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-9' } }] } };
+  const impl = { key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } }, description: 'impl desc' } };
+  const analyze = { key: 'ABC-901', fields: { summary: 'Analyze', issuetype: { subtask: true }, status: { statusCategory: { key: 'done' } }, description: 'analyze desc', parent: { key: 'ABC-9' } } };
+  const design = { key: 'ABC-902', fields: { summary: 'Design', issuetype: { subtask: true }, status: { statusCategory: { key: 'new' } }, parent: { key: 'ABC-9' } } };
+  const reviewSearch = {
+    issues: [
+      reviewSub('ABC-300', { key: 'ABC-310', summary: 'Review Implement — ABC-9', cat: 'new' }),
+      reviewSub('ABC-301', { key: 'ABC-310', summary: 'Review Implement — ABC-9', cat: 'new' }),
+    ],
+    isLast: true,
+  };
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'Sprint 49', startDate: '2026-11-30', endDate: '2026-12-06' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 0, issues: [] })],
+    [/\/search\/jql/, (url) => {
+      if (!url.includes('jql=parent%20%3D%20ABC-9')) return reviewSearch;
+      return url.includes('nextPageToken=N2') ? { issues: [design], isLast: true } : { issues: [analyze], nextPageToken: 'N2', isLast: false };
+    }],
+    [/\/rest\/api\/3\/issue\/ABC-310\?fields=issuelinks/, () => parentLinks],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => impl],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const { issues, related } = await restAdapter(cfg).getSprint();
+  assert.deepEqual(issues.map((i) => i.key).sort(), ['ABC-300', 'ABC-301', 'ABC-310']);
+  assert.equal(classify(issues.find((i) => i.key === 'ABC-300')!), 'review');
+  assert.deepEqual(issues.find((i) => i.key === 'ABC-310')!.links, [{ type: 'Relates', key: 'ABC-9' }]);
+  assert.deepEqual(related!.map((i) => i.key), ['ABC-9', 'ABC-901', 'ABC-902']);
+  assert.equal(related!.find((i) => i.key === 'ABC-901')!.description, 'analyze desc');
+  assert.equal(related!.find((i) => i.key === 'ABC-901')!.subtask, true);
+  assert.equal(calls.filter((c) => c.url.includes('/issue/ABC-310?fields=issuelinks')).length, 1, 'parent fetched once');
+  assert.equal(calls.filter((c) => /\/issue\/ABC-9\?fields=/.test(c.url)).length, 1, 'implement fetched once');
+  const childCalls = calls.filter((c) => c.url.includes('search/jql') && c.url.includes('jql=parent%20%3D%20ABC-9'));
+  assert.equal(childCalls.length, 2, 'children search paged with nextPageToken');
+  assert.match(childCalls[1]!.url!, /nextPageToken=N2/);
+  assert.ok(decodeURIComponent(childCalls[0]!.url!).includes('jql=parent = ABC-9'));
+  assert.equal(calls.some((c) => /issue\/(ABC-9|ABC-901|ABC-902)\/worklog/.test(c.url)), false, 'related never read for worklogs');
+});
+
+test('rest getSprint: absent Review parent is fetched full with links and only added when it is a Review container', async () => {
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 1, issues: [{
+      key: 'ABC-300',
+      fields: { summary: 'Review Implement — ABC-9', issuetype: { subtask: true }, status: { statusCategory: { key: 'new' } }, parent: { key: 'ABC-310' } },
+    }] })],
+    [/\/search\/jql/, (url) => url.includes('jql=parent%20%3D%20ABC-9')
+      ? { issues: [], isLast: true }
+      : { issues: [], isLast: true }],
+    [/\/rest\/api\/3\/issue\/ABC-310\?fields=summary,status,issuetype,parent,issuelinks/, () => ({
+      key: 'ABC-310',
+      fields: {
+        summary: 'Review Implement — ABC-9',
+        issuetype: { subtask: false },
+        status: { statusCategory: { key: 'indeterminate' } },
+        issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-9' } }],
+      },
+    })],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => ({ key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  const parent = res.issues.find((i) => i.key === 'ABC-310')!;
+  assert.equal(parent.summary, 'Review Implement — ABC-9');
+  assert.equal(parent.subtask, false);
+  assert.deepEqual(parent.links, [{ type: 'Relates', key: 'ABC-9' }]);
+  assert.deepEqual(res.related!.map((i) => i.key), ['ABC-9']);
+  assert.equal(calls.some((c) => c.url.includes('/issue/ABC-310?fields=issuelinks')), false, 'one full parent fetch, no links-only retry');
+});
+
+test('rest getSprint: Review parent in issues with empty links gets its links fetched', async () => {
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S', startDate: '2026-11-30', endDate: '2026-12-06' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 2, issues: [
+      { key: 'ABC-310', fields: { summary: 'Review Implement — ABC-9', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } },
+      { key: 'ABC-300', fields: { summary: 'Review Implement — ABC-9', issuetype: { subtask: true }, status: { statusCategory: { key: 'new' } }, parent: { key: 'ABC-310' } } },
+    ] })],
+    [/\/search\/jql/, (url) => url.includes('jql=parent%20%3D%20ABC-9')
+      ? { issues: [], isLast: true }
+      : { issues: [], isLast: true }],
+    [/\/rest\/api\/3\/issue\/ABC-310\?fields=issuelinks/, () => ({ key: 'ABC-310', fields: { issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-9' } }] } })],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => ({ key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  assert.equal(calls.filter((c) => c.url.includes('/issue/ABC-310?fields=issuelinks')).length, 1, 'empty-links parent is fetched');
+  assert.deepEqual(res.issues.find((i) => i.key === 'ABC-310')!.links, [{ type: 'Relates', key: 'ABC-9' }]);
+  assert.deepEqual(res.related!.map((i) => i.key), ['ABC-9']);
+});
+
+test('rest getSprint: full Review parent in the sprint keeps its links without another parent GET', async () => {
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S', startDate: '2026-11-30', endDate: '2026-12-06' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 2, issues: [
+      { key: 'ABC-310', fields: { summary: 'Review Implement — ABC-9', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } }, issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-9' } }] } },
+      { key: 'ABC-300', fields: { summary: 'Review Implement — ABC-9', issuetype: { subtask: true }, status: { statusCategory: { key: 'new' } }, parent: { key: 'ABC-310' } } },
+    ] })],
+    [/\/search\/jql/, () => ({ issues: [], isLast: true })],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => ({ key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  assert.equal(calls.some((c) => c.url.includes('/issue/ABC-310?')), false, 'no extra parent fetch');
+  assert.deepEqual(res.issues.find((i) => i.key === 'ABC-310')!.links, [{ type: 'Relates', key: 'ABC-9' }]);
+  assert.deepEqual(res.related!.map((i) => i.key), ['ABC-9']);
+});
+
+test('rest getSprint: implement task and Analyze already in issues are not copied into related', async () => {
+  const sprintIssues = [
+    { key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } },
+    { key: 'ABC-901', fields: { summary: 'Analyze', issuetype: { subtask: true }, status: { statusCategory: { key: 'done' } }, parent: { key: 'ABC-9' } } },
+    { key: 'ABC-310', fields: { summary: 'Review Implement — ABC-9', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } }, issuelinks: [{ type: { name: 'Relates' }, inwardIssue: { key: 'ABC-9' } }] } },
+    { key: 'ABC-300', fields: { summary: 'Review Implement — ABC-9', issuetype: { subtask: true }, status: { statusCategory: { key: 'new' } }, parent: { key: 'ABC-310' } } },
+  ];
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 4, issues: sprintIssues })],
+    [/\/search\/jql/, (url) => url.includes('jql=parent%20%3D%20ABC-9')
+      ? { issues: [{ key: 'ABC-901', fields: { summary: 'Analyze', issuetype: { subtask: true }, status: { statusCategory: { key: 'done' } }, parent: { key: 'ABC-9' } } }], isLast: true }
+      : { issues: [], isLast: true }],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => ({ key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  assert.equal(calls.some((c) => c.url.includes('/issue/ABC-310?')), false, 'parent already full with links');
+  assert.equal(calls.some((c) => c.url.includes('/issue/ABC-9?fields=')), false, 'known implement task is not fetched');
+  assert.ok(calls.some((c) => c.url.includes('jql=parent%20%3D%20ABC-9')), 'children search still runs');
+  assert.equal(calls.filter((c) => c.url.includes('/issue/ABC-9?fields=')).length, 0, 'no implement fetch');
+  assert.equal('related' in res, false, 'nothing new to put in related');
+  assert.deepEqual(res.issues.map((i) => i.key), ['ABC-9', 'ABC-901', 'ABC-310', 'ABC-300']);
+});
+
+test('rest getSprint: a failing implement fetch does not fail the sprint read', async () => {
+  stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 0, issues: [] })],
+    [/\/search\/jql/, (url) => url.includes('jql=parent%20%3D%20ABC-9')
+      ? { issues: [], isLast: true }
+      : { issues: [reviewSub('ABC-300', { key: 'ABC-310', summary: 'Review Implement — ABC-9', cat: 'new' })], isLast: true }],
+    [/\/rest\/api\/3\/issue\/ABC-310\?fields=issuelinks/, () => ({ key: 'ABC-310', fields: { issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-9' } }] } })],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => { throw new Error('Jira 500 — boom'); }],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  assert.equal(res.sprint!.name, 'S');
+  assert.deepEqual(res.issues.map((i) => i.key).sort(), ['ABC-300', 'ABC-310']);
+  assert.equal('related' in res, false);
+});
+
+test('rest getSprint: the review sub-task own relates link is ignored; the parent link picks the implement task', async () => {
+  const sub = {
+    key: 'ABC-300',
+    fields: {
+      summary: 'Review Implement — ABC-9',
+      issuetype: { subtask: true },
+      status: { statusCategory: { key: 'new' } },
+      parent: { key: 'ABC-310', fields: { summary: 'Review Implement — ABC-9', status: { statusCategory: { key: 'new' } } } },
+      issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-WRONG' } }],
+    },
+  };
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 0, issues: [] })],
+    [/\/search\/jql/, (url) => url.includes('jql=parent%20%3D%20ABC-9')
+      ? { issues: [], isLast: true }
+      : { issues: [sub], isLast: true }],
+    [/\/rest\/api\/3\/issue\/ABC-310\?fields=issuelinks/, () => ({ key: 'ABC-310', fields: { issuelinks: [{ type: { name: 'Relates' }, inwardIssue: { key: 'ABC-9' } }] } })],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => ({ key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  assert.deepEqual(res.related!.map((i) => i.key), ['ABC-9']);
+  assert.equal(calls.some((c) => c.url.includes('ABC-WRONG')), false, 'never fetches the sub-task own link');
+  assert.deepEqual(res.issues.find((i) => i.key === 'ABC-300')!.links, [{ type: 'Relates', key: 'ABC-WRONG' }], 'sub-task own links still mapped');
+});
+
+test('rest getSprint: no active sprint still returns related from a review parent link', async () => {
+  stubFetch([
+    [/sprint\?state=active/, () => ({ values: [] })],
+    [/\/search\/jql/, (url) => url.includes('jql=parent%20%3D%20ABC-9')
+      ? { issues: [{ key: 'ABC-901', fields: { summary: 'Analyze', issuetype: { subtask: true }, status: { statusCategory: { key: 'done' } }, parent: { key: 'ABC-9' } } }], isLast: true }
+      : { issues: [reviewSub('ABC-300', { key: 'ABC-310', summary: 'Review Implement — ABC-9', cat: 'new' })], isLast: true }],
+    [/\/rest\/api\/3\/issue\/ABC-310\?fields=issuelinks/, () => ({ key: 'ABC-310', fields: { issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-9' } }] } })],
+    [/\/rest\/api\/3\/issue\/ABC-9\?fields=/, () => ({ key: 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  assert.equal(res.sprint, null);
+  assert.deepEqual(res.issues.map((i) => i.key), ['ABC-300', 'ABC-310']);
+  assert.deepEqual(res.related!.map((i) => i.key), ['ABC-9', 'ABC-901']);
+});
+
 test('toRaw: loggedTotal = aggregatetimespent (incl. subtasks), else timespent (WM-20)', () => {
   assert.equal(toRaw({ key: 'A-1', fields: { timespent: 0, aggregatetimespent: 7200 } }, '').loggedTotal, 7200);
   assert.equal(toRaw({ key: 'A-1', fields: { timespent: 3600 } }, '').loggedTotal, 3600);

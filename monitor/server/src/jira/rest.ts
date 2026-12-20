@@ -1,5 +1,6 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
 import type { IssueLink, MyWorklog, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import { classify, implementKeyOf } from '../board/board.ts';
 import { DATE_RE, localDate, mondayOnOrBefore } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
@@ -260,6 +261,62 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       // Review sub-tasks outside the sprint are read with or without an active sprint (open ones only without).
       const startDay = s?.startDate?.slice(0, 10);
       await addOutsideReviews(issues, startDay && DATE_RE.test(startDay) ? startDay : null);
+      // Every review sub-task needs its Review parent (with links) in issues; a minimal parent gets its links fetched.
+      const byKey = new Map(issues.map((i) => [i.key, i] as const));
+      const seenParents = new Set<string>();
+      for (const issue of [...issues]) {
+        if (classify(issue) !== 'review' || !issue.parentKey || seenParents.has(issue.parentKey)) continue;
+        const parentKey = issue.parentKey;
+        seenParents.add(parentKey);
+        const existing = byKey.get(parentKey);
+        if (existing) {
+          if (existing.links?.some((l) => /relat/i.test(l.type))) continue;
+          try {
+            const p = await get<JiraIssueJson>(`/rest/api/3/issue/${encodeURIComponent(parentKey)}?fields=issuelinks`);
+            existing.links = linksOf(p.fields?.issuelinks);
+          } catch { /* best-effort: keep the parent without links */ }
+          continue;
+        }
+        try {
+          const p = await get<JiraIssueJson>(`/rest/api/3/issue/${encodeURIComponent(parentKey)}?fields=summary,status,issuetype,parent,issuelinks`);
+          const raw = toRaw(p, root, startField);
+          if (!raw.subtask && REVIEW_TITLE_RE.test(raw.summary)) {
+            issues.push(raw);
+            byKey.set(raw.key, raw);
+          }
+        } catch { /* best-effort: skip an unreadable parent */ }
+      }
+      // Linked implement tasks and their sub-tasks for peer review context; never in issues, so no worklogs are read.
+      const related: RawIssue[] = [];
+      const known = new Set(byKey.keys());
+      const addRelated = (raw: RawIssue): void => {
+        if (known.has(raw.key)) return;
+        known.add(raw.key);
+        related.push(raw);
+      };
+      const implKeys = new Set<string>();
+      for (const issue of issues) {
+        if (classify(issue) !== 'review' || !issue.parentKey) continue;
+        const key = implementKeyOf(issue, byKey.get(issue.parentKey));
+        if (key) implKeys.add(key);
+      }
+      for (const key of implKeys) {
+        if (!known.has(key)) {
+          try {
+            addRelated(toRaw(await get<JiraIssueJson>(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${issueFields(startField)}`), root, startField));
+          } catch { continue; }
+        }
+        try {
+          const jql = encodeURIComponent(`parent = ${key}`);
+          let token: string | undefined;
+          do {
+            const tokenParam = token ? `&nextPageToken=${encodeURIComponent(token)}` : '';
+            const page = await get<JiraSearchPage>(`/rest/api/3/search/jql?jql=${jql}&fields=${issueFields(startField)}&maxResults=100${tokenParam}`);
+            for (const it of page.issues || []) addRelated(toRaw(it, root, startField));
+            token = page.isLast ? undefined : page.nextPageToken;
+          } while (token);
+        } catch { /* best-effort: keep the implement issue without its sub-tasks */ }
+      }
       // One /myself for the whole read, then the worklogs of every issue, four requests at a time.
       const me = issues.length ? await get<{ accountId?: string }>('/rest/api/3/myself') : null;
       if (me) {
@@ -273,7 +330,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
         });
       }
       const sprint: Sprint | null = s ? { name: s.name, start: s.startDate || null, end: s.endDate || null } : null;
-      return { sprint, issues };
+      return { sprint, issues, ...(related.length ? { related } : {}) };
     },
   };
 }

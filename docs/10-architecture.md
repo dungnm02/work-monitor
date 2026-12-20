@@ -183,7 +183,7 @@ sequenceDiagram
 
 - **Hành động là danh sách cố định** trong `runner/actions.ts`: `analyze`, `options`, `design`, `plan`, `implement`, `test-checklist`, `review` (target: design / plan / code; mode: self / peer).
 - **Mỗi hành động có input chính và input dự phòng** (ví dụ `plan` đọc `design.md` và `analysis.md`, dự phòng là `context/`), để agent chỉ đọc đúng cái cần ([09 mục 2.3](09-context-and-versioning.md)).
-- **Peer review đọc đầu vào riêng:** code đọc PR (`diff.patch`, `pr-comments.md`); design đọc trang Confluence qua DocSource (`context/design-page.md`); cả hai kèm `implement-task.md` của task được liên kết ([13 mục 5](13-peer-review.md)).
+- **Peer review đọc đầu vào riêng:** code đọc PR (`diff.patch`, `pr-comments.md`); design đọc trang Confluence qua DocSource (`context/design-page.md`); cả hai kèm `implement-task.md`, dựng từ What/Why/Analyze của sub-task Analyze trong `issues` và `related` của sprint payload (không hiện thành thẻ). Thiếu Analyze thì cảnh báo, không chặn run ([13 mục 5](13-peer-review.md)).
 - **Phiên:** một phiên cho mỗi cặp (task, hành động) với harness có `sessions`. Review luôn chạy phiên mới để khách quan.
 - **Giới hạn:** im lặng quá `RUNNER_SILENT_MIN` thì chỉ cảnh báo; quá `RUNNER_TIMEOUT_MIN` thì dừng cả cây process.
 
@@ -214,10 +214,10 @@ Hook chỉ ghi thêm một dòng rồi thoát ngay, vì agent CLI phải chờ h
 
 | `TRACKER` | Đọc sprint | Log giờ / chuyển trạng thái | Ngữ cảnh task (`agentAccess`) |
 |---|---|---|---|
-| `mock` | `mock/sprint.json` | trong bộ nhớ | `context-files` (giả lập) |
-| `rest` | Jira Cloud REST, token cá nhân | ghi ngay | `context-files` |
-| `script` | lệnh `JIRA_SCRIPT_SPRINT` | ghi ngay qua lệnh | `context-files` khi có `JIRA_SCRIPT_CONTEXT`, ngược lại `none` |
-| `agent` (skill) | agent headless chạy skill Jira (browser) và ghi `TRACKER_AGENT_FILE` | xếp vào outbox, gửi ở lần đồng bộ sau | `none` |
+| `mock` | `mock/sprint.json` (có `related`) | trong bộ nhớ | `context-files` (giả lập) |
+| `rest` | Jira Cloud REST, token cá nhân; thêm `related` (task implement + sub-task) cho review | ghi ngay | `context-files` |
+| `script` | lệnh `JIRA_SCRIPT_SPRINT` (task cha "Review…" kèm `links`, thêm `related`) | ghi ngay qua lệnh | `context-files` khi có `JIRA_SCRIPT_CONTEXT`, ngược lại `none` |
+| `agent` (skill) | agent headless chạy skill Jira (browser) và ghi `TRACKER_AGENT_FILE` (kèm `links` task cha và `related`) | xếp vào outbox, gửi ở lần đồng bộ sau | `none` |
 | `agent` + `TRACKER_AGENT_TOOLS=mcp:<server>` | như `agent`, nhưng agent đi qua MCP server đó | như `agent` | `tools` (grant MCP chỉ đọc) |
 
 `TRACKER_AGENT_HARNESS` là bắt buộc khi `TRACKER=agent`; không còn rơi về `RUNNER_HARNESS`.

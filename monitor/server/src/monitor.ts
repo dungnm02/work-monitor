@@ -76,6 +76,9 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     return (lastState || state()).cards.find((c) => c.key === key);
   }
 
+  // Both lists matter for implement-task context; only jira.issues becomes cards.
+  const contextIssues = () => [...(jira.issues || []), ...(jira.related || [])];
+
   // What a peer code review reads from the sprint besides the PR (docs/13 §5.1 step 4): the review sub-task's
   // What/Why and the linked implement task's Analyze sub-task. Missing parts stay null.
   function implementSectionsOf(issues: RawIssue[], key: string) {
@@ -95,7 +98,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       pr: card?.pr ?? null,
       what: sections?.what || null,
       why: sections?.why || null,
-      implement: card?.implementKey ? implementSectionsOf(issues, card.implementKey) : null,
+      implement: card?.implementKey ? implementSectionsOf(contextIssues(), card.implementKey) : null,
       design: own ? designUrl(own.description, (url) => docs.canRead(url)) : null,
     };
   }
@@ -140,6 +143,7 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     const calib = calibration(board.cards);
     const nowMs = Date.now();
     const queued = pendingTransitionsOf();
+    const combined = contextIssues();
     for (const c of board.cards) {
       // Agent mode: a proposal already waiting in the outbox (same issue, same target) shows as queued, not as a proposal.
       const isQueued = (p: { issue: string; to: string }) => queued.get(p.issue) === p.to;
@@ -152,7 +156,11 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
       c.analyzed = c.docs.some((d) => d.file === 'analysis.md');
       // A failed write for this issue (or one of its phase sub-tasks) is a danger flag on the time chip.
       const mine = failureRows.filter((f) => f.key === c.key || c.parentKey === f.key || (c.phases || []).some((p) => p.key === f.key));
-      if (mine.length) c.flags = [...mine.map((f) => ({ id: `jira-failed:${f.id}`, level: 'danger' as const, text: f.text })), ...(c.flags ?? [])];
+      // A linked implement task with no buildable Analyze sections warns, but the review may still run (not on Done cards).
+      const noContext = c.type === 'review' && c.column !== 'done' && c.implementKey && !implementSectionsOf(combined, c.implementKey)
+        ? [{ id: 'no-implement-context', level: 'warn' as const, text: `Thiếu Analyze của task implement ${c.implementKey}` }]
+        : [];
+      if (mine.length || noContext.length) c.flags = [...mine.map((f) => ({ id: `jira-failed:${f.id}`, level: 'danger' as const, text: f.text })), ...noContext, ...(c.flags ?? [])];
       c.time = timeBadge(c, { today, daysOff, calib });
       c.stall = stallInfo(c, nowMs, config.stallMin);
       c.actions = cardActions(c);
@@ -260,3 +268,12 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
 }
 
 export type Monitor = ReturnType<typeof createMonitor>;
+
+// Peer review warnings: the existing description warnings plus a missing linked implement task's Analyze sections.
+export function reviewRunWarnings(card: Pick<Card, 'key' | 'implementKey'>, peer: { implement?: unknown } | null, warnings: readonly string[] = []): string[] {
+  const out = [...warnings];
+  if (peer && card.implementKey && !peer.implement) {
+    out.push(`⚠ ${card.key} ${ACTIONS.review?.label ?? 'review'}: thiếu Analyze của task implement ${card.implementKey} — không có implement-task.md`);
+  }
+  return out;
+}

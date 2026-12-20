@@ -366,6 +366,10 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     // Extra peer-review inputs (docs/13 §5.1 step 4): the comments already on the PR and the linked implement task.
     if (prInfo) fs.writeFileSync(path.join(work, 'pr-comments.md'), formatPrComments(prComments));
     if (implement) fs.writeFileSync(path.join(work, 'implement-task.md'), formatImplementTask(implement));
+    else {
+      // A stale implement context from an earlier round must not be read by this run's reviewer.
+      try { fs.rmSync(path.join(work, 'implement-task.md'), { force: true }); } catch { /* a locked stale file must not block the run */ }
+    }
     if (designPage) {
       fs.mkdirSync(path.dirname(path.join(work, DESIGN_PAGE_INPUT)), { recursive: true });
       fs.writeFileSync(path.join(work, DESIGN_PAGE_INPUT), formatDesignPage(designPage));

@@ -39,6 +39,24 @@ test('getSprint: links pass through; bad entries and a wrong type are dropped', 
   assert.deepEqual(r.issues.map((i) => i.links), [[{ type: 'Relates', key: 'A-2' }], [], undefined]);
 });
 
+test('getSprint: related passes through and is normalised; bad entries dropped', async () => {
+  const cmd = script(`process.stdout.write(JSON.stringify({ sprint: null, issues: [], related: [
+    { key: 'A-9', summary: 'Implement', oe: 'x', links: [{ type: 'Relates', key: 'A-1' }, { type: 5, key: 'A-2' }, null] },
+    null,
+    { summary: 'no key' }
+  ] }));`);
+  const r = await scriptAdapter({ sprint: cmd }).getSprint();
+  assert.deepEqual(r.related, [{ key: 'A-9', summary: 'Implement', oe: null, links: [{ type: 'Relates', key: 'A-1' }] }]);
+  assert.deepEqual(r.issues, []);
+});
+
+test('getSprint: malformed or empty related is omitted', async () => {
+  for (const related of ['nope', [], [null]]) {
+    const cmd = script(`process.stdout.write(JSON.stringify({ sprint: null, issues: [], related: ${JSON.stringify(related)} }));`);
+    assert.deepEqual(await scriptAdapter({ sprint: cmd }).getSprint(), { sprint: null, issues: [] });
+  }
+});
+
 test('getSprint: sends {} on stdin', async () => {
   const cmd = script(`let s = ''; process.stdin.on('data', (d) => (s += d)); process.stdin.on('end', () => process.stdout.write(JSON.stringify({ sprint: { name: s }, issues: [] })));`);
   const r = await scriptAdapter({ sprint: cmd }).getSprint();

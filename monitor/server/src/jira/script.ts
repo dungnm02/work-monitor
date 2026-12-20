@@ -77,9 +77,10 @@ export function scriptAdapter({ sprint, worklog, transition, context, timeoutMs 
     agentAccess: () => (context ? { via: 'context-files' } : { via: 'none' }),
     async getSprint(): Promise<SprintData> {
       const out = await run(sprint, 'JIRA_SCRIPT_SPRINT', {}, timeoutMs);
-      const data = parseJson(out) as { sprint?: SprintData['sprint']; issues?: unknown } | null;
+      const data = parseJson(out) as { sprint?: SprintData['sprint']; issues?: unknown; related?: unknown } | null;
       if (!data || !Array.isArray(data.issues)) throw new Error('Script sprint trả về sai định dạng');
-      return { sprint: data.sprint || null, issues: normaliseIssues(data.issues) };
+      const related = normaliseIssues(data.related);
+      return { sprint: data.sprint || null, issues: normaliseIssues(data.issues), ...(related.length ? { related } : {}) };
     },
     async logWork(key: string, { minutes, started, comment, remainingMinutes, marker }: WorklogInput) {
       await run(worklog, 'JIRA_SCRIPT_WORKLOG', {

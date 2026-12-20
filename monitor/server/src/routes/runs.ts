@@ -2,6 +2,7 @@
 import { canMove, WIP_COLUMNS, type Card } from '../board/board.ts';
 import { descriptionCheck } from '../board/missing.ts';
 import { ACTIONS, reviewTarget } from '../runner/actions.ts';
+import { reviewRunWarnings } from '../monitor.ts';
 import { KeyBody, RunBody } from '../../../shared/src/api.ts';
 import { postRoute, send, type Route } from '../http/router.ts';
 
@@ -27,15 +28,16 @@ export const runRoutes: Route[] = [
     if (check.blocks.length) return send(res, 400, { ok: false, reason: check.blocks.join(' · ') });
     // A peer review reads its PR link (code) or its Confluence design page (design), and the linked implement task (docs/13 §5).
     const peer = review.mode === 'peer' ? monitor.reviewInputs(card.key) : null;
+    const warnings = reviewRunWarnings(card, peer, check.warnings);
     if (!WIP_COLUMNS.has(card.column)) {
       const checkMove = canMove(board, card.key, 'ai');
       if (!checkMove.ok) return send(res, 409, checkMove);
     }
     const info = await agent.runner.start({
-      key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', ...review, branch: body.branch, warnings: check.warnings,
+      key: card.key, title: card.title, action: body.action, note, session: body.session === 'new' ? 'new' : 'continue', ...review, branch: body.branch, warnings,
       ...(peer ? { pr: peer.pr, review: { what: peer.what, why: peer.why }, implement: peer.implement, designUrl: peer.design } : {}),
     });
-    return send(res, 200, { ok: true, ...info, warnings: check.warnings });
+    return send(res, 200, { ok: true, ...info, warnings });
   }),
   postRoute('/api/open-editor', KeyBody, ({ res, monitor }, body) => {
     const agent = monitor.agentRunner();

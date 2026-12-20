@@ -55,13 +55,24 @@ JIRA_SCRIPT_TRANSITION=powershell -File C:\jira\transition.ps1
       "parentKey": null, "url": "https://jira.example/browse/ABC-101", "description": "plain text, giữ mọi URL",
       "links": [{ "type": "Relates", "key": "ABC-095" }],
       "oe": 28800, "remaining": 10800, "logged": 21600, "loggedTotal": 21600, "due": "2026-12-03", "start": "2026-11-30",
-      "myWorklogs": [{ "started": "2026-12-01T09:00:00.000+0700", "minutes": 30, "comment": "worklog text" }] }
+      "myWorklogs": [{ "started": "2026-12-01T09:00:00.000+0700", "minutes": 30, "comment": "worklog text" }] },
+    { "key": "ABC-110", "summary": "Review ABC-090 Upload avatar", "subtask": false, "statusCategory": "indeterminate",
+      "parentKey": null, "url": "https://jira.example/browse/ABC-110", "description": "plain text, giữ mọi URL",
+      "links": [{ "type": "Relates", "key": "ABC-090" }] }
+  ],
+  "related": [
+    { "key": "ABC-090", "summary": "Implement upload avatar", "subtask": false, "statusCategory": "indeterminate",
+      "parentKey": null, "description": "plain text, giữ mọi URL" },
+    { "key": "ABC-091", "summary": "Analyze upload avatar", "subtask": true, "statusCategory": "done",
+      "parentKey": "ABC-090", "description": "*What needs to be done:* …\n*Why it must be done:* …\n*Analyze:* …" }
   ]
 }
 ```
 
 - Thời gian tính bằng **giây**. Ngày theo dạng `YYYY-MM-DD`. Trường nào không đọc được thì để `null`.
 - `links` (không bắt buộc, mặc định `[]`): mọi liên kết issue của issue đó, cả hai chiều. Mỗi phần tử có `type` là tên loại liên kết trên Jira (ví dụ `Relates`) và `key` là issue còn lại. Phần tử thiếu `type` hoặc `key` bị bỏ; `links` sai kiểu thành `[]`. Monitor không bao giờ lỗi vì `links`.
+- **Task cha "Review…" phải có `links`:** với mỗi sub-task review, script phải trả task cha "Review…" kèm `links` (liên kết relates **đầu tiên** trên chính task cha trỏ tới task implement), kể cả khi sub-task đã nằm trong sprint mà task cha thì không. Sub-task review không cần `links`; board chỉ đọc `links` của task cha.
+- `related` (không bắt buộc, mặc định `[]`): mảng cùng shape với issue, gồm task implement được liên kết và các sub-task pha của nó (Analyze, Design, Implement, Self test). Lấy task implement từ liên kết relates **đầu tiên** trên task cha "Review…", rồi lấy issue đó và các sub-task có `parent = <KEY>` (gợi ý cho Jira Server/DC: JQL `parent = <KEY>`). `related` **không bao giờ thành thẻ**; board chỉ dùng các mục What/Why/Analyze trong description của sub-task Analyze trong `related` (không dùng description của chính task implement) để dựng `implement-task.md` cho review code/design. Thiếu hoặc sai kiểu thì thành `[]`; phần tử sai định dạng bị bỏ giống `issues`. Script hiện có cần thêm `links` trên task cha và `related` có sub-task Analyze mới dựng được `implement-task.md`.
 - `myWorklogs` **không bắt buộc**: worklog của **chính bạn** từ thứ Hai tuần này. `started` giữ nguyên định dạng worklog của Jira (có offset), `minutes` là số phút đã log, `comment` là nội dung worklog **giữ nguyên** (kể cả mã `[wm:...]` nếu có). Không có thì `[]` hoặc bỏ trường. Board trừ các phút này khỏi giờ nháp của ngày tương ứng, nên script nên trả đủ; sai định dạng thì từng worklog bị bỏ.
 - **Sub-task review ngoài sprint:** script cũng trả sub-task review được giao cho bạn nhưng không nằm trong sprint (tên chứa từ "review"): mọi cái chưa Done, cộng những cái đã Done kể từ ngày bắt đầu sprint, cùng task cha nếu tên cha bắt đầu bằng "Review". Thẻ review không có OE, nên chỉ có `remaining`, `logged` và `myWorklogs` (nếu có). Truy vấn gợi ý cho Jira Server/DC (API v2, phân trang `startAt` / `maxResults`; không dùng trường `statusCategoryChangedDate` của Cloud), xem docs/13 §4: `assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND (statusCategory != Done OR resolved >= "<ngày bắt đầu sprint>" OR updated >= "<ngày bắt đầu sprint>")`. Issue đã có trong sprint thì không lặp lại.
 - Không có sprint đang chạy thì trả `{ "sprint": null, "issues": [<sub-task review chưa Done>] }`: `sprint` là `null`, và chỉ các sub-task review còn mở được trả về.

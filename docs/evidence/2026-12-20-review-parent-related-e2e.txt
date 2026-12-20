@@ -1,0 +1,225 @@
+Work Monitor E2E verification - 2026-12-20
+Directory: C:\Users\admin\Documents\Projects\work-monitor
+Git HEAD: b10bf07 fix(monitor): resolve review implement link on the review parent
+
+
+=== COMMAND: npm run e2e ===
+
+> e2e
+> playwright test -c monitor/e2e --grep-invert @perf
+
+node.exe : [WebServer] (node:28940) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([WebServer] (no... env being set.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 55 tests using 1 worker
+
+(node:10152) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 [chromium] ΓÇ║ monitor\e2e\agents.spec.ts:19:1 ΓÇ║ agents: a model change is saved and still there after reload (1.4s)
+  ok  2 [chromium] ΓÇ║ monitor\e2e\agents.spec.ts:47:1 ΓÇ║ skill editor: locked Report status is read-only and cancel leaves the skill alone (946ms)
+  ok  3 [chromium] ΓÇ║ monitor\e2e\board.spec.ts:3:1 ΓÇ║ old board renders the mock sprint (145ms)
+  ok  4 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:25:1 ΓÇ║ header: sprint, WIP, connection and ≡ƒöö are there; Γå╗ reloads and answers with a toast (269ms)
+  ok  5 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:36:1 ΓÇ║ ΓÜÖ Agents: harness, model and Bß║¡t per agent; a switch goes off and on again (656ms)
+  ok  6 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:55:1 ΓÇ║ ≡ƒôï B├ío c├ío opens the report; ΓÅ│ Tiß║┐n tr├¼nh lists finished work and clears it (728ms)
+  ok  7 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:77:1 ΓÇ║ card: phase strip, step label, time badge, cached context and Γ£ª doc render on ABC-101 (562ms)
+  ok  8 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:92:1 ΓÇ║ card: Γû╢ suggested action asks for a note and Huß╗╖ starts nothing; Γï» menu groups by agent (331ms)
+  ok  9 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:105:1 ΓÇ║ card: ≡ƒöÇ Diff renders on the card with a worktree, ≡ƒô¥ Editor only in the drawer; ΓÅ▒ Giß╗¥ opens the worklog form (1.5s)
+  ok 10 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:124:1 ΓÇ║ transition: ABC-101 proposal opens the confirm dialog; closing it writes nothing (592ms)
+  ok 11 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:135:1 ΓÇ║ days off: five MonΓÇôFri boxes of the week (238ms)
+  ok 12 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:145:1 ΓÇ║ security: POST needs the token and a local Origin; no third-party requests from the page (285ms)
+  ok 13 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:170:1 ΓÇ║ security: the board does not answer on a non-loopback address (4.2s)
+  ok 14 [chromium] ΓÇ║ monitor\e2e\context.spec.ts:13:1 ΓÇ║ the context shows as ≡ƒôÿ docs, and the page the doc source cannot read as ΓÜá (572ms)
+  ok 15 [chromium] ΓÇ║ monitor\e2e\context.spec.ts:23:1 ΓÇ║ a context page opens in the doc dialog with its text and a mermaid diagram (579ms)
+  ok 16 [chromium] ΓÇ║ monitor\e2e\context.spec.ts:31:1 ΓÇ║ Γå╗ T├ái liß╗çu in the drawer fetches again and the docs are still there afterwards (799ms)
+  ok 17 [chromium] ΓÇ║ monitor\e2e\diff.spec.ts:5:3 ΓÇ║ ≡ƒöÇ Diff dialog ΓÇ║ source files open, the lockfile collapses, and the layout choice is kept across opens (700ms)
+  ok 18 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:16:1 ΓÇ║ a 200 KB doc shows its content in the dialog (919ms)
+  ok 19 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:21:1 ΓÇ║ doc, close, another doc, fast: always the right doc (3.1s)
+  ok 20 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:36:1 ΓÇ║ a doc with a mermaid block draws an SVG diagram (914ms)
+  ok 21 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:41:1 ΓÇ║ a readable doc shows the four alerts, a reading chip, highlighted code and closed details (1.2s)
+  ok 22 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:59:1 ΓÇ║ a doc opens wide with a table of contents, and stays wide after reload (1.8s)
+  ok 23 [chromium] ΓÇ║ monitor\e2e\drawer.spec.ts:12:1 ΓÇ║ a card title opens the drawer on Tß╗òng quan; Giß╗¥ shows the worklog form; ─É├│ng closes it (1.1s)
+  ok 24 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:26:1 ΓÇ║ report, Esc at once, report again: the text and the copy title show (x10) (1.4s)
+  ok 25 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:40:1 ΓÇ║ report closed during a slow clipboard, then reopened: the new copy result is the one shown (x5) (7.6s)
+  ok 26 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:61:1 ΓÇ║ doc, Esc at once, then report: the report shows and the doc is gone (x10) (3.2s)
+  ok 27 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:75:1 ΓÇ║ report, then doc while the clipboard is slow: the doc stays and the late copy changes nothing (x5) (8.3s)
+  ok 28 [chromium] ΓÇ║ monitor\e2e\needs-you.spec.ts:5:1 ΓÇ║ Cß║ºn bß║ín lists what needs you, and an action opens its dialog (214ms)
+  ok 29 [chromium] ΓÇ║ monitor\e2e\next-board.spec.ts:18:1 ΓÇ║ the new board at / shows the same sprint and cards as /legacy (339ms)
+  ok 30 [chromium] ΓÇ║ monitor\e2e\next-board.spec.ts:33:1 ΓÇ║ /assets 404s path traversal (8ms)
+  ok 31 [chromium] ΓÇ║ monitor\e2e\next-board.spec.ts:46:1 ΓÇ║ /next/ redirects to the new board at / (114ms)
+  ok 32 [chromium] ΓÇ║ monitor\e2e\outbox.spec.ts:5:1 ΓÇ║ outbox failures: banner list, card flag, Thß╗¡ lß║íi and Bß╗Å qua (336ms)
+  ok 33 [chromium] ΓÇ║ monitor\e2e\palette.spec.ts:9:1 ΓÇ║ Ctrl+K opens the palette, a typed card key shows it, Enter on Log giß╗¥ opens the worklog dialog (1.1s)
+  ok 34 [chromium] ΓÇ║ monitor\e2e\progress.spec.ts:10:1 ΓÇ║ a failed run shows its reason on the card and in the Tiß║┐n ─æß╗Ö tab (599ms)
+  ok 35 [chromium] ΓÇ║ monitor\e2e\review-flow.spec.ts:5:3 ΓÇ║ review card ΓÇ║ shows only the review action, and a code review shows its PR instead of a branch (395ms)
+  ok 36 [chromium] ΓÇ║ monitor\e2e\review-flow.spec.ts:26:3 ΓÇ║ review card ΓÇ║ a code review missing its PR cannot run and lists the field in the drawer (557ms)
+  ok 37 [chromium] ΓÇ║ monitor\e2e\review-flow.spec.ts:48:3 ΓÇ║ review card ΓÇ║ a peer-review patch opens from the drawer Diff tab (600ms)
+  ok 38 [chromium] ΓÇ║ monitor\e2e\review-tabs.spec.ts:22:1 ΓÇ║ the review drawer lists Tour and Comment after Diff (244ms)
+  ok 39 [chromium] ΓÇ║ monitor\e2e\review-tabs.spec.ts:28:1 ΓÇ║ Tour: groups in order, ─É├ú hiß╗âu survives a reload, N├óng l├¬n ≡ƒö┤ toggles a green hunk (1.8s)
+  ok 40 [chromium] ΓÇ║ monitor\e2e\review-tabs.spec.ts:59:1 ΓÇ║ Comment: Review m├╣ hides the findings until Mß╗ƒ kß║┐t quß║ú AI; a row unticks and marks Sai with a reason (1.3s)
+  ok 41 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:8:3 ΓÇ║ run actions ΓÇ║ Γï» Chß║íy agent asks for a note, starts the run, and the activity panel lists it (1.2s)
+  ok 42 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:29:3 ΓÇ║ run actions ΓÇ║ a refused run shows the server reason in the panel, and Thß╗¡ lß║íi sends it again (375ms)
+  ok 43 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:44:3 ΓÇ║ run actions ΓÇ║ Huß╗╖ in the note dialog starts nothing (340ms)
+  ok 44 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:58:3 ΓÇ║ run actions ΓÇ║ ≡ƒô¥ Editor opens the worktree and the panel records it (615ms)
+  ok 45 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:72:3 ΓÇ║ run actions ΓÇ║ ≡ƒöö can be pressed without a page error (227ms)
+  ok 46 [chromium] ΓÇ║ monitor\e2e\runner-fixture.spec.ts:4:1 ΓÇ║ runner fixture: runner enabled, ABC-102 has a worktree diff with the lockfile (65ms)
+  ok 47 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:15:1 ΓÇ║ ABC-101 proposes two sub-task changes: confirm sends both and shows each result (733ms)
+  ok 48 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:50:1 ΓÇ║ a drag that starts in the run note does not move ABC-101 (679ms)
+  ok 49 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:82:1 ΓÇ║ a menu move puts keyboard focus back on the moved card (345ms)
+  ok 50 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:102:1 ΓÇ║ marking ABC-101 waiting shows its chip and frees a WIP slot; Hß║┐t chß╗¥ clears it (575ms)
+  ok 51 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:134:1 ΓÇ║ a days-off box is saved and still ticked after a reload; it is put back afterwards (456ms)
+  ok 52 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:162:1 ΓÇ║ starting Ph├ón t├¡ch on ABC-105 proposes Analyze and the parent In Progress; confirm sends both (1.6s)
+  ok 53 [chromium] ΓÇ║ monitor\e2e\worklog.spec.ts:32:1 ΓÇ║ log 1.5 h on ABC-101: success toast, and the worklog event is recorded (1.2s)
+  ok 54 [chromium] ΓÇ║ monitor\e2e\worklog.spec.ts:43:1 ΓÇ║ double click on Log sends one request to Jira (1.2s)
+  ok 55 [chromium] ΓÇ║ monitor\e2e\worklog.spec.ts:58:1 ΓÇ║ more than 1.5 ├ù OE of the target shows the warning before Log (1.1s)
+
+  55 passed (1.1m)
+=== EXIT CODE (npm run e2e): 0 ===
+
+=== COMMAND: npm run demo:check ===
+
+> demo:check
+> playwright test -c monitor/demo
+
+node.exe : [WebServer] (node:4048) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([WebServer] (no... env being set.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:7488) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (node:20968) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 8 tests using 1 worker
+
+(node:5204) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:21:1 ΓÇ║ doc wide + TOC (1.0s)
+  ok 2 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:50:1 ΓÇ║ zoom (1.9s)
+  ok 3 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:84:1 ΓÇ║ doc history: versions, diff and stale chip (2.0s)
+  ok 4 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:124:1 ΓÇ║ diff ignore (832ms)
+  ok 5 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:139:1 ΓÇ║ review patch (732ms)
+  x  6 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:152:1 ΓÇ║ PR branch suggestions (5.3s)
+(node:4164) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 7 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:182:1 ΓÇ║ agents UI (1.4s)
+  ok 8 [chromium] ΓÇ║ monitor\demo\ui.spec.ts:216:1 ΓÇ║ review design card (688ms)
+
+
+  1) [chromium] ΓÇ║ monitor\demo\ui.spec.ts:152:1 ΓÇ║ PR branch suggestions ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  getByRole('group', { name: 'Chuyß╗ân sang' }).getByRole('menuitem')
+    Expected: 5
+    Received: 4
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveCount" getByRole('group', { name: 'Chuyß╗ân sang' }).getByRole('menuitem') with timeout 5000ms
+      - waiting for getByRole('group', { name: 'Chuyß╗ân sang' }).getByRole('menuitem')
+        14 ├ù locator resolved to 4 elements
+           - unexpected value "4"
+
+
+      155 |   await expect(card).toBeVisible();
+      156 |   await card.getByRole('button', { name: /Chß║íy agent/ }).click();
+    > 157 |   await expect(page.getByRole('group', { name: 'Chuyß╗ân sang' }).getByRole('menuitem')).toHaveCount(5);
+          |                                                                                        ^
+      158 |   await expect(page.getByRole('menuitem')).toHaveCount(6);
+      159 |   await page.getByRole('menuitem').first().click();
+      160 |
+        at C:\Users\admin\Documents\Projects\work-monitor\monitor\demo\ui.spec.ts:157:88
+
+    Error Context: monitor\demo\.tmp\test-results\ui-PR-branch-suggestions-chromium\error-context.md
+
+  1 failed
+    [chromium] ΓÇ║ monitor\demo\ui.spec.ts:152:1 ΓÇ║ PR branch suggestions ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+  7 passed (18.0s)
+=== EXIT CODE (npm run demo:check): 1 ===
+
+=== RERUN COMMAND: npm run e2e ===
+
+> e2e
+> playwright test -c monitor/e2e --grep-invert @perf
+
+node.exe : [WebServer] (node:27232) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([WebServer] (no... env being set.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 55 tests using 1 worker
+
+(node:8184) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok  1 [chromium] ΓÇ║ monitor\e2e\agents.spec.ts:19:1 ΓÇ║ agents: a model change is saved and still there after reload (1.1s)
+  ok  2 [chromium] ΓÇ║ monitor\e2e\agents.spec.ts:47:1 ΓÇ║ skill editor: locked Report status is read-only and cancel leaves the skill alone (975ms)
+  ok  3 [chromium] ΓÇ║ monitor\e2e\board.spec.ts:3:1 ΓÇ║ old board renders the mock sprint (145ms)
+  ok  4 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:25:1 ΓÇ║ header: sprint, WIP, connection and ≡ƒöö are there; Γå╗ reloads and answers with a toast (283ms)
+  ok  5 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:36:1 ΓÇ║ ΓÜÖ Agents: harness, model and Bß║¡t per agent; a switch goes off and on again (658ms)
+  ok  6 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:55:1 ΓÇ║ ≡ƒôï B├ío c├ío opens the report; ΓÅ│ Tiß║┐n tr├¼nh lists finished work and clears it (711ms)
+  ok  7 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:77:1 ΓÇ║ card: phase strip, step label, time badge, cached context and Γ£ª doc render on ABC-101 (574ms)
+  ok  8 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:92:1 ΓÇ║ card: Γû╢ suggested action asks for a note and Huß╗╖ starts nothing; Γï» menu groups by agent (366ms)
+  ok  9 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:105:1 ΓÇ║ card: ≡ƒöÇ Diff renders on the card with a worktree, ≡ƒô¥ Editor only in the drawer; ΓÅ▒ Giß╗¥ opens the worklog form (1.4s)
+  ok 10 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:124:1 ΓÇ║ transition: ABC-101 proposal opens the confirm dialog; closing it writes nothing (596ms)
+  ok 11 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:135:1 ΓÇ║ days off: five MonΓÇôFri boxes of the week (237ms)
+  ok 12 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:145:1 ΓÇ║ security: POST needs the token and a local Origin; no third-party requests from the page (297ms)
+  ok 13 [chromium] ΓÇ║ monitor\e2e\checklist.spec.ts:170:1 ΓÇ║ security: the board does not answer on a non-loopback address (4.3s)
+  ok 14 [chromium] ΓÇ║ monitor\e2e\context.spec.ts:13:1 ΓÇ║ the context shows as ≡ƒôÿ docs, and the page the doc source cannot read as ΓÜá (570ms)
+  ok 15 [chromium] ΓÇ║ monitor\e2e\context.spec.ts:23:1 ΓÇ║ a context page opens in the doc dialog with its text and a mermaid diagram (576ms)
+  ok 16 [chromium] ΓÇ║ monitor\e2e\context.spec.ts:31:1 ΓÇ║ Γå╗ T├ái liß╗çu in the drawer fetches again and the docs are still there afterwards (579ms)
+  ok 17 [chromium] ΓÇ║ monitor\e2e\diff.spec.ts:5:3 ΓÇ║ ≡ƒöÇ Diff dialog ΓÇ║ source files open, the lockfile collapses, and the layout choice is kept across opens (752ms)
+  ok 18 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:16:1 ΓÇ║ a 200 KB doc shows its content in the dialog (927ms)
+  ok 19 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:21:1 ΓÇ║ doc, close, another doc, fast: always the right doc (3.1s)
+  ok 20 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:36:1 ΓÇ║ a doc with a mermaid block draws an SVG diagram (938ms)
+  ok 21 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:41:1 ΓÇ║ a readable doc shows the four alerts, a reading chip, highlighted code and closed details (1.3s)
+  ok 22 [chromium] ΓÇ║ monitor\e2e\doc.spec.ts:59:1 ΓÇ║ a doc opens wide with a table of contents, and stays wide after reload (1.8s)
+  ok 23 [chromium] ΓÇ║ monitor\e2e\drawer.spec.ts:12:1 ΓÇ║ a card title opens the drawer on Tß╗òng quan; Giß╗¥ shows the worklog form; ─É├│ng closes it (1.1s)
+  ok 24 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:26:1 ΓÇ║ report, Esc at once, report again: the text and the copy title show (x10) (1.4s)
+  ok 25 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:40:1 ΓÇ║ report closed during a slow clipboard, then reopened: the new copy result is the one shown (x5) (8.1s)
+  ok 26 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:61:1 ΓÇ║ doc, Esc at once, then report: the report shows and the doc is gone (x10) (3.2s)
+  ok 27 [chromium] ΓÇ║ monitor\e2e\log-report.spec.ts:75:1 ΓÇ║ report, then doc while the clipboard is slow: the doc stays and the late copy changes nothing (x5) (8.4s)
+  ok 28 [chromium] ΓÇ║ monitor\e2e\needs-you.spec.ts:5:1 ΓÇ║ Cß║ºn bß║ín lists what needs you, and an action opens its dialog (246ms)
+  ok 29 [chromium] ΓÇ║ monitor\e2e\next-board.spec.ts:18:1 ΓÇ║ the new board at / shows the same sprint and cards as /legacy (321ms)
+  ok 30 [chromium] ΓÇ║ monitor\e2e\next-board.spec.ts:33:1 ΓÇ║ /assets 404s path traversal (8ms)
+  ok 31 [chromium] ΓÇ║ monitor\e2e\next-board.spec.ts:46:1 ΓÇ║ /next/ redirects to the new board at / (110ms)
+  ok 32 [chromium] ΓÇ║ monitor\e2e\outbox.spec.ts:5:1 ΓÇ║ outbox failures: banner list, card flag, Thß╗¡ lß║íi and Bß╗Å qua (378ms)
+  ok 33 [chromium] ΓÇ║ monitor\e2e\palette.spec.ts:9:1 ΓÇ║ Ctrl+K opens the palette, a typed card key shows it, Enter on Log giß╗¥ opens the worklog dialog (1.0s)
+  ok 34 [chromium] ΓÇ║ monitor\e2e\progress.spec.ts:10:1 ΓÇ║ a failed run shows its reason on the card and in the Tiß║┐n ─æß╗Ö tab (583ms)
+  ok 35 [chromium] ΓÇ║ monitor\e2e\review-flow.spec.ts:5:3 ΓÇ║ review card ΓÇ║ shows only the review action, and a code review shows its PR instead of a branch (362ms)
+  ok 36 [chromium] ΓÇ║ monitor\e2e\review-flow.spec.ts:26:3 ΓÇ║ review card ΓÇ║ a code review missing its PR cannot run and lists the field in the drawer (542ms)
+  ok 37 [chromium] ΓÇ║ monitor\e2e\review-flow.spec.ts:48:3 ΓÇ║ review card ΓÇ║ a peer-review patch opens from the drawer Diff tab (603ms)
+  ok 38 [chromium] ΓÇ║ monitor\e2e\review-tabs.spec.ts:22:1 ΓÇ║ the review drawer lists Tour and Comment after Diff (252ms)
+  ok 39 [chromium] ΓÇ║ monitor\e2e\review-tabs.spec.ts:28:1 ΓÇ║ Tour: groups in order, ─É├ú hiß╗âu survives a reload, N├óng l├¬n ≡ƒö┤ toggles a green hunk (1.8s)
+  ok 40 [chromium] ΓÇ║ monitor\e2e\review-tabs.spec.ts:59:1 ΓÇ║ Comment: Review m├╣ hides the findings until Mß╗ƒ kß║┐t quß║ú AI; a row unticks and marks Sai with a reason (1.3s)
+  ok 41 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:8:3 ΓÇ║ run actions ΓÇ║ Γï» Chß║íy agent asks for a note, starts the run, and the activity panel lists it (1.2s)
+  ok 42 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:29:3 ΓÇ║ run actions ΓÇ║ a refused run shows the server reason in the panel, and Thß╗¡ lß║íi sends it again (362ms)
+  ok 43 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:44:3 ΓÇ║ run actions ΓÇ║ Huß╗╖ in the note dialog starts nothing (324ms)
+  ok 44 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:58:3 ΓÇ║ run actions ΓÇ║ ≡ƒô¥ Editor opens the worktree and the panel records it (602ms)
+  ok 45 [chromium] ΓÇ║ monitor\e2e\run.spec.ts:72:3 ΓÇ║ run actions ΓÇ║ ≡ƒöö can be pressed without a page error (203ms)
+  ok 46 [chromium] ΓÇ║ monitor\e2e\runner-fixture.spec.ts:4:1 ΓÇ║ runner fixture: runner enabled, ABC-102 has a worktree diff with the lockfile (57ms)
+  ok 47 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:15:1 ΓÇ║ ABC-101 proposes two sub-task changes: confirm sends both and shows each result (711ms)
+  ok 48 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:50:1 ΓÇ║ a drag that starts in the run note does not move ABC-101 (678ms)
+  ok 49 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:82:1 ΓÇ║ a menu move puts keyboard focus back on the moved card (344ms)
+  ok 50 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:102:1 ΓÇ║ marking ABC-101 waiting shows its chip and frees a WIP slot; Hß║┐t chß╗¥ clears it (547ms)
+  ok 51 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:134:1 ΓÇ║ a days-off box is saved and still ticked after a reload; it is put back afterwards (436ms)
+  ok 52 [chromium] ΓÇ║ monitor\e2e\transition-move.spec.ts:162:1 ΓÇ║ starting Ph├ón t├¡ch on ABC-105 proposes Analyze and the parent In Progress; confirm sends both (1.7s)
+  ok 53 [chromium] ΓÇ║ monitor\e2e\worklog.spec.ts:32:1 ΓÇ║ log 1.5 h on ABC-101: success toast, and the worklog event is recorded (1.2s)
+  ok 54 [chromium] ΓÇ║ monitor\e2e\worklog.spec.ts:43:1 ΓÇ║ double click on Log sends one request to Jira (1.2s)
+  ok 55 [chromium] ΓÇ║ monitor\e2e\worklog.spec.ts:58:1 ΓÇ║ more than 1.5 ├ù OE of the target shows the warning before Log (1.1s)
+
+  55 passed (1.1m)
+
+=== EXIT CODE (npm run e2e rerun): 0 ===
