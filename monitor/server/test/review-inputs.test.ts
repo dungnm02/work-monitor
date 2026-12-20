@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createMonitor, reviewRunWarnings } from '../src/monitor.ts';
-import { ACTIONS } from '../src/runner/actions.ts';
 import type { Config } from '../src/config.ts';
 import type { JiraAdapter, SprintData } from '../src/jira/index.ts';
 import type { RawIssue } from '../src/board/board.ts';
@@ -155,15 +154,7 @@ test('reviewRunWarnings appends the missing implement warning for peer reviews o
   assert.deepEqual(reviewRunWarnings({ key: 'RV-21', implementKey: 'IMPL-3' }, null, base), base, 'non-peer runs keep warnings');
   assert.deepEqual(reviewRunWarnings({ key: 'RV-31', implementKey: null }, { implement: null }, base), base, 'no link keeps warnings');
 
-  const reviewAction = ACTIONS.review;
-  assert.ok(reviewAction);
-  const originalLabel = reviewAction.label;
-  reviewAction.label = 'Soát';
-  try {
-    assert.deepEqual(reviewRunWarnings({ key: 'RV-21', implementKey: 'IMPL-3' }, { implement: null }, []), [
-      '⚠ RV-21 Soát: thiếu Analyze của task implement IMPL-3 — không có implement-task.md',
-    ]);
-  } finally {
-    reviewAction.label = originalLabel;
-  }
+  assert.deepEqual(reviewRunWarnings({ key: 'RV-21', implementKey: 'IMPL-3' }, { implement: null }, [], 'Soát'), [
+    '⚠ RV-21 Soát: thiếu Analyze của task implement IMPL-3 — không có implement-task.md',
+  ]);
 });

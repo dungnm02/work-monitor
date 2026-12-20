@@ -395,6 +395,40 @@ test('rest getSprint: no active sprint still returns related from a review paren
   assert.deepEqual(res.related!.map((i) => i.key), ['ABC-9', 'ABC-901']);
 });
 
+test('rest getSprint: custom classify opts decide review/parent matching; parent links populate related', async () => {
+  const subWithParent = reviewSub('ABC-300', { key: 'CR-310', summary: 'CR Soát A — ABC-9', cat: 'new' });
+  const subNoParentFields = {
+    key: 'ABC-301',
+    fields: {
+      summary: 'Soát mã — ABC-301',
+      issuetype: { subtask: true },
+      status: { statusCategory: { key: 'new' } },
+      parent: { key: 'CR-320' },
+    },
+  };
+  subWithParent.fields.summary = 'Soát mã — ABC-300';
+  const parentLinks = { key: 'CR-310', fields: { issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-9' } }] } };
+  const fullParent = { key: 'CR-320', fields: { summary: 'CR Soát B — ABC-8', issuetype: { subtask: false }, status: { statusCategory: { key: 'new' } }, issuelinks: [{ type: { name: 'Relates' }, outwardIssue: { key: 'ABC-8' } }] } };
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [{ id: 7, name: 'S' }] })],
+    [/\/sprint\/7\/issue/, () => ({ total: 0, issues: [] })],
+    [/\/search\/jql/, (url) => (/jql=parent%20%3D%20ABC-(8|9)/.test(url) ? { issues: [], isLast: true } : { issues: [subWithParent, subNoParentFields], isLast: true })],
+    [/\/rest\/api\/3\/issue\/CR-310\?fields=issuelinks/, () => parentLinks],
+    [/\/rest\/api\/3\/issue\/CR-320\?fields=summary,status,issuetype,parent,issuelinks/, () => fullParent],
+    [/\/rest\/api\/3\/issue\/ABC-(8|9)\?fields=/, (url) => ({ key: url.includes('ABC-8') ? 'ABC-8' : 'ABC-9', fields: { summary: 'Implement feature', issuetype: { subtask: false }, status: { statusCategory: { key: 'indeterminate' } } } })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const classifyOpts = { reviewRegex: /soát/i, parentReviewRegex: /^CR/i, excludeRegex: /fix/i };
+  const res = await restAdapter({ ...cfg, classify: classifyOpts }).getSprint();
+  assert.deepEqual(res.issues.map((i) => i.key).sort(), ['ABC-300', 'ABC-301', 'CR-310', 'CR-320']);
+  assert.deepEqual(res.issues.find((i) => i.key === 'CR-310')!.links, [{ type: 'Relates', key: 'ABC-9' }]);
+  assert.deepEqual(res.issues.find((i) => i.key === 'CR-320')!.links, [{ type: 'Relates', key: 'ABC-8' }]);
+  assert.deepEqual(res.related!.map((i) => i.key).sort(), ['ABC-8', 'ABC-9']);
+  assert.ok(calls.some((c) => c.url.includes('/issue/CR-310?fields=issuelinks')));
+  assert.ok(calls.some((c) => c.url.includes('/issue/CR-320?fields=')));
+});
+
 test('toRaw: loggedTotal = aggregatetimespent (incl. subtasks), else timespent (WM-20)', () => {
   assert.equal(toRaw({ key: 'A-1', fields: { timespent: 0, aggregatetimespent: 7200 } }, '').loggedTotal, 7200);
   assert.equal(toRaw({ key: 'A-1', fields: { timespent: 3600 } }, '').loggedTotal, 3600);

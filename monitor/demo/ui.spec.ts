@@ -154,7 +154,7 @@ test('PR branch suggestions', async ({ page }) => {
   const card = page.locator('article[data-key="ABC-112"]');
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: /Chạy agent/ }).click();
-  await expect(page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem')).toHaveCount(5);
+  await expect(page.getByRole('group', { name: 'Chuyển sang' }).getByRole('menuitem')).toHaveCount(4);
   await expect(page.getByRole('menuitem')).toHaveCount(6);
   await page.getByRole('menuitem').first().click();
 

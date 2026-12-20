@@ -103,6 +103,7 @@ export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void; 
         startField: cfg.startField,
         doneStatuses: cfg.doneStatuses,
         progressStatuses: cfg.progressStatuses,
+        classify: cfg.classify,
       });
     case 'mock':
       return mockAdapter(cfg.file, undefined, cfg.failures);

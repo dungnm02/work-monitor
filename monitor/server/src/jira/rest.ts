@@ -1,5 +1,5 @@
 // Jira REST adapter (Jira Cloud REST + Agile API). Both shapes: see jira/index.ts and board.classify for the raw issue.
-import type { IssueLink, MyWorklog, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
+import type { ClassifyOpts, IssueLink, MyWorklog, RawIssue, Sprint, StatusCategory } from '../board/board.ts';
 import { classify, implementKeyOf } from '../board/board.ts';
 import { DATE_RE, localDate, mondayOnOrBefore } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
@@ -16,6 +16,8 @@ export interface RestConfig {
   // Target status names for a transition, first = preferred.
   doneStatuses?: string[];
   progressStatuses?: string[];
+  // Review / parent / exclude rules and phases; defaults match the board's when absent.
+  classify?: ClassifyOpts;
 }
 
 // The Jira JSON this adapter reads (only the fields it asks for).
@@ -89,10 +91,10 @@ const issueFields = (startField: string): string =>
 
 // The "Review…" parent of a review sub-task as a minimal raw issue (a container: the board does not show it as a card).
 // Null when the search result lacks the parent's key, title or status category, or the title is not "Review…".
-function reviewParentOf(parent: JiraParentJson | undefined, root: string): RawIssue | null {
+function reviewParentOf(parent: JiraParentJson | undefined, root: string, parentReviewRegex = REVIEW_TITLE_RE): RawIssue | null {
   const f = parent?.fields;
   const category = f?.status?.statusCategory?.key;
-  if (!parent?.key || !f?.summary || !category || !REVIEW_TITLE_RE.test(f.summary)) return null;
+  if (!parent?.key || !f?.summary || !category || !parentReviewRegex.test(f.summary)) return null;
   return {
     key: parent.key,
     summary: f.summary,
@@ -129,11 +131,12 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) 
 
 // Jira Cloud REST, auth = account email + personal API token.
 // UNVERIFIED against the company Jira: endpoints follow the public Jira Cloud Agile API docs.
-export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015', doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: RestConfig): JiraAdapter {
+export function restAdapter({ base, email, token, boardId, startField = 'customfield_10015', doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES, classify: classifyOpts }: RestConfig): JiraAdapter {
   for (const [k, v] of Object.entries({ JIRA_BASE_URL: base, JIRA_EMAIL: email, JIRA_TOKEN: token, JIRA_BOARD_ID: boardId })) {
     if (!v) throw new Error(`Thiếu biến môi trường ${k}`);
   }
   const root = String(base).replace(/\/$/, '');
+  const parentReviewRegex = classifyOpts?.parentReviewRegex || REVIEW_TITLE_RE;
   const headers = { Authorization: 'Basic ' + Buffer.from(`${email}:${token}`).toString('base64'), Accept: 'application/json' };
   const get = async <T>(url: string): Promise<T> => {
     const res = await fetch(root + url, { headers });
@@ -185,7 +188,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       const page = await get<JiraSearchPage>(`/rest/api/3/search/jql?jql=${jql}&fields=${issueFields(startField)}&maxResults=100${tokenParam}`);
       for (const it of page.issues || []) {
         add(toRaw(it, root, startField));
-        const parent = reviewParentOf(it.fields?.parent, root);
+        const parent = reviewParentOf(it.fields?.parent, root, parentReviewRegex);
         if (parent) add(parent);
       }
       token = page.isLast ? undefined : page.nextPageToken;
@@ -265,7 +268,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       const byKey = new Map(issues.map((i) => [i.key, i] as const));
       const seenParents = new Set<string>();
       for (const issue of [...issues]) {
-        if (classify(issue) !== 'review' || !issue.parentKey || seenParents.has(issue.parentKey)) continue;
+        if (classify(issue, classifyOpts) !== 'review' || !issue.parentKey || seenParents.has(issue.parentKey)) continue;
         const parentKey = issue.parentKey;
         seenParents.add(parentKey);
         const existing = byKey.get(parentKey);
@@ -280,7 +283,7 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
         try {
           const p = await get<JiraIssueJson>(`/rest/api/3/issue/${encodeURIComponent(parentKey)}?fields=summary,status,issuetype,parent,issuelinks`);
           const raw = toRaw(p, root, startField);
-          if (!raw.subtask && REVIEW_TITLE_RE.test(raw.summary)) {
+          if (!raw.subtask && parentReviewRegex.test(raw.summary)) {
             issues.push(raw);
             byKey.set(raw.key, raw);
           }
@@ -296,8 +299,8 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       };
       const implKeys = new Set<string>();
       for (const issue of issues) {
-        if (classify(issue) !== 'review' || !issue.parentKey) continue;
-        const key = implementKeyOf(issue, byKey.get(issue.parentKey));
+        if (classify(issue, classifyOpts) !== 'review' || !issue.parentKey) continue;
+        const key = implementKeyOf(issue, byKey.get(issue.parentKey), classifyOpts);
         if (key) implKeys.add(key);
       }
       for (const key of implKeys) {

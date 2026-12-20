@@ -29,7 +29,7 @@ export const DEFAULT_PROGRESS_STATUSES = ['In Progress'];
 export type JiraConfig =
   | { kind: 'agent'; file: string; harness: string; skill: string | null; skillDir: string | null; tools: string[]; mcp: McpConfig | null; doneStatuses: string[]; progressStatuses: string[] }
   | { kind: 'script'; sprint?: string; worklog?: string; transition?: string; context?: string; timeoutMs: number }
-  | { kind: 'rest'; base?: string; email?: string; token?: string; boardId?: string; startField?: string; doneStatuses: string[]; progressStatuses: string[] }
+  | { kind: 'rest'; base?: string; email?: string; token?: string; boardId?: string; startField?: string; doneStatuses: string[]; progressStatuses: string[]; classify: ClassifyOpts }
   | { kind: 'mock'; file?: string; failures?: string };
 
 // The documentation source to build: DOCS picks the kind; Confluence falls back to the Jira site by default.
@@ -83,6 +83,16 @@ function phasesFromEnv(raw: string | undefined) {
     console.warn(`JIRA_PHASES ignored, using defaults: ${e instanceof Error ? e.message : String(e)}`);
     return undefined;
   }
+}
+
+// Review sub-task / Review parent / excluded-sub-task rules, plus the phase list (JIRA_PHASES).
+function classifyFromEnv(env: NodeJS.ProcessEnv = process.env): ClassifyOpts {
+  return {
+    reviewRegex: new RegExp(env.JIRA_REVIEW_REGEX || '\\breview\\b', 'i'),
+    parentReviewRegex: new RegExp(env.JIRA_PARENT_REVIEW_REGEX || '^review', 'i'),
+    excludeRegex: new RegExp(env.JIRA_EXCLUDE_REGEX || 'fix', 'i'),
+    phases: phasesFromEnv(env.JIRA_PHASES),
+  };
 }
 
 // Seconds from the env -> ms. A value that is not a positive number (NaN, 0, negative) means the 60 s default.
@@ -149,6 +159,7 @@ export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraCon
       startField: env.JIRA_START_FIELD || undefined,
       doneStatuses: statusNames(env.JIRA_DONE_STATUSES, DEFAULT_DONE_STATUSES),
       progressStatuses: statusNames(env.JIRA_PROGRESS_STATUSES, DEFAULT_PROGRESS_STATUSES),
+      classify: classifyFromEnv(env),
     };
   }
   if (kind !== 'mock') {
@@ -247,12 +258,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     wip: { limit: Number(env.WIP_LIMIT || 2), reviewLimit: Number(env.WIP_REVIEW_LIMIT || 1) },
     // Minutes an interactive AI session may stay without a new message before the card warns (warning only).
     stallMin: Number(env.WATCH_STALL_MIN) > 0 ? Number(env.WATCH_STALL_MIN) : 20,
-    classify: {
-      reviewRegex: new RegExp(env.JIRA_REVIEW_REGEX || '\\breview\\b', 'i'),
-      parentReviewRegex: new RegExp(env.JIRA_PARENT_REVIEW_REGEX || '^review', 'i'),
-      excludeRegex: new RegExp(env.JIRA_EXCLUDE_REGEX || 'fix', 'i'),
-      phases: phasesFromEnv(env.JIRA_PHASES),
-    },
+    classify: jira.kind === 'rest' ? jira.classify : classifyFromEnv(env),
     jiraBaseUrl: env.JIRA_BASE_URL,
     jira,
     docs: docsConfigFromEnv(env),

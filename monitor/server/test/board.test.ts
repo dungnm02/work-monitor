@@ -849,6 +849,17 @@ test('review: implementKey comes from the Review parent links, never the sub-tas
   assert.deepEqual(plainTask.flags, []);
 });
 
+test('review: implementKeyOf / buildBoard take the parent review regex from classify opts', () => {
+  const parent: RawIssue = { key: 'CR-1', summary: 'CR ABC-090 avatar', subtask: false, statusCategory: 'new', links: [{ type: 'Relates', key: 'ABC-090' }] };
+  const subIssue: RawIssue = { key: 'CR-2', summary: 'Review Implement — ABC-090', subtask: true, statusCategory: 'new', parentKey: 'CR-1' };
+  assert.equal(implementKeyOf(subIssue, parent, { parentReviewRegex: /^CR/i }), 'ABC-090', 'custom parent rule resolves the key');
+  assert.equal(implementKeyOf(subIssue, parent), null, 'default parent rule does not treat "CR ..." as a Review container');
+  const custom = { reviewRegex: /\breview\b/i, parentReviewRegex: /^CR/i, excludeRegex: /fix/i };
+  const card = buildBoard({ sprint: {} as Sprint, issues: [parent, subIssue], events: [], classifyOpts: custom }).cards.find((c) => c.key === 'CR-2')!;
+  assert.equal(card.implementKey, 'ABC-090');
+  assert.deepEqual(card.flags, []);
+});
+
 test('review: the mock sprint links each review to the task it reviews via its Review parent', () => {
   const b = board();
   assert.equal(b.cards.find((c) => c.key === 'ABC-111')!.implementKey, 'ABC-090');

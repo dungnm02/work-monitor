@@ -339,6 +339,7 @@ test('buildSyncPrompt: both branches ask for full links on every review parent a
     assert.match(p, /also for review sub-tasks already in the sprint/);
     assert.match(p, /fetch the parent issue's links|fetch the parent's links/);
     assert.match(p, /the first relates-to link/);
+    assert.match(p, /take the first relates-to link in its "links" other than the review sub-task or the parent itself/);
     assert.match(p, /all its sub-tasks \(including Analyze, with their descriptions\)/);
     assert.match(p, /only entries whose key is not already listed in "issues"/);
     assert.match(p, /never add missing or other entries to "issues"/);
@@ -351,6 +352,7 @@ test('SPRINT_SHAPE documents the top-level related array', () => {
   assert.match(SPRINT_SHAPE, /never shown as cards/);
   assert.match(SPRINT_SHAPE, /Analyze/);
   assert.match(SPRINT_SHAPE, /the first relates-to link/);
+  assert.match(SPRINT_SHAPE, /take the first relates-to link in its "links" other than the review sub-task or the parent itself/);
   assert.match(SPRINT_SHAPE, /only entries whose key is not already in "issues"/);
   assert.match(SPRINT_SHAPE, /never add missing or other entries to "issues"/);
   assert.match(SPRINT_SHAPE, /use \[\] when there are none/i);

@@ -270,10 +270,10 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
 export type Monitor = ReturnType<typeof createMonitor>;
 
 // Peer review warnings: the existing description warnings plus a missing linked implement task's Analyze sections.
-export function reviewRunWarnings(card: Pick<Card, 'key' | 'implementKey'>, peer: { implement?: unknown } | null, warnings: readonly string[] = []): string[] {
+export function reviewRunWarnings(card: Pick<Card, 'key' | 'implementKey'>, peer: { implement?: unknown } | null, warnings: readonly string[] = [], label: string = ACTIONS.review?.label ?? 'review'): string[] {
   const out = [...warnings];
   if (peer && card.implementKey && !peer.implement) {
-    out.push(`⚠ ${card.key} ${ACTIONS.review?.label ?? 'review'}: thiếu Analyze của task implement ${card.implementKey} — không có implement-task.md`);
+    out.push(`⚠ ${card.key} ${label}: thiếu Analyze của task implement ${card.implementKey} — không có implement-task.md`);
   }
   return out;
 }

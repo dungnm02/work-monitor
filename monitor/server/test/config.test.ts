@@ -31,6 +31,20 @@ test('JIRA_DONE_STATUSES / JIRA_PROGRESS_STATUSES: comma list, trimmed, order ke
   assert.deepEqual(defaults.progressStatuses, ['In Progress']);
 });
 
+test('TRACKER=rest carries JIRA_REVIEW_REGEX / JIRA_PARENT_REVIEW_REGEX / JIRA_EXCLUDE_REGEX into classify', () => {
+  const env = { TRACKER: 'rest', JIRA_REVIEW_REGEX: 'soát', JIRA_PARENT_REVIEW_REGEX: '^CR', JIRA_EXCLUDE_REGEX: 'fix' };
+  const jira = jiraConfigFromEnv(env);
+  assert.equal(jira.kind, 'rest');
+  if (jira.kind !== 'rest') return;
+  assert.equal(jira.classify.reviewRegex.source, 'soát');
+  assert.equal(jira.classify.parentReviewRegex!.source, '^CR');
+  assert.equal(jira.classify.excludeRegex.source, 'fix');
+  const cfg = loadConfig(env);
+  assert.equal(cfg.classify.reviewRegex.source, jira.classify.reviewRegex.source);
+  assert.equal(cfg.classify.parentReviewRegex!.source, jira.classify.parentReviewRegex!.source);
+  assert.equal(cfg.classify.excludeRegex.source, jira.classify.excludeRegex.source);
+});
+
 test('agent config reads TRACKER_AGENT_* only', () => {
   const jira = jiraConfigFromEnv({ ...agent, TRACKER_AGENT_SKILL: 'company-jira', TRACKER_AGENT_SKILL_DIR: '/skills/jira', TRACKER_AGENT_NATIVE_TOOLS: 'Bash Read', RUNNER_HARNESS: 'gemini' });
   assert.equal(jira.kind, 'agent');

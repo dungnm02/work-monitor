@@ -280,8 +280,8 @@ function classify(issue: RawIssue, opts: ClassifyOpts = DEFAULT_CLASSIFY): 'task
 
 // The implement task a review sub-task reviews: the first relates-to link on its Task Review parent container.
 // Only that parent carries the link in Jira; the sub-task's own links are never read.
-function implementKeyOf(issue: RawIssue, parent?: RawIssue | null): string | null {
-  if (!parent || parent.subtask || !PARENT_REVIEW_RE.test(parent.summary)) return null;
+function implementKeyOf(issue: RawIssue, parent?: RawIssue | null, opts?: Pick<ClassifyOpts, 'parentReviewRegex'>): string | null {
+  if (!parent || parent.subtask || !(opts?.parentReviewRegex || PARENT_REVIEW_RE).test(parent.summary)) return null;
   const skip = new Set([issue.key, parent.key]);
   return (parent.links || []).find((l) => /relat/i.test(l.type) && !skip.has(l.key))?.key || null;
 }
@@ -544,7 +544,7 @@ function buildBoard({ sprint, issues, events, classifyOpts, jiraBase, wip = { li
     const reviewKind = isTask ? null : reviewKindOf(issue.summary);
     const reviewParent = isTask ? null : issue.parentKey || null;
     const parentIssue = reviewParent ? issuesByKey.get(reviewParent) : undefined;
-    const implementKey = isTask ? null : implementKeyOf(issue, parentIssue);
+    const implementKey = isTask ? null : implementKeyOf(issue, parentIssue, opts);
     const siblings = reviewParent ? reviewSubs.get(reviewParent) || [] : [];
     const missing = isTask
       ? missingForTask(issue, {

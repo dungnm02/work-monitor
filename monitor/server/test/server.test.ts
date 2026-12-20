@@ -795,6 +795,81 @@ test('review cards: hasPatch marks a peer-review patch, /api/diff serves it, a f
   assert.equal((await card('ABC-201')).running, false);
 });
 
+test('run route: peer review without implement Analyze warns and logs it', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-srv-runwarn-'));
+  const origin = path.join(tmp, 'remote.git');
+  const repo = path.join(tmp, 'repo');
+  execFileSync('git', ['init', '-q', '--bare', origin]);
+  fs.mkdirSync(repo);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+  git('remote', 'add', 'origin', origin);
+  git('push', '-q', '-u', 'origin', 'main');
+  git('checkout', '-q', '-b', 'feature/ABC-201');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\nb\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'change');
+  git('push', '-q', 'origin', 'feature/ABC-201');
+  git('checkout', '-q', 'main');
+
+  const reviewer = path.join(tmp, 'skills', 'reviewer');
+  fs.mkdirSync(reviewer, { recursive: true });
+  fs.copyFileSync(path.join(import.meta.dirname, '..', '..', '..', '.agents', 'skills', 'reviewer', 'SKILL.md'), path.join(reviewer, 'SKILL.md'));
+
+  const bin = path.join(tmp, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'claude.cmd'), '@echo fake claude: run accepted\r\n@exit /b 0\r\n');
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "fake claude: run accepted"\nexit 0\n', { mode: 0o755 });
+
+  const sprint = path.join(tmp, 'sprint.json');
+  const issue = (key: string, summary: string, extra = {}) => ({ key, summary, subtask: false, statusCategory: 'indeterminate', ...extra });
+  fs.writeFileSync(sprint, JSON.stringify({
+    sprint: { name: 'Sprint review', start: '2026-11-30T00:00:00Z', end: '2026-12-06T23:59:59Z' },
+    issues: [
+      issue('ABC-200', 'Review Bộ lọc', { links: [{ type: 'Relates', key: 'ABC-090' }] }),
+      issue('ABC-201', 'Review implementation Bộ lọc', { subtask: true, parentKey: 'ABC-200', description: '*What needs to be done:* Review bộ lọc.\n*Why it must be done:* Kiểm tra trước khi merge.\n*PR:* https://github.com/acme/app/pull/7' }),
+    ],
+    related: [
+      { key: 'ABC-090', summary: 'Bộ lọc đơn hàng', subtask: false, statusCategory: 'indeterminate' },
+    ],
+  }));
+
+  const events = path.join(tmp, 'events.jsonl');
+  const { post, card } = await startMock(t, events, {
+    JIRA_MOCK_FILE: sprint, RUNNER_REPO: repo, RUNNER_WORKTREE_ROOT: path.join(tmp, 'wt'),
+    RUNNER_SKILLS_DIR: path.join(tmp, 'skills'), RUNNER_AGENTS_FILE: path.join(tmp, 'agents.json'),
+    RUNNER_HARNESS: 'claude', RUNNER_REVIEW_HARNESS: 'claude', WORK_MONITOR_CONTEXT_DIR: path.join(tmp, 'context'),
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+  });
+  let review = await card('ABC-201');
+  for (let i = 0; i < 100 && !review; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    review = await card('ABC-201');
+  }
+  assert.ok(review, 'the review card appears');
+  assert.equal(review.implementKey, 'ABC-090');
+  assert.ok(review.flags?.some((f: any) => f.id === 'no-implement-context'), 'no-implement-context warning flag');
+
+  const warning = '⚠ ABC-201 Review: thiếu Analyze của task implement ABC-090 — không có implement-task.md';
+  const [code, out] = await post('/api/run', { key: 'ABC-201', action: 'review', branch: 'feature/ABC-201' });
+  assert.equal(code, 200, JSON.stringify(out));
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.warnings, [warning]);
+  assert.ok(out.log, 'the response carries the run log path');
+  let logText = '';
+  for (let i = 0; i < 100; i++) {
+    logText = fs.existsSync(out.log) ? fs.readFileSync(out.log, 'utf8') : '';
+    if (logText.startsWith(`${warning}\n`)) break;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.ok(logText.startsWith(`${warning}\n`), `the run log starts with the warning; got: ${JSON.stringify(logText.slice(0, 200))}`);
+});
+
 // Review routes (docs/13 §5.1b): the server runs with CODE_HOST=gh and this fake gh on PATH. It answers the PR calls and
 // logs every call with its stdin, so a test can count the POSTs.
 const REVIEW_SHA = '1234567890abcdef1234567890abcdef12345678';
