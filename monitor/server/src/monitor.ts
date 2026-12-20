@@ -19,7 +19,7 @@ import { listAgents } from './agents/agents.ts';
 import { ACTIONS, suggestAction } from './runner/actions.ts';
 import { createRunner } from './runner/index.ts';
 import { reviewCoverage } from './runner/tour-files.ts';
-import { contextDocs, createContextQueue, gatherContext, readIndex, type ContextQueue, type ContextStatus } from './context/task-context.ts';
+import { contextDocs, createContextQueue, gatherContext, hasImplementContext, IMPLEMENT_TASK_LABEL, readContextFile, readIndex, type ContextQueue, type ContextStatus } from './context/task-context.ts';
 
 // Column order of the queue: the cards that need a human first, then the rest (done cards are never fetched).
 const CONTEXT_ORDER = ['you', 'ai', 'doing'];
@@ -52,19 +52,29 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
 
   // Task context cache (task-context.ts): only when the tracker has getIssueContext. Background, one key at a time.
   // The core joins the Jira part with the pages of every link the DocSource can read.
-  // A task card also caches its phase sub-tasks (the board's phases); review cards and everything else cache their own key only.
+  // A task card caches its phase sub-tasks (the board's phases); a review card caches the linked implement task tree under Related.
   const getIssueContext = adapter.getIssueContext?.bind(adapter);
   const contextQueue: ContextQueue | null = getIssueContext
     ? createContextQueue({
-      getContext: (key) => gatherContext({ tracker: { getIssueContext }, docs }, key, phaseSubtasksOf(key)),
+      getContext: (key) => gatherContext({ tracker: { getIssueContext }, docs }, key, contextSubtasksOf(key)),
       root: config.contextRoot,
       onChange: () => broadcast(),
     })
     : null;
 
-  function phaseSubtasksOf(key: string) {
+  function contextSubtasksOf(key: string) {
     const card = cardFor(key);
-    return card && card.type === 'task' ? (card.phases || []).map((p) => ({ key: p.key, label: p.label })) : [];
+    if (!card) return [];
+    if (card.type === 'task') return (card.phases || []).map((p) => ({ key: p.key, label: p.label }));
+    if (card.type !== 'review' || !card.implementKey) return [];
+    const related = jira.related || [];
+    const implement = related.find((i) => i.key === card.implementKey);
+    if (!implement) return [];
+    const labelOf = (issue: RawIssue) => phaseFor(issue, config.classify)?.label || String(issue.summary || '').replace(/\s+/g, ' ').trim().replace(/^#+\s*/, '') || 'Sub-task';
+    return [
+      { key: implement.key, label: IMPLEMENT_TASK_LABEL, kind: 'related' as const },
+      ...related.filter((i) => i.parentKey === card.implementKey).map((i) => ({ key: i.key, label: labelOf(i), kind: 'related' as const })),
+    ];
   }
 
   function state() {
@@ -224,7 +234,12 @@ export function createMonitor(config: Config, services: { tracker: JiraAdapter; 
     const rank = (c: Card) => (CONTEXT_ORDER.includes(c.column) ? CONTEXT_ORDER.indexOf(c.column) : CONTEXT_ORDER.length);
     const cards = state().cards.filter((c) => c.column !== 'done').sort((a, b) => rank(a) - rank(b));
     for (const c of cards) {
-      if (!readIndex(config.contextRoot, c.key)) contextQueue.enqueue(c.key); // enqueue refuses keys already queued or failed
+      if (!readIndex(config.contextRoot, c.key)) { contextQueue.enqueue(c.key); continue; } // enqueue refuses keys already queued or failed
+      // A review cache from before the Related tree existed: re-fetch once when the implement tree is now resolvable.
+      if (c.type !== 'review' || !c.implementKey) continue;
+      if (contextSubtasksOf(c.key).length === 0) continue;
+      const jiraFile = readContextFile(config.contextRoot, c.key, 'jira.md');
+      if (jiraFile && !hasImplementContext(jiraFile.toString('utf8'), c.implementKey)) contextQueue.enqueue(c.key);
     }
   }
 

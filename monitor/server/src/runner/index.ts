@@ -14,6 +14,7 @@ import type { AgentTrackerAccess } from '../ports/issue-tracker.ts';
 import type { Editor } from '../ports/editor.ts';
 import type { Vcs } from '../ports/vcs.ts';
 import { DECISIONS_FILE } from '../docs/decisions.ts';
+import { hasImplementContext } from '../context/task-context.ts';
 import { ACTIONS, KEY_RE, reviewRun, type Action } from './actions.ts';
 import { failureOf } from './failure.ts';
 import { historyBefore } from './history.ts';
@@ -193,6 +194,8 @@ function readStatus(dir: string, key: string, sinceMs: number): RunStatus {
 
 // A peer design review's input, relative to .agent-work/<KEY>/ (docs/13 §5.2).
 const DESIGN_PAGE_INPUT = 'context/design-page.md';
+// A cache older than this is flagged in the run log and on the card.
+const CONTEXT_STALE_HOURS = 24;
 
 export interface CreateRunnerOptions {
   config: RunnerConfig;
@@ -345,6 +348,13 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     const localWarn = isPeer ? [] : copyLocalFiles(vcs, config.repo, dir, config.localFiles || []);
     const ctx = copyContext(config.contextRoot, key, dir);
     const work = path.join(dir, '.agent-work', key);
+    // A review card's cached context may carry the linked implement task tree under Related sections.
+    let implementContext = false;
+    if (isPeer && implement) {
+      try {
+        implementContext = hasImplementContext(fs.readFileSync(path.join(work, 'context', 'jira.md'), 'utf8'), implement.key);
+      } catch { /* no cached context */ }
+    }
     fs.mkdirSync(path.join(work, 'runs'), { recursive: true });
     // A new round starts without the last round's suggestions or submission; wrong-findings.json is kept on purpose.
     if (prHeadSha) for (const name of [SUGGESTED_COMMENTS_FILE, SUBMITTED_REVIEW_FILE, BLIND_REVIEW_FILE, COMPARE_FILE]) fs.rmSync(path.join(work, name), { force: true });
@@ -400,6 +410,7 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
         what: review?.what ?? null,
         why: review?.why ?? null,
         implementKey: implement?.key ?? null,
+        implementContext,
         comments: prInfo != null,
         designPage: designPage != null,
         reReview: reReview ? { from: reReview.slice(0, 7), findings: previousFindings != null } : null,
@@ -434,6 +445,8 @@ export function createRunner({ config, agents, vcs, editor, codeHost = null, doc
     if (fullDiffLog) out.write(`# ${fullDiffLog}\n`);
     for (const w of localWarn) out.write(`# local files: ${w}\n`);
     if (ctx.warning) out.write(`# context: ${ctx.warning}\n`);
+    else if (trackerAccess?.via === 'context-files' && !ctx.fetchedAt) out.write('# context: no cached context — run continues without tracker files (refresh with ↻ Tài liệu)\n');
+    else if (ctx.fetchedAt && now() - Date.parse(ctx.fetchedAt) > CONTEXT_STALE_HOURS * 3600000) out.write(`# context: cached context fetched ${ctx.fetchedAt} is older than ${CONTEXT_STALE_HOURS}h — refresh with ↻ Tài liệu if Jira changed\n`);
     for (const w of history.warnings) out.write(`# history: ${w}\n`);
     const sessLine = (s: Session | null) => (s ? `# session: ${s.id} (${s.resume ? 'resumed' : 'new'})\n` : '');
     lastLog.set(key, log);

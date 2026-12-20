@@ -10,7 +10,8 @@ Read `AGENTS.md` and `.agent-work/<TASK-KEY>/PLAN.md` first. No `PLAN.md` → st
 ## Input
 - Task key and mode `implement`.
 - **Primary input**: `.agent-work/<TASK-KEY>/PLAN.md`.
-- **Fallback**: `.agent-work/<TASK-KEY>/design.md`, only when `PLAN.md` is missing something you need.
+- **Fallback**: `.agent-work/<TASK-KEY>/design.md`, only when `PLAN.md` is missing something you need; if neither answers it, read `.agent-work/<TASK-KEY>/context/` (the Jira description, comments and linked Confluence pages copied into the worktree by the board, when present).
+- **Decisions**: when `.agent-work/<TASK-KEY>/decisions.json` exists, follow the human's answers to open questions: `keep` = keep the assumption, `change` = use the note, `ask-ba` = still open.
 - **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. No line when the prompt has none.
 
 ## Rules (all modes)

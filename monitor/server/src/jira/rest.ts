@@ -5,7 +5,7 @@ import { DATE_RE, localDate, mondayOnOrBefore } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { ContextComment } from '../context/task-context.ts';
 import type { IssueContext } from '../ports/issue-tracker.ts';
-import { markedComment, reviewJql, type JiraAdapter, type TransitionTarget, type WorklogInput } from './index.ts';
+import { markedComment, reviewJql, reviewSummaryTerm, type JiraAdapter, type TransitionTarget, type WorklogInput } from './index.ts';
 
 export interface RestConfig {
   base?: string;
@@ -181,13 +181,18 @@ export function restAdapter({ base, email, token, boardId, startField = 'customf
       listed.add(issue.key);
       issues.push(issue);
     };
-    const jql = encodeURIComponent(reviewJql(sprintStart));
+    const reviewRegex = classifyOpts?.reviewRegex ?? /\breview\b/i;
+    // Only a broad JQL (no summary clause) needs a local filter; with a summary term keep the old behavior.
+    const broad = reviewSummaryTerm(reviewRegex) === null;
+    const jql = encodeURIComponent(reviewJql(sprintStart, reviewRegex));
     let token: string | undefined;
     do {
       const tokenParam = token ? `&nextPageToken=${encodeURIComponent(token)}` : '';
       const page = await get<JiraSearchPage>(`/rest/api/3/search/jql?jql=${jql}&fields=${issueFields(startField)}&maxResults=100${tokenParam}`);
       for (const it of page.issues || []) {
-        add(toRaw(it, root, startField));
+        const raw = toRaw(it, root, startField);
+        if (broad && classify(raw, classifyOpts) !== 'review') continue;
+        add(raw);
         const parent = reviewParentOf(it.fields?.parent, root, parentReviewRegex);
         if (parent) add(parent);
       }

@@ -19,7 +19,7 @@ export const ACTIONS: Record<string, Action> = {
   options: { skill: 'solution-designer', input: 'mode=options', label: 'Phương án', docs: true, inputs: ['analysis.md'], fallback: 'context/' },
   design: { skill: 'solution-designer', input: 'mode=write', label: 'Design', docs: true, inputs: ['analysis.md'], fallback: 'context/' },
   plan: { skill: 'plan-writer', input: 'mode=write', label: 'Plan', docs: true, inputs: ['design.md', 'analysis.md'], fallback: 'context/' },
-  implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true, inputs: ['PLAN.md'], fallback: 'design.md' },
+  implement: { skill: 'code-implementer', input: 'mode=implement', label: 'Code', verify: true, inputs: ['PLAN.md'], fallback: 'design.md, then context/' },
   'test-checklist': { skill: 'test-assistant', input: 'mode=checklist', label: 'Checklist test' },
   // Input and diff depend on what is reviewed: see reviewRun().
   review: { skill: 'reviewer', label: 'Review', review: true, docs: true },

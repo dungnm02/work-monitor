@@ -1,0 +1,44 @@
+# Verification evidence — context follow-ups (skills, context visibility, linked implement tree, review regex JQL)
+# Date: 2026-12-20
+# Base commit: 7f418d1 (main) + uncommitted changes for this milestone
+
+Scope:
+- reviewer/code-implementer skills aligned with peer worktrees, context/ fallback and decisions.json.
+- conditional context prompt wording; run-log warnings for missing (context-files) or >24h cached context; card age/stale display.
+- review card context cache gathers the linked implement task tree under ## Related sections; auto re-fetch when an old cache lacks the implement heading; peer prompt sentence only with exact `## Related Implement task · <KEY>`.
+- reviewJql uses a literal term from configured JIRA_REVIEW_REGEX when simple, else broad JQL filtered locally; rest/agent/config carry the configured classify rules.
+
+Command: npm test
+Exit: 0
+Server tests: # tests 652, # pass 651, # fail 0, # cancelled 0, # skipped 1, # todo 0
+Web tests: Test Files 43 passed (43), Tests 373 passed (373)
+Shared tests: Test Files 1 passed (1), Tests 8 passed (8)
+
+Command: npm run typecheck
+Exit: 0
+web tsc --noEmit: passed
+server tsc -p monitor/server/tsconfig.json: passed
+
+Command: npm run lint
+Exit: 1 initially (biome format error for the stale-context warning line in ContextRefresh.tsx)
+Fix: wrapped the JSX element across lines (formatting only, no behavior change)
+Re-run npm run lint: Exit 0 — Checked 144 files. No fixes applied.
+
+Command: npm run test -w @work-monitor/web -- ContextRefresh
+Exit: 0
+Test Files 1 passed (1), Tests 12 passed (12)
+
+Command: npm run e2e
+Exit: 0
+Result: 55 passed (1.1m); web build rebuilt by e2e global setup (vite build ok)
+Raw output: docs/evidence/2026-12-20-context-followups-e2e.txt
+
+Command: npm run demo:check
+Exit: 0
+Result: 8 passed (12.8s)
+Raw output: docs/evidence/2026-12-20-context-followups-e2e.txt
+
+Live check attempt (docs/15 K8–K10):
+Commands: npm run doctor:company, npm run doctor:home (read-only)
+Result: both profiles resolve to TRACKER=agent with local sprint "WM Sprint 1"; no real company script/rest/agent sync available, so K8–K10 remain unverified on a real environment (marked BLOCKED in docs/15).
+Raw output: docs/evidence/2026-12-20-context-followups-live.txt

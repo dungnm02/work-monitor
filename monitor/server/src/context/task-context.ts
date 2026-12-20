@@ -28,6 +28,7 @@ export interface ContextPage {
 export interface ContextSubtask {
   key: string;
   label: string;
+  kind?: 'related'; // a review card's linked implement task tree, not this task's own phase sub-tasks
   description?: string | null;
   comments?: ContextComment[];
   error?: string | null;
@@ -103,9 +104,22 @@ function commentList(comments: ContextComment[], level: string): string {
 
 // One phase sub-task: its description and comments, or the error that stopped its fetch.
 function subtaskSection(s: ContextSubtask): string {
-  const head = `## Sub-task ${s.label} · ${s.key}`;
+  const head = s.kind === 'related' ? `## Related ${s.label} · ${s.key}` : `## Sub-task ${s.label} · ${s.key}`;
   if (s.error) return `${head}\n\nKhông lấy được: ${s.error}`;
   return `${head}\n\n### Description\n\n${s.description || '(không có mô tả)'}\n\n### Comments\n\n${commentList(s.comments || [], '####')}`;
+}
+
+export const IMPLEMENT_TASK_LABEL = 'Implement task';
+
+// The heading monitor writes in jira.md for the linked implement task of a review card.
+export function implementContextHeading(implementKey: string): string {
+  return `## Related ${IMPLEMENT_TASK_LABEL} · ${implementKey}`;
+}
+
+// True when the cached jira.md has the exact heading monitor writes for the linked implement task (not Jira text).
+export function hasImplementContext(text: string, implementKey: string): boolean {
+  const heading = implementContextHeading(implementKey);
+  return text.split(/\r?\n/).some((line) => line === heading);
 }
 
 // Context data -> [{ file, title, url, error, text }]: jira.md first, then one file per page.
@@ -214,16 +228,17 @@ function linksOf(ctx: IssueContext): string[] {
 export async function gatherContext(
   { tracker, docs }: ContextSources,
   key: string,
-  subtasks: { key: string; label: string }[] = [],
+  subtasks: { key: string; label: string; kind?: 'related' }[] = [],
 ): Promise<GatheredContext> {
   const parent = await tracker.getIssueContext(key);
   const subs: (ContextSubtask & { links: string[] })[] = [];
   for (const s of subtasks) {
+    const kind = s.kind ? { kind: s.kind } : {};
     try {
       const r = await tracker.getIssueContext(s.key);
-      subs.push({ key: s.key, label: s.label, description: r.description || '', comments: r.comments || [], error: null, links: linksOf(r) });
+      subs.push({ key: s.key, label: s.label, ...kind, description: r.description || '', comments: r.comments || [], error: null, links: linksOf(r) });
     } catch (e) {
-      subs.push({ key: s.key, label: s.label, description: null, comments: [], error: (e as Error).message || String(e), links: [] });
+      subs.push({ key: s.key, label: s.label, ...kind, description: null, comments: [], error: (e as Error).message || String(e), links: [] });
     }
   }
   const pages: ContextPage[] = [];
@@ -240,7 +255,7 @@ export async function gatherContext(
     description: parent.description,
     comments: parent.comments || [],
     pages,
-    subtasks: subs.map(({ key, label, description, comments, error }) => ({ key, label, description, comments, error })),
+    subtasks: subs.map(({ key, label, kind, description, comments, error }) => ({ key, label, ...(kind ? { kind } : {}), description, comments, error })),
   };
 }
 

@@ -88,4 +88,30 @@ describe('ContextRefresh', () => {
     const { container } = renderWith(abc101({ context: undefined }), stateWith(true), 'status');
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('status: shows "vừa lấy" for a freshly fetched context', () => {
+    const fetchedAt = new Date(Date.now() - 10_000).toISOString();
+    renderWith(abc101({ context: { status: 'ok', fetchedAt } }), stateWith(true), 'status');
+    const line = screen.getByText('Tài liệu vừa lấy');
+    expect(line).toHaveClass('text-muted');
+  });
+
+  it('status: shows the fetched age for an ok context under 24h old', () => {
+    const fetchedAt = new Date(Date.now() - 3 * 3600_000).toISOString();
+    renderWith(abc101({ context: { status: 'ok', fetchedAt } }), stateWith(true), 'status');
+    const line = screen.getByText('Tài liệu lấy 3 giờ trước');
+    expect(line).toHaveClass('text-muted');
+  });
+
+  it('status: warns when the cached context is older than 24h', () => {
+    const fetchedAt = new Date(Date.now() - 26 * 3600_000).toISOString();
+    renderWith(abc101({ context: { status: 'ok', fetchedAt } }), stateWith(true), 'status');
+    const line = screen.getByText('⚠ Tài liệu đã cũ: lấy 1 ngày trước — bấm ↻ để làm mới');
+    expect(line).toHaveClass('text-warn');
+  });
+
+  it('status: nothing for an ok context without fetchedAt', () => {
+    const { container } = renderWith(abc101({ context: { status: 'ok' } }), stateWith(true), 'status');
+    expect(container).toBeEmptyDOMElement();
+  });
 });

@@ -27,7 +27,7 @@ export const DEFAULT_PROGRESS_STATUSES = ['In Progress'];
 
 // The tracker to build: TRACKER picks the kind; an MCP run is TRACKER=agent + TRACKER_AGENT_TOOLS=mcp:<server>.
 export type JiraConfig =
-  | { kind: 'agent'; file: string; harness: string; skill: string | null; skillDir: string | null; tools: string[]; mcp: McpConfig | null; doneStatuses: string[]; progressStatuses: string[] }
+  | { kind: 'agent'; file: string; harness: string; skill: string | null; skillDir: string | null; tools: string[]; mcp: McpConfig | null; doneStatuses: string[]; progressStatuses: string[]; classify: ClassifyOpts }
   | { kind: 'script'; sprint?: string; worklog?: string; transition?: string; context?: string; timeoutMs: number }
   | { kind: 'rest'; base?: string; email?: string; token?: string; boardId?: string; startField?: string; doneStatuses: string[]; progressStatuses: string[]; classify: ClassifyOpts }
   | { kind: 'mock'; file?: string; failures?: string };
@@ -137,6 +137,7 @@ export function jiraConfigFromEnv(env: NodeJS.ProcessEnv = process.env): JiraCon
       mcp,
       doneStatuses: statusNames(env.JIRA_DONE_STATUSES, DEFAULT_DONE_STATUSES),
       progressStatuses: statusNames(env.JIRA_PROGRESS_STATUSES, DEFAULT_PROGRESS_STATUSES),
+      classify: classifyFromEnv(env),
     };
   }
   if (kind === 'script') {

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import type { RawIssue } from '../board/board.ts';
+import type { ClassifyOpts, RawIssue } from '../board/board.ts';
 import { DATE_RE, openFailures, type OutboxEventLike } from '../board/time.ts';
 import { DEFAULT_DONE_STATUSES, DEFAULT_PROGRESS_STATUSES } from '../config.ts';
 import type { AgentCli, AgentRunRequest, ToolGrant } from '../ports/agent-cli.ts';
@@ -97,10 +97,23 @@ interface SyncPromptInput {
   // Target status names for a transition, first = preferred.
   doneStatuses?: string[];
   progressStatuses?: string[];
+  // Review / parent / exclude rules; defaults match the board's when absent.
+  classify?: ClassifyOpts;
 }
 
+// Board defaults (board.ts) when buildSyncPrompt is called without classify rules.
+const DEFAULT_REVIEW_REGEX = /\breview\b/i;
+const DEFAULT_PARENT_REVIEW_REGEX = /^review/i;
+const DEFAULT_EXCLUDE_REGEX = /fix/i;
+
 // mcp: null = the company skill path (unchanged); { server, site, boardId, startField } = the MCP path.
-export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: SyncPromptInput): string {
+export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES, classify }: SyncPromptInput): string {
+  const reviewRegex = classify?.reviewRegex || DEFAULT_REVIEW_REGEX;
+  const parentReviewRegex = classify?.parentReviewRegex || DEFAULT_PARENT_REVIEW_REGEX;
+  const excludeRegex = classify?.excludeRegex || DEFAULT_EXCLUDE_REGEX;
+  const reviewRe = reviewRegex.toString();
+  const parentRe = parentReviewRegex.toString();
+  const excludeRe = excludeRegex.toString();
   const reach = mcp
     ? [`Reach Jira only through the Jira tools granted to this run (MCP server ${mcp.server}). Use "${mcp.site}" as cloudId in every call. Do not use a browser, curl or any other way to reach Jira.`]
     : [
@@ -117,10 +130,10 @@ export function buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, done
   const sprint = mcp
     ? [
       `Step 2 — sprint. Call executeRead with name "listJiraBoardSprints" and inputs { boardId: ${mcp.boardId}, state: "active" } for the sprint name, start and end. With no active sprint, the sprint is null and there is no sprint search. Otherwise call searchJiraIssuesUsingJql with jql "sprint = <sprint id> AND assignee = currentUser()", view "full", fields ["summary","status","issuetype","parent","description","issuelinks","timeoriginalestimate","timeestimate","timespent","aggregatetimespent","duedate","${mcp.startField}"], and page with nextPageToken until isLast. Sub-tasks are included. "start" comes from ${mcp.startField}; "url" is https://${mcp.site}/browse/<key>.`,
-      `Then call searchJiraIssuesUsingJql again with the same fields, jql \`${reviewJql(REVIEW_START)}\` (replace ${REVIEW_START} with the sprint's start date, YYYY-MM-DD, from listJiraBoardSprints; with no active sprint use \`${reviewJql(null)}\`), and page with nextPageToken until isLast. Add each issue it returns whose key is not listed yet. For each review sub-task, also add its Review parent as an entry in "issues" with its full "links" array (key, summary, subtask false, statusCategory, parentKey null, url, links) when its summary starts with "Review" and it is not listed yet — also for review sub-tasks already in the sprint, and fetch the parent issue's links if the search result only gives a minimal parent. Then build "related": for each Review parent, take the first relates-to link in its "links" other than the review sub-task or the parent itself, fetch that implement task and all its sub-tasks (including Analyze, with their descriptions); add to "related" only entries whose key is not already listed in "issues" (never add missing or other entries to "issues"), same issue shape; use [] when there are none.`,
+      `Then call searchJiraIssuesUsingJql again with the same fields, jql \`${reviewJql(REVIEW_START, reviewRegex)}\` (replace ${REVIEW_START} with the sprint's start date, YYYY-MM-DD, from listJiraBoardSprints; with no active sprint use \`${reviewJql(null, reviewRegex)}\`), and page with nextPageToken until isLast. Of the issues it returns, keep only sub-tasks whose summary matches ${reviewRe} and does not match ${excludeRe} (the JQL may return extra sub-tasks), then add each kept issue whose key is not listed yet. For each review sub-task, also add its Review parent as an entry in "issues" with its full "links" array (key, summary, subtask false, statusCategory, parentKey null, url, links) when its summary matches ${parentRe} and it is not listed yet — also for review sub-tasks already in the sprint, and fetch the parent issue's links if the search result only gives a minimal parent. Then build "related": for each Review parent, take the first relates-to link in its "links" other than the review sub-task or the parent itself, fetch that implement task and all its sub-tasks (including Analyze, with their descriptions); add to "related" only entries whose key is not already listed in "issues" (never add missing or other entries to "issues"), same issue shape; use [] when there are none.`,
       `Overwrite ${file} with JSON in exactly this shape:`,
     ].join(' ')
-    : `Step 2 — sprint. Find the active sprint (if there is none, the sprint is null) and every issue in it assigned to me (sub-tasks included). Also add every sub-task assigned to me whose title contains the word review and that is not in the sprint: the ones not Done, and the ones that became Done since the sprint start date (with no active sprint, only the ones not Done). For each review sub-task, also add its Review parent to "issues" with its full "links" array when the parent's title starts with "Review" and it is not listed yet — also for review sub-tasks already in the sprint, and fetch the parent issue's links if you do not have them yet. Then build "related": for each Review parent, take the first relates-to link in its "links" other than the review sub-task or the parent itself, fetch that implement task and all its sub-tasks (including Analyze, with their descriptions); add to "related" only entries whose key is not already listed in "issues" (never add missing or other entries to "issues"), same issue shape; use [] when there are none. Overwrite ${file} with JSON in exactly this shape:`;
+    : `Step 2 — sprint. Find the active sprint (if there is none, the sprint is null) and every issue in it assigned to me (sub-tasks included). Also add every sub-task assigned to me whose title matches ${reviewRe} and does not match ${excludeRe} and that is not in the sprint: the ones not Done, and the ones that became Done since the sprint start date (with no active sprint, only the ones not Done). For each review sub-task, also add its Review parent to "issues" with its full "links" array when the parent's title matches ${parentRe} and it is not listed yet — also for review sub-tasks already in the sprint, and fetch the parent issue's links if you do not have them yet. Then build "related": for each Review parent, take the first relates-to link in its "links" other than the review sub-task or the parent itself, fetch that implement task and all its sub-tasks (including Analyze, with their descriptions); add to "related" only entries whose key is not already listed in "issues" (never add missing or other entries to "issues"), same issue shape; use [] when there are none. Overwrite ${file} with JSON in exactly this shape:`;
   return [
     'You are running headless: no human can answer questions during this run.',
     ...reach,
@@ -187,9 +200,11 @@ export interface AgentOptions {
   // Target status names for a transition, first = preferred.
   doneStatuses?: string[];
   progressStatuses?: string[];
+  // Review / parent / exclude rules; defaults match the board's when absent.
+  classify?: ClassifyOpts;
 }
 
-export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], onDone = () => {}, mcp = null, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES }: AgentOptions): AgentAdapter {
+export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], onDone = () => {}, mcp = null, doneStatuses = DEFAULT_DONE_STATUSES, progressStatuses = DEFAULT_PROGRESS_STATUSES, classify }: AgentOptions): AgentAdapter {
   const dir = path.dirname(file);
   const outbox = path.join(dir, 'worklog-outbox.jsonl');
   const done = path.join(dir, 'worklog-done.jsonl');
@@ -281,7 +296,7 @@ export function agentAdapter({ file, agent = null, skill, skillDir, tools = [], 
         ? [{ kind: 'mcp', server: mcp.server, access: 'write' }]
         : skillDir ? [{ kind: 'skill-dir', path: skillDir }] : [];
       const req: AgentRunRequest = {
-        prompt: buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses, progressStatuses }),
+        prompt: buildSyncPrompt({ file, outbox, done, skill, skillDir, mcp, doneStatuses, progressStatuses, classify }),
         model: null,
         profile: null,
         session: null,

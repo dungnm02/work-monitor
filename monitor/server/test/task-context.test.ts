@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  contextRoot, slugify, renderContext, writeContext, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext,
+  contextRoot, slugify, renderContext, writeContext, readIndex, contextDocs, readContextFile, createContextQueue, gatherContext, hasImplementContext,
 } from '../src/context/task-context.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'task-context-test-'));
@@ -244,6 +244,43 @@ test('gatherContext: a failing parent rejects and no sub-task is fetched', async
   const tracker = { getIssueContext: async (key: string) => { calls.push(key); throw new Error('Script lỗi'); } };
   await assert.rejects(gatherContext({ tracker, docs: docsOf() }, 'ABC-101', [{ key: 'ABC-109', label: 'Implement' }]), /Script lỗi/);
   assert.deepEqual(calls, ['ABC-101']);
+});
+
+test('gatherContext: related entries keep their kind; plain entries have no kind', async () => {
+  const tracker = { getIssueContext: async (key: string) => ({ description: `d ${key}`, comments: [] }) };
+  const got = await gatherContext({ tracker, docs: docsOf() }, 'RV-1', [
+    { key: 'IMPL-1', label: 'Implement task', kind: 'related' },
+    { key: 'IMPL-2', label: 'Analyze', kind: 'related' },
+    { key: 'ABC-108', label: 'Design' },
+  ]);
+  assert.deepEqual(got.subtasks.map((s) => [s.key, s.label, s.kind]), [['IMPL-1', 'Implement task', 'related'], ['IMPL-2', 'Analyze', 'related'], ['ABC-108', 'Design', undefined]]);
+  assert.equal('kind' in got.subtasks[2]!, false, 'plain sub-tasks carry no kind property');
+});
+
+test('hasImplementContext: only the exact line for the linked key counts, also with CRLF', () => {
+  assert.equal(hasImplementContext('# RV-1 — Jira\n\n## Related Implement task · IMPL-1\n\n### Description\n\nx\n', 'IMPL-1'), true);
+  assert.equal(hasImplementContext('# RV-1 — Jira\r\n\r\n## Related Implement task · IMPL-1\r\n\r\n', 'IMPL-1'), true);
+  assert.equal(hasImplementContext('## Related Implement task · IMPL-2\n', 'IMPL-1'), false, 'another key');
+  assert.equal(hasImplementContext('## Related work\n## Related Implement task · IMPL-1\n', 'IMPL-1'), true, 'exact heading among other lines');
+  assert.equal(hasImplementContext('## Related work\n', 'IMPL-1'), false, 'spoof line');
+  assert.equal(hasImplementContext('## Sub-task Implement task · IMPL-1\n', 'IMPL-1'), false, 'sub-task heading is not the implement heading');
+  assert.equal(hasImplementContext('see ## Related Implement task · IMPL-1\n', 'IMPL-1'), false, 'not a whole line');
+});
+
+test('renderContext: a related sub-task uses the Related heading; normal sub-tasks keep Sub-task', () => {
+  const [jira] = renderContext(data({
+    subtasks: [
+      { key: 'IMPL-1', label: 'Implement task', kind: 'related', description: 'Mô tả implement', comments: [
+        { author: 'A', created: '2026-11-30T09:00:00+07:00', body: 'ghi chú' },
+      ], error: null },
+      { key: 'IMPL-2', label: 'Analyze', kind: 'related', description: null, comments: [], error: 'Hết hạn token' },
+      { key: 'ABC-108', label: 'Design', description: 'Mô tả design', comments: [], error: null },
+    ],
+  }));
+  assert.match(jira!.text, /## Related Implement task · IMPL-1\n\n### Description\n\nMô tả implement\n\n### Comments\n\n#### A · 2026-11-30T09:00:00\+07:00\n\nghi chú/);
+  assert.match(jira!.text, /## Related Analyze · IMPL-2\n\nKhông lấy được: Hết hạn token/);
+  assert.match(jira!.text, /## Sub-task Design · ABC-108/);
+  assert.doesNotMatch(jira!.text, /## Sub-task Implement task|## Sub-task Analyze/);
 });
 
 test('renderContext: sub-tasks get their own sections after the parent comments', () => {

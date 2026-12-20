@@ -9,12 +9,13 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Never suggest Ap
 
 ## Input
 - Target: `target=design|plan|code`. Mode: `self` (author, before sending the work on) · `peer` (reviewer on someone else's work). Peer + plan is not used.
-- **Design** — primary: `design.md` + `analysis.md`. Fallback: `context/`, only to check the original AC. Mode `peer` on a review card: primary `.agent-work/<TASK-KEY>/context/design-page.md` (the Confluence page under review, fetched by the board), plus `implement-task.md` (the linked implement task's Analyze sub-task) and the review sub-task's What/Why from the prompt. Do not open code.
+- **Design** — mode `self`: primary `design.md` + `analysis.md`. Fallback: `context/`, only to check the original AC. Mode `peer` on a review card: primary `.agent-work/<TASK-KEY>/context/design-page.md` (the Confluence page under review, fetched by the board), `implement-task.md` (the linked implement task's Analyze sub-task: What/Why/Analyze), and the review sub-task's What/Why from the prompt. `context/` (other cached Jira/Confluence files, including the linked implement task tree when present under the `## Related` sections of `context/jira.md`, used to check the design against the implement task tree) is only for checking the original AC/requirements. Do not open code.
 - **Plan** — primary: `.agent-work/<TASK-KEY>/PLAN.md` + `design.md`. No fallback.
-- **Code** — task key or PR number. Primary: the task's diff + `.agent-work/<TASK-KEY>/PLAN.md`. Mode `self`: `git diff <base-branch>...HEAD`. Mode `peer` on a review card: the run's worktree is the PR head, read only; read the code around each change there. Peer inputs, all in `.agent-work/<TASK-KEY>/`:
+- **Code** — task key or PR number. Mode `self`: primary the task's diff + `.agent-work/<TASK-KEY>/PLAN.md`; `git diff <base-branch>...HEAD`. Mode `peer` on a review card: the run's worktree is the PR head, read only; read the code around each change there. The requirement source is `implement-task.md` + the review sub-task's What/Why from the prompt — there is no `PLAN.md` in a peer worktree. Peer inputs, all in `.agent-work/<TASK-KEY>/`:
   - `diff.patch`: the PR diff; on a re-review, only the commits since the last review.
   - `pr-comments.md`: comments already on the PR. Present only when the board can read the PR (`CODE_HOST=gh`); without it, use the diff the human gives you.
   - `implement-task.md`: the linked implement task's Analyze sub-task (What/Why/Analyze).
+  - `context/`: cached Jira description/comments and linked Confluence pages of the review sub-task, plus the linked implement task tree when present (the `## Related` sections in `context/jira.md`).
   - `previous-findings.md`: your last review, on a re-review only.
   - `wrong-findings.json`: findings the human marked wrong, each with a `reason`; present once a human has marked one.
   - The review sub-task's What/Why come from the prompt. No fallback.
@@ -22,8 +23,8 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Never suggest Ap
 - **Based-on line**: when the prompt gives `Current versions: file@sha, …`, make `<!-- based-on: file@sha, ... -->` the first line of every doc you write — same files, same shas. On a re-review, refresh that line. No line when the prompt has none.
 
 ## Process
-1. **Read the source.** Design: summarize the acceptance criteria from the BA docs — read the original source, not just the design. Plan: read PLAN.md as a tough reviewer; do not edit it. Code: read the code around each change, not only the diff.
-   - **Code, mode peer:** read `implement-task.md` to know what the task asked for, then `pr-comments.md` before writing anything. Do not repeat a point already on the PR; if you agree with one, refer to it as "as @<author> noted" (with its `file:line`). Check whether each earlier comment was addressed and say so — a resolved point is not a finding. Skip every finding in `wrong-findings.json`.
+1. **Read the source.** Design: mode `self` summarizes the acceptance criteria from the BA docs — read the original source, not just the design; mode `peer` uses `design-page.md`, `implement-task.md` and the review sub-task's What/Why from the prompt, and the `## Related` sections in `context/` when present (there are no BA docs in the worktree). Plan: read PLAN.md as a tough reviewer; do not edit it. Code: read the code around each change, not only the diff.
+   - **Code, mode peer:** read `implement-task.md` to know what the task asked for, and when present the `## Related` sections in `context/`, then `pr-comments.md` before writing anything. Do not repeat a point already on the PR; if you agree with one, refer to it as "as @<author> noted" (with its `file:line`). Check whether each earlier comment was addressed and say so — a resolved point is not a finding. Skip every finding in `wrong-findings.json`.
 2. **Check** the target against the checklist below. Design: each item Pass / Fail / Unclear.
 3. **Draft** a comment with severity for every Fail / Unclear item (design, plan) or every finding (code).
 
@@ -37,8 +38,8 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Never suggest Ap
 - [ ] Performance: number of API calls, large data, caching
 - [ ] Has a test plan
 - [ ] Complexity is reasonable for the solution
-- [ ] No unresolved [NEEDS CLARIFICATION] in analysis.md / design.md
-- [ ] Every FR in analysis.md is covered by the design
+- [ ] Mode `self`: no unresolved [NEEDS CLARIFICATION] in analysis.md / design.md; mode `peer`: same check against the design page, the review sub-task's What/Why and `implement-task.md`
+- [ ] Mode `self`: every FR in analysis.md is covered by the design; mode `peer`: every requirement in the review sub-task's What/Why and `implement-task.md` is covered
 
 ### target `plan`
 - [ ] Missed ACs
@@ -49,7 +50,7 @@ Read `AGENTS.md` first. **Do not edit the design, plan or code. Never suggest Ap
 - [ ] Every FR / AC in scope maps to a plan step and a test
 
 ### target `code`
-- [ ] Matches PLAN.md and acceptance criteria; no extra scope
+- [ ] Matches acceptance criteria and, mode `self`: PLAN.md, mode `peer`: `implement-task.md` + the review sub-task's What/Why; no extra scope
 - [ ] Edge cases: null, empty, limits, API error / timeout, loading
 - [ ] Error handling: no swallowed exceptions, no loss of user input
 - [ ] Security: no leaked tokens / secrets, no unsanitized HTML rendering, UI authorization

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { restAdapter, mockAdapter, adapterFromEnv, toRaw } from '../src/jira/index.ts';
+import { restAdapter, mockAdapter, adapterFromEnv, reviewJql, reviewSummaryTerm, toRaw } from '../src/jira/index.ts';
 import { classify } from '../src/board/board.ts';
 import { localDate, mondayOnOrBefore } from '../src/board/time.ts';
 import type { AgentAdapter } from '../src/jira/agent.ts';
@@ -427,6 +427,88 @@ test('rest getSprint: custom classify opts decide review/parent matching; parent
   assert.deepEqual(res.related!.map((i) => i.key).sort(), ['ABC-8', 'ABC-9']);
   assert.ok(calls.some((c) => c.url.includes('/issue/CR-310?fields=issuelinks')));
   assert.ok(calls.some((c) => c.url.includes('/issue/CR-320?fields=')));
+});
+
+test('reviewJql: default keeps the old query; a simple phrase becomes the summary term; a complex regex omits the clause', () => {
+  assert.equal(reviewJql('2026-11-30'), 'assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND (statusCategory != Done OR resolved >= "2026-11-30" OR updated >= "2026-11-30")');
+  assert.equal(reviewJql(null), 'assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND statusCategory != Done');
+  assert.equal(reviewJql('2026-11-30', /\bsoát\b/i), 'assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "soát" AND (statusCategory != Done OR resolved >= "2026-11-30" OR updated >= "2026-11-30")');
+  assert.equal(reviewJql(null, /(soát|CR)/i), 'assignee = currentUser() AND issuetype in subTaskIssueTypes() AND statusCategory != Done');
+  assert.equal(reviewSummaryTerm(/^\breview\b$/i), 'review');
+  assert.equal(reviewSummaryTerm(/\breview\b/i), 'review');
+  assert.equal(reviewSummaryTerm(/\bsoát\b/i), 'soát');
+  assert.equal(reviewSummaryTerm(/code review/i), 'code review');
+  assert.equal(reviewSummaryTerm(/(soát|CR)/i), null);
+  assert.equal(reviewSummaryTerm(/re\.iew/i), null);
+  assert.equal(reviewSummaryTerm(/-foo/i), null);
+  assert.equal(reviewSummaryTerm(/code_review/i), null);
+  assert.equal(reviewSummaryTerm(/^\s*$/), null);
+});
+
+test('rest getSprint: with a summary term the search result is not filtered locally (Reviewer onboarding still added)', async () => {
+  const sub = {
+    key: 'ABC-300',
+    fields: {
+      summary: 'Reviewer onboarding',
+      issuetype: { subtask: true },
+      status: { statusCategory: { key: 'new' } },
+      parent: { key: 'ABC-310', fields: { summary: 'Task Implement', status: { statusCategory: { key: 'new' } } } },
+    },
+  };
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [] })],
+    [/\/search\/jql/, () => ({ issues: [sub], isLast: true })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const res = await restAdapter(cfg).getSprint();
+  assert.deepEqual(res.issues.map((i) => i.key), ['ABC-300']);
+  assert.equal(classify(res.issues[0]!), null, 'board classification still hides it from cards');
+  const jql = decodeURIComponent(calls.find((c) => c.url.includes('/search/jql'))!.url);
+  assert.ok(jql.includes('summary ~ "review"'), jql);
+});
+
+test('rest getSprint: a custom simple review regex puts its term in the outside-review JQL', async () => {
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [] })],
+    [/\/search\/jql/, () => ({ issues: [], isLast: true })],
+  ]);
+  await restAdapter({ ...cfg, classify: { reviewRegex: /\bsoát\b/i, excludeRegex: /fix/i } }).getSprint();
+  const jql = decodeURIComponent(calls.find((c) => c.url.includes('/search/jql'))!.url);
+  assert.ok(jql.includes('summary ~ "soát"'), jql);
+});
+
+test('rest getSprint: a custom complex review regex omits the summary clause and keeps only matching sub-tasks', async () => {
+  const sub = (key: string, summary: string, parentKey: string, parentSummary: string) => ({
+    key,
+    fields: {
+      summary,
+      issuetype: { subtask: true },
+      status: { statusCategory: { key: 'new' } },
+      parent: { key: parentKey, fields: { summary: parentSummary, status: { statusCategory: { key: 'new' } } } },
+    },
+  });
+  const calls = stubFetch([
+    [/sprint\?state=active/, () => ({ values: [] })],
+    [/\/search\/jql/, () => ({
+      issues: [
+        sub('ABC-300', 'Soát mã — ABC-300', 'ABC-310', 'Review Soát — ABC-9'),
+        sub('ABC-301', 'Implement feature — ABC-301', 'ABC-320', 'Review Implement — ABC-10'),
+        sub('ABC-302', 'Soát fix bug — ABC-302', 'ABC-330', 'Review Soát fix — ABC-11'),
+      ],
+      isLast: true,
+    })],
+    [/\/myself$/, () => ({ accountId: 'me' })],
+    [/\/worklog\?startedAfter=/, () => ({ worklogs: [], total: 0 })],
+  ]);
+  const classify = { reviewRegex: /(soát|CR)/i, excludeRegex: /fix/i };
+  const res = await restAdapter({ ...cfg, classify }).getSprint();
+  assert.deepEqual(res.issues.map((i) => i.key), ['ABC-300', 'ABC-310'], 'only the matching review sub-task and its Review parent');
+  const jql = decodeURIComponent(calls.find((c) => c.url.includes('/search/jql') && !c.url.includes('parent%20%3D'))!.url);
+  assert.equal(jql.includes('summary ~'), false, jql);
+  assert.ok(jql.includes('issuetype in subTaskIssueTypes()'));
+  const worklogKeys = calls.filter((c) => c.url.includes('/worklog?')).map((c) => c.url);
+  assert.ok(worklogKeys.every((u) => /ABC-300|ABC-310/.test(u)), 'worklogs read only for kept issues');
 });
 
 test('toRaw: loggedTotal = aggregatetimespent (incl. subtasks), else timespent (WM-20)', () => {

@@ -15,13 +15,22 @@ export { restAdapter, toRaw } from './rest.ts';
 
 export type TransitionTarget = 'indeterminate' | 'done';
 
+// A review regex can become a Jira full-text term only when it is a simple phrase: strip a leading ^, a trailing $
+// and every \b, and keep the rest when it is only Unicode letters/numbers and spaces (Jira treats . and - specially).
+export function reviewSummaryTerm(reviewRegex: RegExp): string | null {
+  const term = reviewRegex.source.replace(/^\^/, '').replace(/\$$/, '').replace(/\\b/g, '').trim();
+  return term && /^[\p{L}\p{N} ]+$/u.test(term) ? term : null;
+}
+
 // Review sub-tasks of mine outside the sprint (docs/13 §4). The sprint start is a YYYY-MM-DD string, or null with no active
 // sprint (then only the open ones). Only fields the company Jira Server/DC has (statusCategoryChangedDate is Cloud-only):
 // resolved is the Done date when the workflow sets a resolution, updated catches a Done without one (docs/15 K1).
-export function reviewJql(sprintStart: string | null): string {
+export function reviewJql(sprintStart: string | null, reviewRegex: RegExp = /\breview\b/i): string {
   const open = 'statusCategory != Done';
   const clause = sprintStart ? `(${open} OR resolved >= "${sprintStart}" OR updated >= "${sprintStart}")` : open;
-  return `assignee = currentUser() AND issuetype in subTaskIssueTypes() AND summary ~ "review" AND ${clause}`;
+  const term = reviewSummaryTerm(reviewRegex);
+  const summary = term ? `summary ~ "${term}" AND ` : '';
+  return `assignee = currentUser() AND issuetype in subTaskIssueTypes() AND ${summary}${clause}`;
 }
 
 export interface SprintData {
@@ -91,6 +100,7 @@ export function adapterFromConfig(cfg: JiraConfig, opts: { onDone?: () => void; 
         mcp: cfg.mcp,
         doneStatuses: cfg.doneStatuses,
         progressStatuses: cfg.progressStatuses,
+        classify: cfg.classify,
       });
     case 'script':
       return scriptAdapter({ sprint: cfg.sprint, worklog: cfg.worklog, transition: cfg.transition, context: cfg.context, timeoutMs: cfg.timeoutMs });

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createMonitor, reviewRunWarnings } from '../src/monitor.ts';
+import { readIndex, writeContext } from '../src/context/task-context.ts';
 import type { Config } from '../src/config.ts';
 import type { JiraAdapter, SprintData } from '../src/jira/index.ts';
 import type { RawIssue } from '../src/board/board.ts';
@@ -74,16 +75,22 @@ function makeConfig(tmp: string): Config {
   };
 }
 
-async function monitorWith(data: SprintData) {
+async function monitorWith(data: SprintData, opts: {
+  context?: Record<string, { description: string | null; comments: { author?: string; created?: string; body?: string }[] }>;
+  docs?: DocSource;
+  seed?: (tmp: string) => void;
+} = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-review-inputs-'));
+  opts.seed?.(tmp);
   const tracker: JiraAdapter = {
     name: 'fake',
     getSprint: async () => data,
     logWork: async () => undefined,
     transition: async () => undefined,
     agentAccess: () => ({ via: 'none' }),
+    ...(opts.context ? { getIssueContext: async (key: string) => opts.context![key] ?? { description: '', comments: [] } } : {}),
   };
-  const docs: DocSource = { kind: 'none', canRead: () => false, getPage: async () => { throw new Error('unused'); } };
+  const docs: DocSource = opts.docs ?? { kind: 'none', canRead: () => false, getPage: async () => { throw new Error('unused'); } };
   const agents: AgentCliRegistry = { names: () => [], get: () => { throw new Error('unused'); } };
   const vcs = { history: { headOf: () => null } } as unknown as Vcs;
   const codeHost = {} as unknown as CodeHost;
@@ -139,6 +146,117 @@ test('state flags no-implement-context only when implementKey has no Analyze sec
   assert.equal(done.column, 'done');
   assert.equal(done.implementKey, 'IMPL-4');
   assert.equal(done.flags?.some((f) => f.id === 'no-implement-context'), false, 'Done cards need no context warning');
+});
+
+test('review card context includes the linked implement task tree under Related sections and its Confluence pages', async () => {
+  const IMPL_URL = 'https://acme.atlassian.net/wiki/spaces/FE/pages/7/Spec';
+  const docs: DocSource = {
+    kind: 'confluence-rest',
+    canRead: (url) => url.startsWith('https://acme.atlassian.net/'),
+    getPage: async () => ({ title: 'Spec bộ lọc', markdown: 'Nội dung spec bộ lọc' }),
+  };
+  const context = {
+    'RV-2': { description: REVIEW_DESCRIPTION, comments: [{ author: 'Reviewer', created: '2026-11-30T09:00:00+07:00', body: 'comment review' }] },
+    'IMPL-1': { description: `Mô tả implement. Spec ${IMPL_URL}`, comments: [{ author: 'Impl', created: '2026-11-30T10:00:00+07:00', body: 'comment implement' }] },
+    'IMPL-2': { description: ANALYZE_DESCRIPTION, comments: [{ author: 'Analyzer', created: '2026-11-30T11:00:00+07:00', body: 'comment analyze' }] },
+  };
+  const monitor = await monitorWith(sprint, { context, docs });
+  const queue = monitor.contextQueue;
+  assert.ok(queue, 'context queue exists when the tracker has getIssueContext');
+  await queue.idle();
+  const root = monitor.config.contextRoot;
+  const index = readIndex(root, 'RV-2');
+  assert.ok(index, 'context cached for the review card');
+  const jira = fs.readFileSync(path.join(root, 'RV-2', 'jira.md'), 'utf8');
+  assert.match(jira, /## Related Implement task · IMPL-1\n/);
+  assert.match(jira, /## Related Analyze · IMPL-2\n/);
+  assert.match(jira, /Mô tả implement\. Spec https:\/\/acme\.atlassian\.net\/wiki\/spaces\/FE\/pages\/7\/Spec/);
+  assert.match(jira, /comment implement/);
+  assert.match(jira, /comment analyze/);
+  assert.doesNotMatch(jira, /## Sub-task Implement task|## Sub-task Analyze/);
+  const page = index.files.find((f) => f.title === 'Spec bộ lọc');
+  assert.ok(page, 'linked page fetched from the implement task');
+  assert.match(fs.readFileSync(path.join(root, 'RV-2', page.file), 'utf8'), /Nội dung spec bộ lọc/);
+
+  const plain = readIndex(root, 'RV-31');
+  assert.ok(plain, 'context cached for the review card without a link');
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'RV-31', 'jira.md'), 'utf8'), /## Related /);
+
+  const keys = monitor.state().cards.map((c) => c.key);
+  for (const key of ['IMPL-1', 'IMPL-2']) assert.equal(keys.includes(key), false, `${key} is related context, not a card`);
+});
+
+test('a review card cache without Related sections is re-fetched automatically', async () => {
+  const context = {
+    'RV-2': { description: REVIEW_DESCRIPTION, comments: [] },
+    'IMPL-1': { description: 'Mô tả implement', comments: [] },
+    'IMPL-2': { description: ANALYZE_DESCRIPTION, comments: [] },
+  };
+  const monitor = await monitorWith(sprint, {
+    context,
+    seed: (tmp) => writeContext(path.join(tmp, 'context'), 'RV-2', { description: 'Bản cache cũ', comments: [], pages: [] }),
+  });
+  const queue = monitor.contextQueue;
+  assert.ok(queue);
+  await queue.idle();
+  const jira = fs.readFileSync(path.join(monitor.config.contextRoot, 'RV-2', 'jira.md'), 'utf8');
+  assert.doesNotMatch(jira, /Bản cache cũ/);
+  assert.match(jira, /## Related Implement task · IMPL-1\n/);
+  assert.match(jira, /## Related Analyze · IMPL-2\n/);
+});
+
+test('a review card whose implement issue is absent from related gets no Related sections and the queue drains', async () => {
+  const missing: SprintData = {
+    sprint: null,
+    issues: [
+      issue('RV-50', 'Review thiếu implement', { links: [{ type: 'Relates', key: 'IMPL-404' }] }),
+      issue('RV-51', 'Review code thiếu implement', { subtask: true, parentKey: 'RV-50', description: REVIEW_DESCRIPTION }),
+    ],
+    related: [],
+  };
+  const monitor = await monitorWith(missing, {
+    context: {},
+    seed: (tmp) => writeContext(path.join(tmp, 'context'), 'RV-51', { description: 'Cache cũ', comments: [], pages: [] }),
+  });
+  await monitor.contextQueue!.idle();
+  assert.equal(monitor.cardFor('RV-51')?.implementKey, 'IMPL-404');
+  const jira = fs.readFileSync(path.join(monitor.config.contextRoot, 'RV-51', 'jira.md'), 'utf8');
+  assert.match(jira, /Cache cũ/);
+  assert.doesNotMatch(jira, /## Related /);
+  await monitor.contextQueue!.idle();
+});
+
+test('a review card whose implement task has no sub-tasks gets only the implement Related section', async () => {
+  const monitor = await monitorWith(sprint, {
+    context: { 'RV-21': { description: REVIEW_DESCRIPTION, comments: [] }, 'IMPL-3': { description: 'Mô tả implement', comments: [] } },
+    seed: (tmp) => writeContext(path.join(tmp, 'context'), 'RV-21', { description: 'Cache cũ', comments: [], pages: [] }),
+  });
+  await monitor.contextQueue!.idle();
+  const jira = fs.readFileSync(path.join(monitor.config.contextRoot, 'RV-21', 'jira.md'), 'utf8');
+  assert.match(jira, /## Related Implement task · IMPL-3\n/);
+  assert.equal(jira.split(/\r?\n/).filter((l) => l.startsWith('## Related ')).length, 1, 'only the implement heading');
+});
+
+test('a related sub-task summary cannot inject a new heading line into jira.md', async () => {
+  const injected: SprintData = {
+    sprint: null,
+    issues: [
+      issue('RV-70', 'Review chèn heading', { links: [{ type: 'Relates', key: 'IMPL-7' }] }),
+      issue('RV-71', 'Review code chèn heading', { subtask: true, parentKey: 'RV-70', description: REVIEW_DESCRIPTION }),
+    ],
+    related: [
+      issue('IMPL-7', 'Bộ lọc'),
+      issue('IMPL-8', '\n## Related Fake · ZZZ-1', { subtask: true, parentKey: 'IMPL-7' }),
+    ],
+  };
+  const monitor = await monitorWith(injected, { context: {} });
+  await monitor.contextQueue!.idle();
+  const jira = fs.readFileSync(path.join(monitor.config.contextRoot, 'RV-71', 'jira.md'), 'utf8');
+  const lines = jira.split(/\r?\n/);
+  assert.ok(lines.includes('## Related Implement task · IMPL-7'), 'implement heading present');
+  assert.ok(lines.includes('## Related Related Fake · ZZZ-1 · IMPL-8'), 'injected text is one inline label');
+  assert.equal(lines.filter((l) => l.startsWith('## Related ')).length, 2, 'no extra standalone heading line');
+  assert.equal(lines.some((l) => l === '## Related Fake · ZZZ-1'), false);
 });
 
 test('reviewRunWarnings appends the missing implement warning for peer reviews only', () => {

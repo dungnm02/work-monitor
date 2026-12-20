@@ -1,0 +1,90 @@
+# Context follow-ups - read-only live check for docs/15 K8-K10
+
+Date: 2026-12-20
+Repo: C:\Users\admin\Documents\Projects\work-monitor
+Base commit: 7f418d1 + uncommitted changes from this milestone
+Node: v22.21.1, Windows, PowerShell
+
+## 3a. npm run doctor:company (read-only)
+
+Exit code: 0
+
+Raw output:
+
+> doctor:company
+> node --experimental-strip-types --disable-warning=ExperimentalWarning --env-file-if-exists=monitor/.env --env-file=monitor/profiles/company.env monitor/doctor.js
+
+✅ Node — v22.21.1
+✅ Dependencies — node_modules
+✅ Web build — dist
+✅ Profile — company
+✅ Cấu hình — tên biến hiện hành
+✅ Trạng thái đích — done: Done · in progress: In Progress
+✅ Jira — agent: sprint "WM Sprint 1", 28 issue
+✅ Runner — C:\Users\admin\Documents\Projects\work-monitor
+✅ Git remote — origin đọc được
+✅ Skills — C:\Users\admin\Documents\Projects\work-monitor\.agents\skills
+✅ Harness claude — 2.1.339 (Claude Code)
+✅ Editor — code
+✅ Harness đồng bộ claude — 2.1.339 (Claude Code)
+✅ Hook claude — C:\Users\admin\.claude\settings.json
+
+Tổng: 14 ok, 0 cảnh báo, 0 lỗi
+
+## 3b. Aggregate sprint check with the company adapter - SKIPPED (not applicable)
+
+Condition from the task: doctor:company must report a real tracker (script or rest, not
+mock/fail/timeout) AND TRACKER must not be `agent`.
+
+Observed: doctor:company reports `Jira — agent: sprint "WM Sprint 1", 28 issue`, i.e. the
+company profile resolves to the `agent` tracker (mock/sample data), not a real company
+script or rest tracker. The read-only getSprint() check was therefore NOT run, because it
+would only exercise the agent/mock fixture, not real company Jira/Cloud access, and the
+condition explicitly excludes `agent`.
+
+No environment values were read or printed.
+
+## 3c. npm run doctor:home (read-only)
+
+Exit code: 0
+
+Raw output:
+
+> doctor:home
+> node --experimental-strip-types --disable-warning=ExperimentalWarning --env-file-if-exists=monitor/.env --env-file=monitor/profiles/home.env monitor/doctor.js
+
+✅ Node — v22.21.1
+✅ Dependencies — node_modules
+✅ Web build — dist
+✅ Profile — home
+✅ Cấu hình — tên biến hiện hành
+✅ Trạng thái đích — done: Done · in progress: In Progress
+✅ Jira — agent: sprint "WM Sprint 1", 28 issue
+✅ Runner — C:\Users\admin\Documents\Projects\work-monitor
+✅ Git remote — origin đọc được
+✅ Skills — C:\Users\admin\Documents\Projects\work-monitor\.agents\skills
+✅ Harness claude — 2.1.339 (Claude Code)
+✅ Editor — code
+✅ Harness đồng bộ claude — 2.1.339 (Claude Code)
+✅ Hook claude — C:\Users\admin\.claude\settings.json
+
+Tổng: 14 ok, 0 cảnh báo, 0 lỗi
+
+## 3d. Observed / Not observed
+
+Environment: both profiles (company and home) resolve to TRACKER=agent with a local
+sprint "WM Sprint 1" (28 issues). No real company Jira (script) or Jira Cloud (rest)
+connection is configured/reachable from this machine's profiles.
+
+- K8 (company script sprint: links on Review parent + related array): NOT OBSERVED.
+  Blocked: company profile uses the `agent` tracker; no JIRA_SCRIPT_SPRINT script tracked
+  sprint was available. No read-only script sprint run was attempted.
+- K9 (Jira Cloud rest adapter: issue links + search/jql related): NOT OBSERVED.
+  Blocked: home profile uses the `agent` tracker; no Jira Cloud rest credentials/URL
+  active in the profile. No live Jira Cloud request was made.
+- K10 (agent adapter sync prompt with links + related on a real harness): NOT OBSERVED.
+  Blocked: would require running a real sync/review with a real company Jira + agent CLI
+  (a write/sync action), which this read-only task explicitly forbids.
+
+All three remain OPEN in docs/15-can-kiem-chung.md. Covered by unit tests / mock fixtures
+instead (see docs/evidence/2026-12-20-context-followups-checks.txt and e2e evidence).

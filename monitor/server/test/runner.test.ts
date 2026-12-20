@@ -542,8 +542,11 @@ test('runner refuses to spawn when the adapter cannot grant what the run asks fo
 
 test('prompt: one tracker line per access kind, only for doc-reading actions', () => {
   const p = (action: Action, extra: Record<string, unknown> = {}) => buildPrompt({ skillText: 'S', skillDir: '/s', action, key: 'ABC-1', title: 't', base: 'main', ...extra });
-  const files = p(ACTIONS.analyze, { trackerAccess: { via: 'context-files' } });
+  const filesMissing = p(ACTIONS.analyze, { trackerAccess: { via: 'context-files' } });
+  assert.match(filesMissing, /^The task's Jira context is not in \.agent-work\/ABC-1\/context\/ for this run\. No tracker tools are available in this run\. Write anything missing as an open question\.$/m);
+  const files = p(ACTIONS.analyze, { trackerAccess: { via: 'context-files' }, contextAt: '2026-12-01T01:00:00.000Z' });
   assert.match(files, /^The task's tracker context is in \.agent-work\/ABC-1\/context\/\. No tracker tools are available in this run\.$/m);
+  assert.doesNotMatch(files, /is not in \.agent-work\/ABC-1\/context\//);
   const tools = p(ACTIONS.analyze, { trackerAccess: { via: 'tools', tools: [{ kind: 'mcp', server: 'atlassian', access: 'read' }], site: 'site.atlassian.net' } });
   assert.match(tools, /^If \.agent-work\/ABC-1\/context\/ is missing or does not answer something, use the tracker tools granted to this run\. Tracker site: site\.atlassian\.net\. Issue: ABC-1\.$/m);
   const noSite = p(ACTIONS.analyze, { trackerAccess: { via: 'tools', tools: [], site: null } });
@@ -626,7 +629,7 @@ test('prompt: primary inputs, fallback and the based-on line copied from Current
   assert.match(plan, /^Current versions: analysis\.md@aaaaaaa, design\.md@bbbbbbb$/m);
   assert.ok(plan.includes('Write <!-- based-on: analysis.md@aaaaaaa, design.md@bbbbbbb --> as the first line of every doc you write.'));
   assert.match(p(ACTIONS.analyze), /^No fallback: the primary inputs are enough\.$/m);
-  assert.match(p(ACTIONS.implement), /^Fallback: design\.md/m);
+  assert.match(p(ACTIONS.implement), /^Fallback: design\.md, then context\/; open it only when a primary input is missing or does not answer something\.$/m);
   assert.match(p(ACTIONS['test-checklist']), /^Skill input: ABC-1 mode=checklist$/m);
   assert.doesNotMatch(p(ACTIONS['test-checklist']), /Primary inputs|Current versions|based-on/, 'not in the §2.3 table');
   assert.doesNotMatch(p(ACTIONS.plan), /Current versions|based-on/, 'no history yet -> no version line');
@@ -1792,4 +1795,99 @@ test('context: buildPrompt adds the context line only with a fetchedAt and conte
   assert.match(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z', trackerAccess: { via: 'context-files' } }), /\(fetched 2026-12-01T01:00:00\.000Z\)/);
   assert.doesNotMatch(buildPrompt({ ...base, contextAt: '2026-12-01T01:00:00.000Z', trackerAccess: { via: 'tools', tools: [], site: null } }), /Jira description, comments/);
   assert.equal(runnerConfigFromEnv({ RUNNER_REPO: '/x/fe-app', WORK_MONITOR_CONTEXT_DIR: '/c' })!.contextRoot, '/c');
+});
+
+test('context: context-files without a cache warns in the run log and the prompt says the context is missing', async () => {
+  const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
+  const { events, runner } = setup({ config: { contextRoot: ctxRoot }, trackerAccess: { via: 'context-files' } });
+  const info = await runner.start({ key: 'ABC-103', title: 'Thiếu', action: 'analyze' });
+  while (events.filter((e) => e.event === 'run-end').length < 1) await sleep(20);
+  const prompt = fs.readFileSync(path.join(info.dir, '.agent-work', 'ABC-103', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^The task's Jira context is not in \.agent-work\/ABC-103\/context\/ for this run\. No tracker tools are available in this run\. Write anything missing as an open question\.$/m);
+  const want = '# context: no cached context — run continues without tracker files (refresh with ↻ Tài liệu)';
+  let log = '';
+  for (let i = 0; i < 50 && !log.includes(want); i++) { log = runner.logTail('ABC-103') ?? ''; if (!log.includes(want)) await sleep(20); }
+  assert.ok(log.includes(want), log);
+});
+
+test('context: a cache older than 24h warns in the run log; a fresh cache does not; the prompt keeps the fetched time', async () => {
+  const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
+  const old = new Date(Date.now() - 25 * 3600_000);
+  const fresh = new Date(Date.now() - 60_000);
+  writeContext(ctxRoot, 'ABC-104', { description: 'Cũ', comments: [], pages: [] }, old);
+  writeContext(ctxRoot, 'ABC-105', { description: 'Mới', comments: [], pages: [] }, fresh);
+  const { events, runner } = setup({ config: { contextRoot: ctxRoot }, trackerAccess: { via: 'context-files' } });
+  const ends = () => events.filter((e) => e.event === 'run-end').length;
+  const readLog = async (key: string) => {
+    let log = '';
+    for (let i = 0; i < 50 && !/\[runner\] exit/.test(log); i++) { log = runner.logTail(key) ?? ''; if (!/\[runner\] exit/.test(log)) await sleep(20); }
+    return log;
+  };
+
+  const oldInfo = await runner.start({ key: 'ABC-104', title: 'Cũ', action: 'analyze' });
+  while (ends() < 1) await sleep(20);
+  const oldPrompt = fs.readFileSync(path.join(oldInfo.dir, '.agent-work', 'ABC-104', 'prompt.txt'), 'utf8');
+  assert.ok(oldPrompt.includes(`(fetched ${old.toISOString()})`), oldPrompt);
+  const oldLog = await readLog('ABC-104');
+  assert.ok(oldLog.includes(`# context: cached context fetched ${old.toISOString()} is older than 24h — refresh with ↻ Tài liệu if Jira changed`), oldLog);
+  assert.doesNotMatch(oldLog, /no cached context/);
+
+  const freshInfo = await runner.start({ key: 'ABC-105', title: 'Mới', action: 'analyze' });
+  while (ends() < 2) await sleep(20);
+  const freshPrompt = fs.readFileSync(path.join(freshInfo.dir, '.agent-work', 'ABC-105', 'prompt.txt'), 'utf8');
+  assert.ok(freshPrompt.includes(`(fetched ${fresh.toISOString()})`), freshPrompt);
+  const freshLog = await readLog('ABC-105');
+  assert.doesNotMatch(freshLog, /# context:/);
+});
+
+test('peer design review: a cached review context with Related sections adds the implement context sentence', async () => {
+  const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
+  writeContext(ctxRoot, 'ABC-160', {
+    description: 'Review task',
+    comments: [],
+    pages: [],
+    subtasks: [{ key: 'ABC-159', label: 'Implement task', kind: 'related', description: 'Implement đầy đủ', comments: [], error: null }],
+  });
+  const { repo, runner, events } = setup({ config: { contextRoot: ctxRoot }, docSource: fakeDocSource({}) });
+  const implement = { key: 'ABC-159', what: 'SSO', why: 'Users need it', analyze: 'Use OIDC' };
+  await runner.start({ key: 'ABC-160', title: 'x', action: 'review', target: 'design', mode: 'peer', implement });
+  while (events.filter((e) => e.event === 'run-end').length < 1) await sleep(20);
+  const prompt = fs.readFileSync(path.join(repo, '.agent-work', 'ABC-160', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^The linked implement task ABC-159 is summarized in \.agent-work\/ABC-160\/implement-task\.md \(its Analyze sub-task's What\/Why\/Analyze\)\. Its full description, comments, sub-tasks and linked pages are in \.agent-work\/ABC-160\/context\/ under the Related sections\.$/m);
+});
+
+test('peer design review: a cached review context without Related sections does not add the implement context sentence', async () => {
+  const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
+  writeContext(ctxRoot, 'ABC-162', {
+    description: 'Review task',
+    comments: [],
+    pages: [],
+    subtasks: [{ key: 'ABC-163', label: 'Implement task', description: 'Không phải Related', comments: [], error: null }],
+  });
+  const { repo, runner, events } = setup({ config: { contextRoot: ctxRoot } });
+  const implement = { key: 'ABC-161', what: 'SSO', why: 'Users need it', analyze: 'Use OIDC' };
+  await runner.start({ key: 'ABC-162', title: 'x', action: 'review', target: 'design', mode: 'peer', implement });
+  while (events.filter((e) => e.event === 'run-end').length < 1) await sleep(20);
+  const prompt = fs.readFileSync(path.join(repo, '.agent-work', 'ABC-162', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^The linked implement task ABC-161 is summarized in \.agent-work\/ABC-162\/implement-task\.md \(its Analyze sub-task's What\/Why\/Analyze\)\.$/m);
+  assert.doesNotMatch(prompt, /under the Related sections/);
+});
+
+test('peer design review: only the exact Related Implement heading for the linked key adds the implement context sentence', async () => {
+  const ctxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wm-run-ctx-'));
+  writeContext(ctxRoot, 'ABC-164', {
+    description: 'Review task\n## Related work\n## Related Implement task · ABC-999',
+    comments: [
+      { author: 'A', created: '2026-11-30T09:00:00+07:00', body: '## Related Implement task · ABC-998\n## Related work' },
+    ],
+    pages: [],
+    subtasks: [],
+  });
+  const { repo, runner, events } = setup({ config: { contextRoot: ctxRoot } });
+  const implement = { key: 'ABC-165', what: 'SSO', why: 'Users need it', analyze: 'Use OIDC' };
+  await runner.start({ key: 'ABC-164', title: 'x', action: 'review', target: 'design', mode: 'peer', implement });
+  while (events.filter((e) => e.event === 'run-end').length < 1) await sleep(20);
+  const prompt = fs.readFileSync(path.join(repo, '.agent-work', 'ABC-164', 'prompt.txt'), 'utf8');
+  assert.match(prompt, /^The linked implement task ABC-165 is summarized in \.agent-work\/ABC-164\/implement-task\.md \(its Analyze sub-task's What\/Why\/Analyze\)\.$/m);
+  assert.doesNotMatch(prompt, /under the Related sections/);
 });

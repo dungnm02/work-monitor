@@ -36,10 +36,10 @@ Chuỗi bàn giao:
 | `analyze` | `context/` (đọc `context/INDEX.md` trước) | Jira / Confluence qua MCP |
 | `options`, `design` | `analysis.md` | `context/` khi thiếu |
 | `plan` | `design.md` (+ `analysis.md` cho AC) | `context/` khi thiếu |
-| `implement` | `PLAN.md` | `design.md` |
-| `review` design | `design.md` + `analysis.md` | `context/` để đối chiếu AC gốc |
+| `implement` | `PLAN.md` | `design.md`, rồi `context/` |
+| `review` design | `design.md` + `analysis.md`; peer: `context/design-page.md` + What/Why của sub-task review + `implement-task.md` + `context/` khi đã cache | `context/` để đối chiếu AC gốc |
 | `review` plan | `PLAN.md` + `design.md` | — |
-| `review` code | `diff.patch` + `PLAN.md` | — |
+| `review` code | `diff.patch` + `PLAN.md`; peer: `diff.patch` + `pr-comments.md` + What/Why của sub-task review + `implement-task.md` + `context/` khi đã cache | — |
 
 - Format nội dung từng file bàn giao: [docs/14](14-readable-docs.md).
 - `ACTIONS` trong runner có thêm `inputs: [...]`; prompt liệt kê đúng các file đó là "đầu vào chính", và nói rõ chỉ mở phần dự phòng khi thiếu thông tin.
@@ -73,6 +73,13 @@ Chuỗi bàn giao:
 - File do skill viết có một dòng đầu: `<!-- based-on: analysis.md@<sha> -->` (có thể nhiều file, cách nhau dấu phẩy). Runner ghi sẵn sha hiện tại của từng đầu vào vào prompt để agent chép lại.
 - Board so sha đó với commit mới nhất của file đầu vào. Khác → tài liệu **lỗi thời**: card có cờ `stale` kèm lý do ("dựa trên analysis.md cũ").
 - Runner đưa thêm `changes/<input>.diff` (từ sha cũ đến hiện tại) khi chạy lại bước bị lỗi thời.
+
+### 2.8 Ngữ cảnh thiếu / cũ và context task implement cho peer review
+
+- Khi tracker chỉ đọc được qua file (`agentAccess` là `context-files`): prompt ghi rõ context ở `.agent-work/<KEY>/context/`, hoặc nói **thiếu context** trong run này nếu cache không có và dặn ghi câu hỏi mở. Run log ghi `# context: no cached context — …` khi thiếu cache, và `# context: cached context fetched <thời điểm> is older than 24h — …` khi cache cũ hơn 24 giờ; lỗi copy giữ dòng `# context: <lỗi>`.
+- Thẻ hiển thị tuổi bản cache (`Tài liệu vừa lấy` / `Tài liệu lấy … trước`); quá 24 giờ thì cảnh báo `⚠ Tài liệu đã cũ: lấy … trước — bấm ↻ để làm mới`.
+- Cache `context/` của thẻ review (peer code/design) gồm cả cây task implement được liên kết — task implement và các sub-task của nó — dưới các mục `## Related Implement task · <KEY>` / `## Related <sub-task> · <KEY>`, kèm trang Confluence của chúng khi adapter có `getIssueContext` và DocSource đọc được. Prompt peer review chỉ thêm câu trỏ vào các mục Related khi `context/jira.md` có đúng dòng `## Related Implement task · <KEY>` của task implement được liên kết (không phải bất kỳ dòng Related nào); `implement-task.md` vẫn là tóm tắt What/Why/Analyze của sub-task Analyze.
+- Thẻ review đang mở đã có cache nhưng thiếu mục Related của task implement thì được lấy lại **một lần** khi cây task implement của nó tìm thấy trong `related`; nếu lần lấy đó lỗi thì giữ bản cache cũ và chờ người bấm ↻ thủ công.
 
 ## 3. UI: bản cũ vẫn truy cập được nhưng không làm rối
 

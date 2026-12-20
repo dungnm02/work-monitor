@@ -7,9 +7,13 @@ import type { Action } from './actions.ts';
 import { TOUR_FILE } from '../board/tour.ts';
 
 // Tracker lines for doc-reading actions; the wording follows how this run may reach the tracker (docs/11 4.3).
-function trackerLines(action: Action, access: AgentTrackerAccess | undefined, key: string): string {
+function trackerLines(action: Action, access: AgentTrackerAccess | undefined, key: string, hasContext: boolean): string {
   if (!action.docs || !access) return '';
-  if (access.via === 'context-files') return `The task's tracker context is in .agent-work/${key}/context/. No tracker tools are available in this run.`;
+  if (access.via === 'context-files') {
+    return hasContext
+      ? `The task's tracker context is in .agent-work/${key}/context/. No tracker tools are available in this run.`
+      : `The task's Jira context is not in .agent-work/${key}/context/ for this run. No tracker tools are available in this run. Write anything missing as an open question.`;
+  }
   if (access.via === 'tools') {
     const site = access.site ? ` Tracker site: ${access.site}.` : '';
     return `If .agent-work/${key}/context/ is missing or does not answer something, use the tracker tools granted to this run.${site} Issue: ${key}.`;
@@ -37,6 +41,7 @@ export interface PeerPrompt {
   what?: string | null;
   why?: string | null;
   implementKey?: string | null;
+  implementContext?: boolean; // the review card's context/jira.md carries Related sections of the implement tree
   comments?: boolean; // pr-comments.md was written
   designPage: boolean; // context/design-page.md was written (docs/13 §5.2)
   // Re-review (docs/13 §5.1a): the diff starts at this short sha, and previous-findings.md may be there.
@@ -144,7 +149,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
     peer.why ? `Review sub-task Why: ${oneLine(peer.why)}` : '',
     peer.comments ? `Existing comments on the PR are in .agent-work/${key}/pr-comments.md. Do not repeat them; cite "as @x noted" and say whether each was addressed.` : '',
     peer.designPage ? `The design page under review is in .agent-work/${key}/context/design-page.md (fetched from Confluence). Review that page; do not open code.` : '',
-    peer.implementKey ? `The linked implement task ${peer.implementKey} is summarized in .agent-work/${key}/implement-task.md (its Analyze sub-task's What/Why/Analyze).` : '',
+    peer.implementKey ? `The linked implement task ${peer.implementKey} is summarized in .agent-work/${key}/implement-task.md (its Analyze sub-task's What/Why/Analyze).${peer.implementContext ? ` Its full description, comments, sub-tasks and linked pages are in .agent-work/${key}/context/ under the Related sections.` : ''}` : '',
     peer.reReview
       ? peer.reReview.findings
         ? `Re-review: only changes since ${peer.reReview.from}; previous findings in .agent-work/${key}/previous-findings.md. Mark each old finding Resolved / Still open before new findings.`
@@ -164,7 +169,7 @@ export function buildPrompt({ skillText, skillDir, inlineSkill, action, key, tit
     ...primary,
     ...current,
     ...decisions,
-    trackerLines(action, trackerAccess, key),
+    trackerLines(action, trackerAccess, key, !!contextAt),
     trackerAccess?.via === 'context-files' && contextAt ? `Jira description, comments, sub-task descriptions/comments and linked Confluence pages (fetched ${contextAt}) are in .agent-work/${key}/context/. Read them there.` : '',
     action.diff ? `The diff to review is in .agent-work/${key}/diff.patch (against ${base}). Read it instead of running git.` : '',
     ...peerLines,

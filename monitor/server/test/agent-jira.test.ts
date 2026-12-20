@@ -297,6 +297,14 @@ test('agentAdapter passes the configured status names into the sync prompt', () 
   assert.match(seen[0]!.prompt, /one of "Closed" \(in that order\) when "to" is "done"/);
 });
 
+test('agentAdapter passes the configured classify rules into the sync prompt', () => {
+  const seen: AgentRunRequest[] = [];
+  const agent = fakeAgent((req) => { seen.push(req); return { cmd: process.execPath, args: ['-e', ''] }; });
+  agentAdapter({ file: tmpFile(), agent, mcp: MCP, classify: { reviewRegex: /\bsoát\b/i, parentReviewRegex: /^CR/i, excludeRegex: /fix/i } }).sync();
+  assert.match(seen[0]!.prompt, /summary ~ "soát"/);
+  assert.ok(seen[0]!.prompt.includes('/\\bsoát\\b/i'));
+});
+
 test('pendingTransitions: issue -> to of unfinished transition lines (newest wins); worklogs and done lines ignored', async () => {
   const file = tmpFile();
   const dir = path.dirname(file);
@@ -375,15 +383,31 @@ test('buildSyncPrompt: MCP path reads the review sub-tasks outside the sprint wi
   assert.ok(p.includes(`\`${reviewJql('<sprint start date, YYYY-MM-DD>')}\``), 'the JQL with the sprint start placeholder');
   assert.match(p, /resolved >= "<sprint start date, YYYY-MM-DD>" OR updated >= "<sprint start date, YYYY-MM-DD>"/);
   assert.ok(p.includes(`\`${reviewJql(null)}\``), 'the open-only JQL for no active sprint');
-  assert.match(p, /parentKey null, url, links\) when its summary starts with "Review"/);
+  assert.match(p, /parentKey null, url, links\) when its summary matches \/\^review\/i/);
   assert.match(p, /the sprint is null/);
 });
 
 test('buildSyncPrompt: the company skill path asks for the same review sub-tasks in plain words', () => {
   const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira' });
-  assert.match(p, /title contains the word review and that is not in the sprint/);
-  assert.match(p, /parent's title starts with "Review"/);
+  assert.match(p, /title matches \/\\breview\\b\/i and does not match \/fix\/i and that is not in the sprint/);
+  assert.match(p, /parent's title matches \/\^review\/i/);
   assert.doesNotMatch(p, /resolved >=|updated >=/);
+});
+
+test('buildSyncPrompt uses the configured classify rules for the review JQL and matching text in both branches', () => {
+  const classify = { reviewRegex: /\bsoát\b/i, parentReviewRegex: /^CR/i, excludeRegex: /fix/i };
+  const mcp = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', mcp: MCP, classify });
+  assert.ok(mcp.includes(`\`${reviewJql('<sprint start date, YYYY-MM-DD>', /\bsoát\b/i)}\``), 'MCP JQL uses the custom review term');
+  assert.ok(mcp.includes(`\`${reviewJql(null, /\bsoát\b/i)}\``), 'MCP open-only JQL uses the custom review term');
+  for (const re of ['/\\bsoát\\b/i', '/^CR/i', '/fix/i']) assert.ok(mcp.includes(re), `MCP prompt shows ${re}`);
+  const skill = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', skill: 'company-jira', classify });
+  for (const re of ['/\\bsoát\\b/i', '/^CR/i', '/fix/i']) assert.ok(skill.includes(re), `skill prompt shows ${re}`);
+
+  const complex = { reviewRegex: /(soát|CR)/i, parentReviewRegex: /^CR/i, excludeRegex: /fix/i };
+  const p = buildSyncPrompt({ file: '/w/s.json', outbox: '/w/o.jsonl', done: '/w/d.jsonl', mcp: MCP, classify: complex });
+  assert.ok(p.includes(`\`${reviewJql(null, complex.reviewRegex)}\``), 'complex regex builds the JQL without a summary clause');
+  assert.equal(reviewJql('2026-11-30', complex.reviewRegex).includes('summary ~'), false);
+  assert.ok(p.includes('/(soát|CR)/i'));
 });
 
 test('agentAdapter with mcp grants one mcp write grant and keeps the extra tools; the skill path grants the skill dir', () => {
